@@ -1,0 +1,5 @@
+{
+  "code": "not_found",
+  "message": "No such artifact.",
+  "stack_trace": "boom"
+}

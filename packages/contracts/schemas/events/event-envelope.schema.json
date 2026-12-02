@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rex:contracts:events:event-envelope:v1",
+  "title": "EventEnvelope",
+  "description": "Wrapper around every event on the bus. The type names the event and its major version; data is validated against that event's own schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "type",
+    "occurred_at",
+    "project_id",
+    "data"
+  ],
+  "properties": {
+    "id": {
+      "description": "Unique event id, used by consumers to ignore duplicates.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "description": "Event name ending in its major version, for example rex.artifact.stored.v1.",
+      "type": "string",
+      "pattern": "^rex(\\.[a-z][a-z0-9_]*)+\\.v[1-9][0-9]*$",
+      "maxLength": 128
+    },
+    "occurred_at": {
+      "description": "When the event happened, UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "project_id": {
+      "description": "Project the event belongs to. Every event is scoped to exactly one project (hard rule 10).",
+      "type": "string",
+      "format": "uuid"
+    },
+    "correlation_id": {
+      "description": "Id shared by all events and requests caused by one original request.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "description": "The event payload; its schema is chosen by type.",
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}
