@@ -112,7 +112,8 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
 | `just test` | `pytest` for Python, each package's `test` script for TypeScript |
 | `just guards` | Docs, agent-policy, licence-policy and generated-contracts checkers |
 | `just contracts` / `just contracts-check` | Regenerate / check the Python and TypeScript code generated from `packages/contracts/schemas` |
-| `just up` / `just down` | Start and stop the local Docker Compose stack (arrives with #43; until then the recipes say so and fail) |
+| `just dev-env` | Create or complete `.env` with random local credentials for the dev stack (never printed, never committed) |
+| `just up` / `just down` / `just reset` | Start the local dev stack (Postgres + pgvector, Valkey, S3-compatible storage, OpenTelemetry collector) and wait until healthy / stop it, keeping data / stop it and delete the data. See [`infrastructure/compose`](infrastructure/compose/README.md) |
 
 Add dev dependencies to the `dev` group in `pyproject.toml` or to a package's `package.json`, pin them exactly, and commit the updated lockfile. Every new dependency needs a licence check (§8).
 

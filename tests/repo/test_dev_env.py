@@ -176,11 +176,11 @@ def just(*args: str) -> subprocess.CompletedProcess[str]:
 def test_task_runner_has_the_shared_recipes() -> None:
     result = just("--summary")
     assert result.returncode == 0, result.stderr
-    assert {"doctor", "setup", "lint", "typecheck", "test", "guards", "contracts", "contracts-check", "up", "down"} <= set(result.stdout.split())
+    assert {"doctor", "setup", "lint", "typecheck", "test", "guards", "contracts", "contracts-check", "dev-env", "up", "down", "reset"} <= set(result.stdout.split())
 
 
 @needs_just
-@pytest.mark.parametrize("recipe", ["setup", "lint", "typecheck", "test", "guards", "contracts", "contracts-check", "up", "down"])
+@pytest.mark.parametrize("recipe", ["setup", "lint", "typecheck", "test", "guards", "contracts", "contracts-check", "dev-env", "up", "down", "reset"])
 def test_every_recipe_expands_without_running(recipe: str) -> None:
     result = just("--dry-run", recipe)
     assert result.returncode == 0, result.stderr
@@ -193,18 +193,11 @@ def test_setup_checks_tools_then_installs_from_the_lockfiles() -> None:
 
 
 @needs_just
-def test_up_and_down_drive_the_compose_stack() -> None:
-    assert "docker compose" in just("--dry-run", "up").stderr
-    assert "docker compose" in just("--dry-run", "down").stderr
-
-
-@needs_just
-def test_up_fails_clearly_while_the_compose_stack_does_not_exist() -> None:
-    if (REPO / "infrastructure/compose/compose.yaml").exists():
-        pytest.skip("the compose stack exists (#43)")
-    result = just("up")
-    assert result.returncode != 0
-    assert "#43" in result.stderr + result.stdout
+def test_up_down_and_reset_drive_the_dev_stack_script() -> None:
+    assert "scripts/dev_stack.py up" in just("--dry-run", "up").stderr
+    assert "scripts/dev_stack.py down" in just("--dry-run", "down").stderr
+    assert "--volumes" in just("--dry-run", "reset").stderr
+    assert "scripts/dev_stack.py env" in just("--dry-run", "dev-env").stderr
 
 
 # --- .env.example --------------------------------------------------------------------
