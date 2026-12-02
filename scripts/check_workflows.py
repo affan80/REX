@@ -15,6 +15,8 @@ Checks every `.github/workflows/*.yml` and `.yaml` file, and every composite act
   WF-SECRETS      no secrets except the read-only default token (fork pull requests get no secrets)
   WF-CHECKOUT     `actions/checkout` sets `persist-credentials: false`
   WF-INJECTION    no untrusted `${{ ... }}` expression inside a `run:` script; pass it through `env:`
+  WF-PIPEFAIL     a `run:` script that pipes must set `shell: bash` or `set -o pipefail`: without it a failing
+                  command before the pipe is hidden by the one after it
   WF-TIMEOUT      every job sets `timeout-minutes`
 
 Output: '<path>: <CODE> <detail>' per finding; exit 1 if any, else 0.
@@ -38,6 +40,7 @@ EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 # Contexts an outsider can write to: a PR title, a branch name, a comment, a commit message...
 UNTRUSTED = re.compile(r"\bgithub\.(?:event\.|head_ref\b|ref_name\b|ref\b)|\bgithub\.event\b", re.IGNORECASE)
 READ_ONLY = {"read", "none"}
+EXPRESSION_OR_OR = re.compile(r"\$\{\{.*?\}\}|\|\|", re.DOTALL)
 
 
 class Report:
@@ -171,6 +174,15 @@ def check_workflow(rel: str, data: dict, report: Report) -> None:
         scripts = [step["run"]] if isinstance(step.get("run"), str) else []
         if str(step.get("uses", "")).startswith("actions/github-script@") and isinstance(step.get("with"), dict):
             scripts += [v for v in [step["with"].get("script")] if isinstance(v, str)]
+        run_script = step.get("run")
+        if (
+            isinstance(run_script, str)
+            and not str(step.get("shell", "")).startswith("bash")
+            and "pipefail" not in run_script
+        ):
+            code_lines = [line for line in run_script.splitlines() if not line.lstrip().startswith("#")]
+            if "|" in EXPRESSION_OR_OR.sub("", "\n".join(code_lines)):
+                report(rel, "WF-PIPEFAIL", f"{where}: a script that pipes needs `shell: bash` or `set -o pipefail`")
         for script in scripts:
             for expression in EXPRESSION.findall(script):
                 if UNTRUSTED.search(expression):

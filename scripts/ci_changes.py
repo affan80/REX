@@ -146,7 +146,7 @@ def changed_files(base: str, head: str) -> list[str] | None:
             check=False,
             timeout=120,
         )
-    except OSError, subprocess.SubprocessError:
+    except (OSError, subprocess.SubprocessError):
         return None
     if proc.returncode != 0:
         return None

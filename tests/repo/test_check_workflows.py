@@ -105,6 +105,12 @@ BREAKS: list[tuple[str, str, Callable[[str], str]]] = [
         "WF-INJECTION",
         sub(r"^(      - id: areas\n)", "      - run: echo '${{ github.event.comment.body }}'\n\\1"),
     ),
+    # a pipe hides the failure of the command before it
+    (
+        "pipe_without_pipefail",
+        "WF-PIPEFAIL",
+        sub(r"^(      - id: areas\n)", "      - run: python3 scripts/ci_changes.py | tee -a out.txt\n\\1"),
+    ),
     # timeouts
     ("job_without_timeout", "WF-TIMEOUT", sub(r"^    timeout-minutes: \d+\n", "")),
 ]
@@ -115,6 +121,27 @@ def test_each_broken_rule_is_reported(tmp_path: Path, name: str, code: str, muta
     result = run(build(tmp_path, mutate))
     assert result.returncode == 1, result.stdout
     assert code in codes(result), result.stdout
+
+
+def test_a_pipe_is_fine_when_the_step_uses_bash_explicitly(tmp_path: Path) -> None:
+    """`shell: bash` makes GitHub run the script with `-e -o pipefail`."""
+    mutate = sub(
+        r"^(      - id: areas\n)",
+        "      - shell: bash\n        run: python3 scripts/ci_changes.py | tee -a out.txt\n\\1",
+    )
+    assert "WF-PIPEFAIL" not in codes(run(build(tmp_path, mutate)))
+
+
+def test_a_pipe_is_fine_when_the_script_sets_pipefail(tmp_path: Path) -> None:
+    mutate = sub(
+        r"^(      - id: areas\n)", "      - run: |\n          set -o pipefail\n          echo hi | tee -a out.txt\n\\1"
+    )
+    assert "WF-PIPEFAIL" not in codes(run(build(tmp_path, mutate)))
+
+
+def test_or_in_an_expression_or_script_is_not_a_pipe(tmp_path: Path) -> None:
+    mutate = sub(r"^(      - id: areas\n)", "      - run: test -f a || echo ${{ github.sha || 'x' }}\n\\1")
+    assert "WF-PIPEFAIL" not in codes(run(build(tmp_path, mutate)))
 
 
 def test_the_github_token_secret_is_allowed(tmp_path: Path) -> None:

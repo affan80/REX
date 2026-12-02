@@ -148,7 +148,7 @@ def wait_for_collector(root: Path) -> None:
             with urllib.request.urlopen(url, timeout=3) as response:  # noqa: S310 - a fixed http://127.0.0.1 URL
                 if response.status == 200:
                     return
-        except urllib.error.URLError, OSError:
+        except (urllib.error.URLError, OSError):
             pass
         if time.monotonic() >= deadline:
             raise DevStackError("DEV-STACK", f"the otel-collector did not report healthy at {url} within {seconds} s")
