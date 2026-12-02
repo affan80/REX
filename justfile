@@ -26,12 +26,12 @@ lint:
 
 # Type-check Python and TypeScript.
 typecheck:
-    uv run mypy scripts
+    uv run mypy scripts packages/shared-config/src
     pnpm -r --if-present run typecheck
 
 # Run the test suites.
 test:
-    uv run pytest tests/repo
+    uv run pytest
     pnpm -r --if-present run test
 
 # Regenerate the Python models and TypeScript types from the contract schemas.
