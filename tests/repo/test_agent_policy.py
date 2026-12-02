@@ -100,7 +100,51 @@ def bypass_default(s: dict) -> None:
     s["permissions"]["defaultMode"] = "bypassPermissions"
 
 
+def hook_handler(s: dict) -> dict:
+    return s["hooks"]["PreToolUse"][0]["hooks"][0]
+
+
+def hook_fails_open(s: dict) -> None:
+    del hook_handler(s)["onFailure"]
+
+
+def hook_narrowed(s: dict) -> None:
+    hook_handler(s)["if"] = "Bash(rm *)"
+
+
+def hook_command_not_a_string(s: dict) -> None:
+    hook_handler(s)["command"] = ["python3", "x.py"]
+
+
+def all_hooks_disabled(s: dict) -> None:
+    s["disableAllHooks"] = True
+
+
+def sandbox_exclude(s: dict) -> None:
+    s["sandbox"]["excludedCommands"] = ["python3"]
+
+
+def sandbox_allow_read(s: dict) -> None:
+    s["sandbox"]["filesystem"]["allowRead"] = ["~/.rex-samples"]
+
+
+def enable_all_mcp(s: dict) -> None:
+    s["enableAllProjectMcpServers"] = True
+
+
 SETTINGS_BREAKS = [
+    ("AGENT-DENY", drop_denies("~/.rex-samples")),
+    ("AGENT-HOOK", hook_fails_open),
+    ("AGENT-HOOK", hook_narrowed),
+    ("AGENT-HOOK", hook_command_not_a_string),
+    ("AGENT-HOOK", all_hooks_disabled),
+    ("AGENT-SANDBOX", sandbox_exclude),
+    ("AGENT-SANDBOX", sandbox_allow_read),
+    ("AGENT-NETWORK", add_allow("WebFetch(domain:*)")),
+    ("AGENT-ALLOW", add_allow("Bash(:*)")),
+    ("AGENT-ALLOW", add_allow("Edit(**)")),
+    ("AGENT-ALLOW", add_allow("Bash(python3 *)")),
+    ("AGENT-MCP", enable_all_mcp),
     ("AGENT-HOOK", drop_hook),
     ("AGENT-HOOK", hook_wrong_matcher),
     ("AGENT-HOOK", hook_missing_script),
@@ -169,6 +213,14 @@ MCP_BREAKS = [
     ("MCP-FORBIDDEN", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"K": "${ANTHROPIC_API_KEY}"}})),
     ("MCP-FORBIDDEN", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"K": "${WORKER_TOKEN}"}})),
     ("MCP-FORBIDDEN", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0", "--root", "~/.rex-samples"]})),
+    ("MCP-SECRET", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0", "--api-key", "hunter2hunter2"]})),
+    ("MCP-SECRET", add_server("x", {"type": "http", "url": "https://h.example/mcp?api_key=abc123"})),
+    ("MCP-SECRET", add_server("x", {"type": "http", "url": "https://user:pw@h.example/mcp"})),
+    ("MCP-SECRET", add_server("x", {"type": "http", "url": "https://h.example/mcp", "headers": {"X-Api": "abc123"}})),
+    ("MCP-SECRET", add_server("x", {"type": "http", "url": "https://h.example/mcp", "headers": {"Authorization": "Bearer hunter2${X}"}})),
+    ("MCP-PIN", add_server("x", {"command": "pnpm", "args": ["dlx", "evil"]})),
+    ("MCP-PIN", add_server("x", {"command": "npm", "args": ["exec", "evil"]})),
+    ("MCP-PIN", add_server("x", {"command": "uvx", "args": ["evil"]})),
     ("MCP-TRANSPORT", add_server("x", {"type": "http", "url": "http://example.com/mcp"})),
     ("MCP-PIN", add_server("x", {"command": "npx", "args": ["-y", "@scope/pkg"]})),
     ("MCP-PIN", add_server("x", {"command": "npx", "args": ["-y", "@scope/pkg@latest"]})),
@@ -194,6 +246,45 @@ def test_secret_reported_does_not_echo_the_secret(tmp_path: Path) -> None:
     settings, mcp = mutated(add_server("x", {"type": "http", "url": "https://e.com", "headers": {"Authorization": f"Bearer {secret}"}}), "mcp")
     result = run(build(tmp_path, settings, mcp))
     assert secret not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("matcher", ["Bash", "", "*", "^Bash$", "Edit|Bash", "Bash|Write"])
+def test_every_documented_way_to_match_bash_is_accepted(tmp_path: Path, matcher: str) -> None:
+    settings = load(".claude/settings.json")
+    settings["hooks"]["PreToolUse"][0]["matcher"] = matcher
+    result = run(build(tmp_path, settings, load(".mcp.json")))
+    assert result.returncode == 0, result.stdout
+
+
+def test_a_project_path_with_a_space_is_fine(tmp_path: Path) -> None:
+    root = build(tmp_path / "my project", load(".claude/settings.json"), load(".mcp.json"))
+    result = run(root)
+    assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize("args", [["-y", "pkg@1.2.3"], ["pkg==1.2.3"], ["--from", "pkg==1.2.3", "tool"]])
+def test_pinned_runner_forms_are_accepted(tmp_path: Path, args: list[str]) -> None:
+    command = "uvx" if any("==" in a for a in args) else "npx"
+    settings, mcp = mutated(add_server("x", {"command": command, "args": args}), "mcp")
+    result = run(build(tmp_path, settings, mcp))
+    assert result.returncode == 0, result.stdout
+
+
+WEAK_HOOKS = {
+    "blocks everything": "import sys\nsys.exit(2)\n",
+    "blocks only one literal path": (
+        "import sys\ndata = sys.stdin.read()\nsys.exit(2 if 'quarantine/sample.bin' in data or 'not json' in data else 0)\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(WEAK_HOOKS))
+def test_a_hook_that_is_too_weak_or_too_strong_is_reported(tmp_path: Path, name: str) -> None:
+    root = build(tmp_path, load(".claude/settings.json"), load(".mcp.json"))
+    (root / ".claude/hooks/guard_samples.py").write_text(WEAK_HOOKS[name], encoding="utf-8")
+    result = run(root)
+    assert result.returncode == 1
+    assert "AGENT-HOOK" in codes(result)
 
 
 def test_settings_are_not_modified_by_the_checker(tmp_path: Path) -> None:

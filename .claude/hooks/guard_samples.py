@@ -29,12 +29,18 @@ SAMPLE_DIRS = {".rex-samples", "quarantine", "samples"}
 # Commands that may mention a sample path: they only print, list or read it.
 # Reads are denied separately by the Read rules in .claude/settings.json.
 SAFE = {"echo", "printf", "ls", "pwd", "grep", "rg", "git", "cat", "head", "tail", "wc", "stat",
-        "mkdir", "true", "false", "test", "[", "cd", "diff"}
+        "mkdir", "true", "false", "test", "[", "diff"}
+# `git` is safe except where it can run a program or write into a sample directory.
+GIT_RUNS_PROGRAMS = {"submodule", "rebase", "bisect", "difftool", "mergetool", "clone", "worktree", "archive",
+                     "filter-branch", "daemon", "instaweb", "fast-import"}
+GIT_PROGRAM_FLAGS = ("--ext-diff", "--output", "--exec", "--extcmd", "--upload-pack", "--receive-pack", "--textconv")
+GIT_VALUE_OPTIONS = {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix"}
+FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
+UNRESOLVED = re.compile(r"[$*?]")
 WRAPPERS = {"sudo", "env", "nohup", "time", "exec", "command", "timeout", "nice", "xargs", "stdbuf", "setsid"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "eval", "source", "."}
 INTERPRETER = re.compile(r"^(python[\d.]*|node|perl|ruby|php|lua|wine|java)$")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-BACKTICKS = re.compile(r"`([^`]*)`")
 HEREDOC = re.compile(r"(?<!<)<<(?P<dash>-?)\s*(?P<q>['\"]?)(?P<word>[A-Za-z_][A-Za-z0-9_]*)(?P=q)")
 SAMPLE_TEXT = re.compile(r"(^|[\s/'\"~=:(])(\.rex-samples|quarantine|samples)([/\s'\")]|$)", re.IGNORECASE)
 MAX_DEPTH = 5
@@ -66,6 +72,78 @@ def segments(command: str) -> list[list[str]]:
     return [seg for seg in out if seg]
 
 
+def substitutions(command: str) -> list[str]:
+    """Bodies of $(...), `...`, <(...) and >(...) that the shell would run.
+
+    Single quotes and backslash escapes make them text, so they are skipped. $(...) and backticks
+    also run inside double quotes; <(...) and >(...) do not. Nested ones are found on recursion.
+    """
+    found: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(command):
+        char = command[i]
+        if quote == "'":
+            quote = "" if char == "'" else quote
+            i += 1
+        elif char == "\\":
+            i += 2
+        elif char == "'" and not quote:
+            quote = "'"
+            i += 1
+        elif char == '"':
+            quote = "" if quote == '"' else '"'
+            i += 1
+        elif char == "`":
+            j = i + 1
+            while j < len(command) and command[j] != "`":
+                j += 2 if command[j] == "\\" else 1
+            if j >= len(command):
+                raise Blocked("a backtick substitution is never closed")
+            found.append(command[i + 1 : j])
+            i = j + 1
+        elif command.startswith("$(", i) and not command.startswith("$((", i) or (
+            not quote and command.startswith(("<(", ">("), i)
+        ):
+            depth, j = 1, i + 2
+            while j < len(command) and depth:
+                depth += (command[j] == "(") - (command[j] == ")")
+                j += 1
+            if depth:
+                raise Blocked("a command substitution is never closed")
+            found.append(command[i + 2 : j - 1])
+            i = j
+        else:
+            i += 1
+    return found
+
+
+def check_git(args: list[str]) -> None:
+    """Block git forms that run a program or write under a sample path."""
+    index, glob_args = 0, []
+    while index < len(args) and args[index].startswith("-"):
+        glob_args.append(args[index])
+        if args[index] in GIT_VALUE_OPTIONS and index + 1 < len(args):
+            index += 1
+            glob_args.append(args[index])
+        index += 1
+    if any(is_sample(token) for token in glob_args):
+        raise Blocked("git is given a sample path in a global option")
+    subcommand, rest = (args[index], args[index + 1 :]) if index < len(args) else ("", [])
+    if not any(is_sample(token) for token in rest):
+        return
+    if subcommand in GIT_RUNS_PROGRAMS or any(token.startswith(GIT_PROGRAM_FLAGS) for token in rest):
+        raise Blocked(f"git {subcommand} can run or write under a sample path")
+
+
+def check_find(args: list[str]) -> None:
+    for position, arg in enumerate(args):
+        if arg in FIND_EXEC:
+            following = args[position + 1] if position + 1 < len(args) else ""
+            if following == "{}" or posixpath.basename(following) not in SAFE:
+                raise Blocked("find runs a program that is not on the safe list")
+
+
 def strip_wrappers(words: list[str]) -> list[str]:
     while words:
         base = posixpath.basename(words[0])
@@ -80,11 +158,13 @@ def strip_wrappers(words: list[str]) -> list[str]:
     return words
 
 
-def split_heredocs(command: str) -> tuple[str, list[str]]:
+def split_heredocs(command: str, strict: bool = True) -> tuple[str, list[str]]:
     """Return the command without heredoc bodies, and the bodies.
 
     A body is data (a commit message, a file being written) unless something in
-    the command can execute it, which analyze() decides.
+    the command can execute it, which analyze() decides. At the top level an
+    unterminated heredoc is blocked; inside a substitution the outer pass has
+    already taken the body, so a missing terminator is expected there.
     """
     kept: list[str] = []
     bodies: list[str] = []
@@ -103,8 +183,10 @@ def split_heredocs(command: str) -> tuple[str, list[str]]:
         kept.append(line)
         for match in HEREDOC.finditer(line):
             pending.append((match.group("word"), bool(match.group("dash"))))
-    if pending:
+    if pending and strict:
         raise Blocked("a heredoc is never closed")
+    if body:  # nested text whose heredoc body the outer pass already took
+        bodies.append("\n".join(body))
     return "\n".join(kept), bodies
 
 
@@ -131,13 +213,14 @@ def newlines_to_separators(command: str) -> str:
 def analyze(command: str, depth: int = 0) -> None:
     if depth > MAX_DEPTH:
         raise Blocked("command nests too deeply to check")
-    command, bodies = split_heredocs(command)
+    command, bodies = split_heredocs(command, strict=depth == 0)
     command = newlines_to_separators(command)
     try:
         segs = segments(command)
     except ValueError as exc:
         raise Blocked(f"cannot parse the command ({exc})") from exc
-    for body in BACKTICKS.findall(command):
+    bodies_run = substitutions(command)
+    for body in bodies_run:
         analyze(body, depth + 1)
     shell_seen = False
     for seg in segs:
@@ -148,6 +231,14 @@ def analyze(command: str, depth: int = 0) -> None:
         base = posixpath.basename(cmd).lower()
         if is_sample(cmd):
             raise Blocked(f"it executes {cmd!r}")
+        if cmd != "[" and UNRESOLVED.search(cmd):
+            raise Blocked(f"the command name {cmd!r} cannot be resolved statically")
+        if base in {"cd", "pushd"} and any(UNRESOLVED.search(arg) or is_sample(arg) for arg in args):
+            raise Blocked(f"{base} goes to a sample path or a name that cannot be resolved")
+        if base == "git":
+            check_git(args)
+        elif base == "find":
+            check_find(args)
         if base in {"sh", "bash", "zsh", "dash", "ksh"} and "-c" in args:
             index = args.index("-c") + 1
             if index >= len(args):
@@ -157,11 +248,12 @@ def analyze(command: str, depth: int = 0) -> None:
             analyze(" ".join(args), depth + 1)
         if base in SHELLS or INTERPRETER.match(base):
             shell_seen = True
-        if base not in SAFE and any(is_sample(arg) for arg in args):
+        checked = [a for a in args if not (base == "gh" and re.search(r"\s", a))]  # gh prose (a --body text) is not a path
+        if base not in SAFE and any(is_sample(arg) for arg in checked):
             raise Blocked(f"{base!r} is given a sample or quarantine path")
     if shell_seen and any(is_sample(tok) for seg in segs for tok in seg):
         raise Blocked("a shell or interpreter runs in a command that names a sample path")
-    if shell_seen and any(SAMPLE_TEXT.search(text) for text in bodies):
+    if shell_seen and any(SAMPLE_TEXT.search(text) for text in bodies + bodies_run):
         raise Blocked("a shell or interpreter would read a heredoc that names a sample path")
 
 

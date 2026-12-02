@@ -78,6 +78,12 @@ python3 scripts/check_agent_policy.py
 
 Stage new files (`git add`) before `check_docs.py`: it checks what git tracks.
 
+## MCP servers and enforcement limits
+
+`.mcp.json` lists the GitHub server (read-only endpoint) and Playwright. Set `GITHUB_MCP_TOKEN` in your environment before starting Claude Code; if it is unset the server receives the literal text `${GITHUB_MCP_TOKEN}` and fails with HTTP 400 "Authorization header is badly formatted". No MCP server may be given object storage, sample, AI-provider or worker credentials, and none is auto-approved.
+
+The `Bash(curl *)`-style deny rules and the sample hook read command text only; `/usr/bin/curl`, `sh -c '…'` and path-building scripts can evade text matching. Treat them as guard rails. The sandbox (network and filesystem) and the `Read` denies are the boundary, which is why the sandbox must stay enabled.
+
 ## Optional plugins
 
 `superpowers` and `ponytail` are each contributor's personal choice and are not configured in the repository. Install ponytail only from `DietrichGebert/ponytail` and leave its webhook URL empty. This file and `CONTRIBUTING.md` override any plugin's defaults.

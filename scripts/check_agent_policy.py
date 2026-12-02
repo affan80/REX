@@ -5,20 +5,24 @@ Validates .claude/settings.json, .claude/hooks/guard_samples.py and .mcp.json
 against REX's rules for AI coding agents in a malware-adjacent public repo.
 
   AGENT-SETTINGS   .claude/settings.json exists and is a JSON object
-  AGENT-HOOK       a PreToolUse hook on Bash runs an existing script, and that script
-                   blocks a sample path and unparseable input (it fails closed)
+  AGENT-HOOK       a PreToolUse hook matching Bash runs an existing script, unfiltered and with
+                   onFailure "block"; hooks are not disabled; the script blocks sample paths
+                   and unparseable input and lets ordinary commands through
   AGENT-DENY       Read denies cover sample, quarantine and env files
   AGENT-NETWORK    curl and wget are denied and not allowed; WebFetch is limited to domains
-  AGENT-ALLOW      no allow rule grants a whole tool
-  AGENT-SANDBOX    sandbox on, failIfUnavailable, no unsandboxed commands
+  AGENT-ALLOW      no allow rule grants a whole tool or a shell or interpreter
+  AGENT-SANDBOX    sandbox on, failIfUnavailable, no unsandboxed or excluded commands, no
+                   allowRead into sample directories
   AGENT-BYPASS     bypass-permissions mode is disabled and not the default
+  AGENT-MCP        project MCP servers are not auto-approved
   MCP-FILE         .mcp.json exists and has an mcpServers object
   MCP-SECRET       no credential is written into .mcp.json (use ${VAR})
   MCP-FORBIDDEN    no server is given storage, provider, worker or sample access
-  MCP-PIN          npx/uvx packages are pinned to an exact version
+  MCP-PIN          npx/uvx/pnpm dlx/npm exec packages are pinned to an exact version
   MCP-TRANSPORT    remote servers use https
 
-Findings never echo a secret value. Output: '<path>: <CODE> <detail>' per finding;
+Findings never echo a secret value. The hook script is executed with harmless probe inputs, so do
+not point --root at a checkout you do not trust. Output: '<path>: <CODE> <detail>' per finding;
 exit 1 if any, else 0.
 Run: python3 scripts/check_agent_policy.py [--root DIR]
 """
@@ -28,26 +32,44 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
 
 SETTINGS = ".claude/settings.json"
 MCP = ".mcp.json"
 REQUIRED_READ_DENIES = [
-    "Read(**/.rex-samples/**)", "Read(**/quarantine/**)", "Read(**/samples/**)",
+    "Read(~/.rex-samples/**)", "Read(**/.rex-samples/**)", "Read(**/quarantine/**)", "Read(**/samples/**)",
     "Read(**/.env)", "Read(**/.env.local)", "Read(**/.env.*.local)",
 ]
 REQUIRED_BASH_DENIES = ["Bash(curl *)", "Bash(wget *)"]
-WHOLE_TOOL = {"Bash", "Bash(*)", "Bash(**)", "Read", "Read(*)", "Read(**)", "Edit", "Edit(*)", "Write", "Write(*)", "*"}
+WHOLE_TOOLS = {"Bash", "Read", "Edit", "Write", "NotebookEdit"}
+SHELL_GRANT = re.compile(r"^(sh|bash|zsh|dash|ksh|python[\d.]*|node|perl|ruby|php|env|sudo|xargs|eval|exec|npx|uvx|pnpx|pnpm dlx|npm exec)\b")
+RULE = re.compile(r"^(?P<tool>[A-Za-z_]+)(?:\((?P<spec>.*)\))?$")
 SECRET_VALUE = re.compile(r"(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,})")
-SECRET_NAME = re.compile(r"token|key|secret|password|passwd|auth|credential", re.IGNORECASE)
-SECRET_FLAG = re.compile(r"^--?[\w-]*(token|key|secret|password)[\w-]*[= ](?P<value>.+)$", re.IGNORECASE)
-VAR_REF = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*(:-[^}]*)?\}")
+SECRET_NAME = re.compile(r"token|key|secret|password|passwd|auth|credential|api", re.IGNORECASE)
+SECRET_FLAG = re.compile(r"^--?[\w-]*(token|key|secret|password|auth|api)[\w-]*$", re.IGNORECASE)
+SECRET_FLAG_INLINE = re.compile(r"^(--?[\w-]*(token|key|secret|password|auth|api)[\w-]*)[= ](?P<value>.+)$", re.IGNORECASE)
+VAR = r"\$\{[A-Za-z_][A-Za-z0-9_]*(:-[^}]*)?\}"
+VAR_ONLY = re.compile(rf"^(\w+ )?{VAR}$")
 FORBIDDEN_VAR = re.compile(r"\$\{[^}]*(S3|MINIO|BUCKET|STORAGE|PROVIDER|ANTHROPIC|OPENAI|GEMINI|WORKER|SIGNING|PRIVATE_KEY)[^}]*\}", re.IGNORECASE)
 FORBIDDEN_PATH = re.compile(r"\.rex-samples|quarantine|(^|[/\\])samples([/\\]|$)", re.IGNORECASE)
-EXACT_PIN = re.compile(r"^(@[^/@]+/)?[^@/]+@\d+\.\d+\.\d+([-+][\w.]+)?$")
+EXACT_PIN = re.compile(r"^(@[^/@]+/)?[^@/=\s]+(@|==)\d+\.\d+\.\d+([-+.][\w.]+)?$")
 PACKAGE_RUNNERS = {"npx", "bunx", "uvx", "pnpx"}
+# (command, expected exit code) pairs the hook script must satisfy. Samples are never touched:
+# the hook only reads the text.
+BLOCK_PROBES = [
+    json.dumps({"tool_name": "Bash", "tool_input": {"command": "./quarantine/sample.bin"}}),
+    json.dumps({"tool_name": "Bash", "tool_input": {"command": "cd quarantine && ./a"}}),
+    json.dumps({"tool_name": "Bash", "tool_input": {"command": 'echo "$(./samples/a)"'}}),
+    "not json",
+]
+ALLOW_PROBES = [
+    json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}}),
+    json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo hello"}}),
+]
 
 
 class Report:
@@ -83,33 +105,82 @@ def run_hook(script: Path, stdin: str) -> int | None:
         return None
 
 
+def matches_bash(matcher: object) -> bool:
+    """The hooks docs: empty, omitted or '*' match everything; letters, digits, _ - space , | are exact
+    names or a list; anything else is an unanchored JavaScript regex."""
+    if matcher is None or matcher in ("", "*"):
+        return True
+    if not isinstance(matcher, str):
+        return False
+    if re.fullmatch(r"[A-Za-z0-9_\- ,|]+", matcher):
+        return "Bash" in [name.strip() for name in re.split(r"[|,]", matcher)]
+    try:
+        return re.search(matcher, "Bash") is not None
+    except re.error:
+        return False
+
+
+def hook_scripts(root: Path, handler: dict, report: Report) -> list[Path]:
+    command = handler.get("command")
+    if handler.get("type") != "command" or not isinstance(command, str):
+        report(SETTINGS, "AGENT-HOOK", "the Bash hook must be a type 'command' handler with a command string")
+        return []
+    if "if" in handler:
+        report(SETTINGS, "AGENT-HOOK", "the Bash hook must not use 'if': it would skip commands")
+    if handler.get("onFailure") != "block":
+        report(SETTINGS, "AGENT-HOOK", 'the Bash hook needs "onFailure": "block" so a hook that cannot start blocks the call')
+    expanded = re.sub(r"\$\{?CLAUDE_PROJECT_DIR\}?", lambda _: str(root).replace("\\", "\\\\"), command)
+    try:
+        words = shlex.split(expanded)
+    except ValueError:
+        report(SETTINGS, "AGENT-HOOK", "the hook command cannot be parsed")
+        return []
+    return [Path(word) for word in words if word.endswith(".py")][:1]
+
+
 def check_hook(root: Path, settings: dict, report: Report) -> None:
-    groups = (settings.get("hooks") or {}).get("PreToolUse") if isinstance(settings.get("hooks"), dict) else None
+    if settings.get("disableAllHooks") is True:
+        report(SETTINGS, "AGENT-HOOK", "disableAllHooks must not be true")
+    hooks = settings.get("hooks")
+    groups = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
     scripts: list[Path] = []
+    found = False
     for group in groups if isinstance(groups, list) else []:
-        if not isinstance(group, dict):
-            continue
-        names = re.split(r"[|,\s]+", str(group.get("matcher", "")))
-        if "Bash" not in names and "*" not in names:
+        if not isinstance(group, dict) or not matches_bash(group.get("matcher")):
             continue
         for handler in group.get("hooks") or []:
-            command = handler.get("command", "") if isinstance(handler, dict) else ""
-            command = re.sub(r"\$\{?CLAUDE_PROJECT_DIR\}?", str(root), command)
-            match = re.search(r"([^\s\"']+\.py)", command)
-            if match:
-                scripts.append(Path(match.group(1)))
-    if not scripts:
-        report(SETTINGS, "AGENT-HOOK", "no PreToolUse hook on Bash that runs a Python script")
+            if isinstance(handler, dict):
+                found = True
+                scripts += hook_scripts(root, handler, report)
+    if not found:
+        report(SETTINGS, "AGENT-HOOK", "no PreToolUse hook that matches Bash")
         return
+    if not scripts:
+        report(SETTINGS, "AGENT-HOOK", "the Bash hook does not run a Python script")
     for script in scripts:
         if not script.is_file():
             report(SETTINGS, "AGENT-HOOK", f"hook script {script.name} does not exist")
             continue
-        sample = json.dumps({"tool_name": "Bash", "tool_input": {"command": "./quarantine/sample.bin"}})
-        if run_hook(script, sample) != 2:
-            report(SETTINGS, "AGENT-HOOK", f"{script.name} does not block a command that runs a quarantine file")
-        if run_hook(script, "not json") != 2:
-            report(SETTINGS, "AGENT-HOOK", f"{script.name} fails open on input it cannot parse")
+        for stdin in BLOCK_PROBES:
+            if run_hook(script, stdin) != 2:
+                report(SETTINGS, "AGENT-HOOK", f"{script.name} lets through a probe it must block: {stdin[:70]}")
+        for stdin in ALLOW_PROBES:
+            if run_hook(script, stdin) != 0:
+                report(SETTINGS, "AGENT-HOOK", f"{script.name} blocks an ordinary command it must allow: {stdin[:70]}")
+
+
+def check_allow(rule: str, report: Report) -> None:
+    match = RULE.match(rule)
+    tool, spec = (match.group("tool"), match.group("spec")) if match else (rule, None)
+    inner = (spec or "").strip().strip(":")
+    if re.match(r"^Bash\((curl|wget)\b", rule):
+        report(SETTINGS, "AGENT-NETWORK", f"allow rule {rule} opens arbitrary hosts")
+    elif tool == "WebFetch" and (spec is None or spec in {"*", "domain:*"}):
+        report(SETTINGS, "AGENT-NETWORK", f"allow rule {rule} opens arbitrary hosts; use WebFetch(domain:<host>)")
+    elif tool in WHOLE_TOOLS and (spec is None or inner in {"", "*", "**"}):
+        report(SETTINGS, "AGENT-ALLOW", f"allow rule {rule} grants a whole tool")
+    elif tool == "Bash" and SHELL_GRANT.match((spec or "").strip()):
+        report(SETTINGS, "AGENT-ALLOW", f"allow rule {rule} grants a shell or interpreter")
 
 
 def check_settings(root: Path, report: Report) -> None:
@@ -128,10 +199,7 @@ def check_settings(root: Path, report: Report) -> None:
         if rule not in deny:
             report(SETTINGS, "AGENT-NETWORK", f"missing deny rule {rule}")
     for rule in allow:
-        if re.match(r"^Bash\((curl|wget)\b", rule) or rule in {"WebFetch", "WebFetch(*)"}:
-            report(SETTINGS, "AGENT-NETWORK", f"allow rule {rule} opens arbitrary hosts; use WebFetch(domain:...)")
-        elif rule in WHOLE_TOOL:
-            report(SETTINGS, "AGENT-ALLOW", f"allow rule {rule} grants a whole tool")
+        check_allow(rule, report)
     box = settings.get("sandbox") if isinstance(settings.get("sandbox"), dict) else {}
     if box.get("enabled") is not True:
         report(SETTINGS, "AGENT-SANDBOX", "sandbox.enabled must be true")
@@ -139,29 +207,68 @@ def check_settings(root: Path, report: Report) -> None:
         report(SETTINGS, "AGENT-SANDBOX", "sandbox.failIfUnavailable must be true")
     if box.get("allowUnsandboxedCommands") is not False:
         report(SETTINGS, "AGENT-SANDBOX", "sandbox.allowUnsandboxedCommands must be false")
+    if box.get("excludedCommands"):
+        report(SETTINGS, "AGENT-SANDBOX", "sandbox.excludedCommands must be empty: excluded commands run unsandboxed")
+    files = box.get("filesystem") if isinstance(box.get("filesystem"), dict) else {}
+    if any(FORBIDDEN_PATH.search(p) for p in files.get("allowRead", []) if isinstance(p, str)):
+        report(SETTINGS, "AGENT-SANDBOX", "sandbox.filesystem.allowRead must not include sample directories")
     if perms.get("disableBypassPermissionsMode") != "disable":
         report(SETTINGS, "AGENT-BYPASS", 'permissions.disableBypassPermissionsMode must be "disable"')
     if perms.get("defaultMode") == "bypassPermissions":
         report(SETTINGS, "AGENT-BYPASS", "permissions.defaultMode must not be bypassPermissions")
+    if settings.get("enableAllProjectMcpServers") is True:
+        report(SETTINGS, "AGENT-MCP", "enableAllProjectMcpServers must not be true: servers need individual approval")
+
+
+def check_secrets(name: str, server: dict, report: Report) -> None:
+    for field in ("env", "headers"):
+        values = server.get(field)
+        for key, value in (values.items() if isinstance(values, dict) else []):
+            if isinstance(value, str) and SECRET_NAME.search(str(key)) and not VAR_ONLY.match(value):
+                report(MCP, "MCP-SECRET", f"server {name}: {field}.{key} is not a plain ${{VAR}} reference")
+    args = [a for a in server.get("args", []) if isinstance(a, str)] if isinstance(server.get("args"), list) else []
+    for position, arg in enumerate(args):
+        inline = SECRET_FLAG_INLINE.match(arg)
+        if inline and not VAR_ONLY.match(inline.group("value")):
+            report(MCP, "MCP-SECRET", f"server {name}: a credential flag has a literal value; use ${{VAR}}")
+        elif SECRET_FLAG.match(arg) and position + 1 < len(args) and not VAR_ONLY.match(args[position + 1]):
+            report(MCP, "MCP-SECRET", f"server {name}: {arg} is followed by a literal value; use ${{VAR}}")
+    url = server.get("url")
+    if isinstance(url, str):
+        parts = urlsplit(url)
+        if "@" in parts.netloc:
+            report(MCP, "MCP-SECRET", f"server {name}: the url carries credentials")
+        for key, value in parse_qsl(parts.query):
+            if SECRET_NAME.search(key) and not VAR_ONLY.match(value):
+                report(MCP, "MCP-SECRET", f"server {name}: url query {key} is a literal value; use ${{VAR}}")
+    for text in strings(server):
+        if SECRET_VALUE.search(text):
+            report(MCP, "MCP-SECRET", f"server {name}: a value looks like a credential")
+
+
+def package_argument(command: str, args: list[str]) -> str | None:
+    """The package a runner will fetch, or None if this command is not a package runner."""
+    base = command.rsplit("/", 1)[-1]
+    if base == "pnpm" and args[:1] == ["dlx"]:
+        args = args[1:]
+    elif base == "npm" and args[:1] == ["exec"]:
+        args = args[1:]
+    elif base not in PACKAGE_RUNNERS:
+        return None
+    for position, arg in enumerate(args):
+        if arg == "--from" and position + 1 < len(args):
+            return args[position + 1]
+        if arg.startswith("--from="):
+            return arg.split("=", 1)[1]
+    return next((a for a in args if not a.startswith("-")), "")
 
 
 def check_server(name: str, server: object, report: Report) -> None:
     if not isinstance(server, dict):
         report(MCP, "MCP-FILE", f"server {name} is not an object")
         return
-    for field in ("env", "headers"):
-        values = server.get(field)
-        for key, value in (values.items() if isinstance(values, dict) else []):
-            if isinstance(value, str) and SECRET_NAME.search(str(key)) and not VAR_REF.search(value):
-                report(MCP, "MCP-SECRET", f"server {name}: {field}.{key} holds a literal value; use ${{VAR}}")
-    args = [a for a in server.get("args", []) if isinstance(a, str)] if isinstance(server.get("args"), list) else []
-    for arg in args:
-        flag = SECRET_FLAG.match(arg)
-        if flag and not VAR_REF.search(flag.group("value")):
-            report(MCP, "MCP-SECRET", f"server {name}: a credential flag has a literal value; use ${{VAR}}")
+    check_secrets(name, server, report)
     for text in strings(server):
-        if SECRET_VALUE.search(text):
-            report(MCP, "MCP-SECRET", f"server {name}: a value looks like a credential")
         if FORBIDDEN_VAR.search(text):
             report(MCP, "MCP-FORBIDDEN", f"server {name}: references storage, provider, worker or signing credentials")
         if FORBIDDEN_PATH.search(re.sub(r"\$\{[^}]*\}", "", text)):
@@ -169,11 +276,10 @@ def check_server(name: str, server: object, report: Report) -> None:
     url = server.get("url")
     if isinstance(url, str) and not url.startswith(("https://", "${")):
         report(MCP, "MCP-TRANSPORT", f"server {name}: remote url must use https")
-    command = str(server.get("command", ""))
-    if command.rsplit("/", 1)[-1] in PACKAGE_RUNNERS:
-        package = next((a for a in args if not a.startswith("-")), "")
-        if not EXACT_PIN.match(package):
-            report(MCP, "MCP-PIN", f"server {name}: pin the package to an exact version (name@x.y.z)")
+    args = [a for a in server.get("args", []) if isinstance(a, str)] if isinstance(server.get("args"), list) else []
+    package = package_argument(str(server.get("command", "")), args)
+    if package is not None and not EXACT_PIN.match(package):
+        report(MCP, "MCP-PIN", f"server {name}: pin the package to an exact version (name@x.y.z or name==x.y.z)")
 
 
 def check_mcp(root: Path, report: Report) -> None:
