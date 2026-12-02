@@ -87,6 +87,10 @@ def load_json(root: Path, rel: str) -> object | None:
         return None
 
 
+def as_dict(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
 def strings(value: object):
     if isinstance(value, str):
         yield value
@@ -188,7 +192,7 @@ def check_settings(root: Path, report: Report) -> None:
     if not isinstance(settings, dict):
         report(SETTINGS, "AGENT-SETTINGS", "missing, unreadable or not a JSON object")
         return
-    perms = settings.get("permissions") if isinstance(settings.get("permissions"), dict) else {}
+    perms = as_dict(settings.get("permissions"))
     allow = [r for r in perms.get("allow", []) if isinstance(r, str)] if isinstance(perms.get("allow"), list) else []
     deny = [r for r in perms.get("deny", []) if isinstance(r, str)] if isinstance(perms.get("deny"), list) else []
     check_hook(root, settings, report)
@@ -200,7 +204,7 @@ def check_settings(root: Path, report: Report) -> None:
             report(SETTINGS, "AGENT-NETWORK", f"missing deny rule {rule}")
     for rule in allow:
         check_allow(rule, report)
-    box = settings.get("sandbox") if isinstance(settings.get("sandbox"), dict) else {}
+    box = as_dict(settings.get("sandbox"))
     if box.get("enabled") is not True:
         report(SETTINGS, "AGENT-SANDBOX", "sandbox.enabled must be true")
     if box.get("failIfUnavailable") is not True:
@@ -209,7 +213,7 @@ def check_settings(root: Path, report: Report) -> None:
         report(SETTINGS, "AGENT-SANDBOX", "sandbox.allowUnsandboxedCommands must be false")
     if box.get("excludedCommands"):
         report(SETTINGS, "AGENT-SANDBOX", "sandbox.excludedCommands must be empty: excluded commands run unsandboxed")
-    files = box.get("filesystem") if isinstance(box.get("filesystem"), dict) else {}
+    files = as_dict(box.get("filesystem"))
     if any(FORBIDDEN_PATH.search(p) for p in files.get("allowRead", []) if isinstance(p, str)):
         report(SETTINGS, "AGENT-SANDBOX", "sandbox.filesystem.allowRead must not include sample directories")
     if perms.get("disableBypassPermissionsMode") != "disable":

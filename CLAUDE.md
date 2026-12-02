@@ -67,16 +67,16 @@ Full rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md). In short:
 
 ## Commands
 
-Until the `justfile` lands (#34):
+Tool versions are pinned in `.tool-versions`; `just doctor` checks them and `just setup` installs from the lockfiles (see CONTRIBUTING.md, "Dev environment").
 
 ```bash
-uv run --no-project --with pytest==9.2.0 --with markdown-it-py==4.3.0 --with pyyaml==6.0.4 \
-  --with license-expression==30.4.4 --with packageurl-python==0.17.6 pytest tests/repo
-uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
-python3 scripts/check_agent_policy.py
+just lint        # ruff, plus each TypeScript package's lint script
+just typecheck   # mypy, plus each TypeScript package's typecheck script
+just test        # pytest, plus each TypeScript package's test script
+just guards      # docs, agent-policy and licence-policy checkers
 ```
 
-Stage new files (`git add`) before `check_docs.py`: it checks what git tracks.
+Stage new files (`git add`) before `just guards`: the docs checker checks what git tracks.
 
 ## MCP servers and enforcement limits
 
