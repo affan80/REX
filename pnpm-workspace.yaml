@@ -1,0 +1,10 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Supply chain (ADR-0002, hard rule 14). Names and defaults checked against pnpm.io/settings.
+minimumReleaseAge: 1440        # minutes: ignore versions published in the last day
+trustPolicy: no-downgrade      # refuse a package whose trust evidence got weaker
+strictDepBuilds: true          # fail on a dependency build script nobody reviewed
+engineStrict: true             # fail on a Node version other than package.json engines
+pmOnFail: error                # fail on a pnpm version other than packageManager

@@ -1,0 +1,11 @@
+{
+  "name": "rex",
+  "version": "0.0.0",
+  "private": true,
+  "description": "REX monorepo root: pnpm workspace and shared dev tooling. Not a published package.",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": "26.14.0"
+  }
+}

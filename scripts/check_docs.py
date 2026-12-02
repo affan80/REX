@@ -149,7 +149,8 @@ def index_rows(text: str) -> list[tuple[str, str]]:
     """(href, status) for each row of the first table with a Status column."""
     rows: list[tuple[str, str]] = []
     tokens = MD.parse(text)
-    status_col, col, in_head, row_cells = None, 0, False, []
+    status_col, col, in_head = None, 0, False
+    row_cells: list = []
     for tok in tokens:
         if tok.type == "thead_open":
             in_head = True
