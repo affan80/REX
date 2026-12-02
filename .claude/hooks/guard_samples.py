@@ -58,18 +58,28 @@ def is_sample(token: str) -> bool:
     return False
 
 
-def segments(command: str) -> list[list[str]]:
+REDIRECTS = {">", ">>", "<", ">|", ">&", "<&", "&>", "&>>", "<<", "<<<", "<>"}
+
+
+def segments(command: str) -> tuple[list[list[str]], list[str]]:
+    """Split into simple commands, and collect redirect targets (file names, not commands)."""
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     lexer.commenters = ""
     out: list[list[str]] = [[]]
+    targets: list[str] = []
+    next_is_target = False
     for token in lexer:
         if token and set(token) <= set("();<>|&"):
-            if out[-1]:
+            next_is_target = token in REDIRECTS
+            if not next_is_target and out[-1]:
                 out.append([])
+        elif next_is_target:
+            targets.append(token)
+            next_is_target = False
         else:
             out[-1].append(token)
-    return [seg for seg in out if seg]
+    return [seg for seg in out if seg], targets
 
 
 def substitutions(command: str) -> list[str]:
@@ -216,12 +226,14 @@ def analyze(command: str, depth: int = 0) -> None:
     command, bodies = split_heredocs(command, strict=depth == 0)
     command = newlines_to_separators(command)
     try:
-        segs = segments(command)
+        segs, targets = segments(command)
     except ValueError as exc:
         raise Blocked(f"cannot parse the command ({exc})") from exc
     bodies_run = substitutions(command)
     for body in bodies_run:
         analyze(body, depth + 1)
+    if any(is_sample(target) for target in targets):
+        raise Blocked("it redirects to or from a sample path")
     shell_seen = False
     for seg in segs:
         words = strip_wrappers(seg)
