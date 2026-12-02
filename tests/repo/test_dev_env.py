@@ -205,7 +205,26 @@ def test_task_runner_has_the_shared_recipes() -> None:
 @needs_just
 @pytest.mark.parametrize(
     "recipe",
-    ["setup", "lint", "typecheck", "test", "guards", "contracts", "contracts-check", "dev-env", "up", "down", "reset"],
+    [
+        "setup",
+        "format",
+        "lint",
+        "lint-py",
+        "lint-ts",
+        "typecheck",
+        "typecheck-py",
+        "typecheck-ts",
+        "test",
+        "test-py",
+        "test-ts",
+        "guards",
+        "contracts",
+        "contracts-check",
+        "dev-env",
+        "up",
+        "down",
+        "reset",
+    ],
 )
 def test_every_recipe_expands_without_running(recipe: str) -> None:
     result = just("--dry-run", recipe)
@@ -247,3 +266,10 @@ def test_env_example_is_tracked_and_real_env_files_are_not() -> None:
     ).stdout.split()
     assert ".env.example" in tracked
     assert not [f for f in tracked if re.fullmatch(r"(.*/)?\.env(\..+)?", f) and not f.endswith(".env.example")]
+
+
+@needs_just
+def test_python_lint_checks_formatting_and_test_reports_coverage() -> None:
+    assert "ruff format --check" in just("--dry-run", "lint-py").stderr
+    assert "--cov" in just("--dry-run", "test-py").stderr
+    assert "coverage.xml" in just("--dry-run", "test-py").stderr

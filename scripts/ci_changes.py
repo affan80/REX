@@ -9,6 +9,8 @@ CI jobs use the answer as path filters. Outputs are `key=value` lines, written t
   typescript      TypeScript code or its tests changed
   infrastructure  deployment code changed
   docs            documentation changed
+  stack           the change can touch the database, cache or object store, so the Python tests that need
+                  the dev stack (Postgres, Valkey, S3 storage) should run against it
   areas           JSON list of changed apps, services, workers and packages, e.g. ["packages/contracts","services/api"]
 
 The rule when in doubt is to run everything: a skipped check is worse than a wasted one.
@@ -72,6 +74,7 @@ class Result:
         self.languages: set[str] = set()
         self.infrastructure = False
         self.docs = False
+        self.stack = False
         self.areas: set[str] = set()
 
     def render(self) -> str:
@@ -82,6 +85,7 @@ class Result:
             "typescript": every or "typescript" in self.languages,
             "infrastructure": every or self.infrastructure,
             "docs": every or self.docs,
+            "stack": every or self.stack,
         }
         lines = [f"{key}={'true' if value else 'false'}" for key, value in flags.items()]
         lines.append("areas=" + json.dumps(sorted(self.areas)))
@@ -109,19 +113,23 @@ def classify(paths: list[str]) -> Result:
             result.docs = True
         elif top == "infrastructure":
             result.infrastructure = True
+            result.stack = result.stack or parts[1:2] == ["compose"]
         elif top == "database":
             result.languages.add("python")
+            result.stack = True
         elif top == "apps":
             result.languages.add("typescript")
             result.areas.add("/".join(parts[:2]))
         elif top in {"services", "workers"}:
             result.languages.add("python")
+            result.stack = True
             result.areas.add("/".join(parts[:2]))
         elif top == "packages" and len(parts) >= 2:
             result.languages |= PACKAGE_LANGUAGES.get(parts[1], {"python", "typescript"})
             result.areas.add("/".join(parts[:2]))
         elif top == "tests" and len(parts) >= 2 and parts[1] in TEST_LANGUAGES:
             result.languages |= TEST_LANGUAGES[parts[1]]
+            result.stack = result.stack or parts[1] == "integration"
         else:
             result.everything = True
     return result

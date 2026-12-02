@@ -17,19 +17,37 @@ setup: doctor
     uv sync --locked
     pnpm install --frozen-lockfile
 
-# Lint Python and TypeScript.
-lint:
+# Rewrite Python files to the project's formatting.
+format:
+    uv run ruff format .
+
+# Lint Python (ruff check and format check) and TypeScript.
+lint: lint-py lint-ts
+
+lint-py:
     uv run ruff check .
+    uv run ruff format --check .
+
+lint-ts:
     pnpm -r --if-present run lint
 
 # Type-check Python and TypeScript.
-typecheck:
+typecheck: typecheck-py typecheck-ts
+
+typecheck-py:
     uv run mypy scripts packages/shared-config/src
+
+typecheck-ts:
     pnpm -r --if-present run typecheck
 
-# Run the test suites.
-test:
-    uv run pytest
+# Run the test suites. Python runs with a coverage report (terminal and coverage.xml).
+# REX_STACK_TESTS=1 also runs the tests that start the real dev stack (they pull images and bind local ports).
+test: test-py test-ts
+
+test-py:
+    uv run pytest --cov --cov-report=term --cov-report=xml:coverage.xml
+
+test-ts:
     pnpm -r --if-present run test
 
 # Regenerate the Python models and TypeScript types from the contract schemas.

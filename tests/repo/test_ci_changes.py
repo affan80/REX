@@ -35,7 +35,7 @@ def from_files(files: list[str]) -> dict[str, str]:
 
 def flags(files: list[str]) -> dict[str, bool]:
     got = from_files(files)
-    return {k: got[k] == "true" for k in ("all", "python", "typescript", "infrastructure", "docs")}
+    return {k: got[k] == "true" for k in ("all", "python", "typescript", "infrastructure", "docs", "stack")}
 
 
 def areas(files: list[str]) -> list[str]:
@@ -152,6 +152,7 @@ def test_output_is_key_value_lines_safe_for_github_output() -> None:
         "typescript",
         "infrastructure",
         "docs",
+        "stack",
         "areas",
     }
 
@@ -228,3 +229,45 @@ def test_a_missing_head_runs_everything(repo: Path) -> None:
 def test_running_outside_a_git_repository_runs_everything(tmp_path: Path) -> None:
     got = from_git(tmp_path, "--base", "a" * 40, "--head", "b" * 40, "--event", "pull_request")
     assert got["all"] == "true"
+
+
+# --- the services the Python tests may need (issue #19) --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "services/api/src/rex_api/main.py",
+        "workers/analysis/src/x.py",
+        "database/migrations/001_init.sql",
+        "infrastructure/compose/compose.yaml",
+        "infrastructure/compose/otel/config.yaml",
+        "tests/integration/test_compose_stack.py",
+        "scripts/dev_stack.py",
+        "justfile",
+        ".github/workflows/ci.yml",
+    ],
+)
+def test_changes_that_can_touch_the_database_or_cache_start_the_dev_stack(path: str) -> None:
+    assert flags([path])["stack"] is True
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/adr/0004-x.md",
+        "README.md",
+        "apps/web/src/page.tsx",
+        "packages/contracts/schemas/a.schema.json",
+        "packages/shared-config/src/x.py",
+        "packages/typescript-sdk/src/index.ts",
+        "tests/security/test_logging.py",
+        "infrastructure/k3s/x.yaml",
+    ],
+)
+def test_other_changes_do_not_start_the_dev_stack(path: str) -> None:
+    assert flags([path])["stack"] is False
+
+
+def test_an_unreadable_change_starts_the_dev_stack_too() -> None:
+    assert flags(["brand-new-folder/x"])["stack"] is True

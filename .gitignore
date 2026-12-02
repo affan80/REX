@@ -19,6 +19,12 @@ __pycache__/
 .mypy_cache/
 *.egg-info/
 
+# Test and coverage output
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
 # Node
 node_modules/
 dist/
