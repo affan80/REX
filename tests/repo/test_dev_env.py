@@ -168,11 +168,11 @@ def just(*args: str) -> subprocess.CompletedProcess[str]:
 def test_task_runner_has_the_shared_recipes() -> None:
     result = just("--summary")
     assert result.returncode == 0, result.stderr
-    assert {"doctor", "setup", "lint", "typecheck", "test", "guards", "up", "down"} <= set(result.stdout.split())
+    assert {"doctor", "setup", "lint", "typecheck", "test", "guards", "contracts", "contracts-check", "up", "down"} <= set(result.stdout.split())
 
 
 @needs_just
-@pytest.mark.parametrize("recipe", ["setup", "lint", "typecheck", "test", "guards", "up", "down"])
+@pytest.mark.parametrize("recipe", ["setup", "lint", "typecheck", "test", "guards", "contracts", "contracts-check", "up", "down"])
 def test_every_recipe_expands_without_running(recipe: str) -> None:
     result = just("--dry-run", recipe)
     assert result.returncode == 0, result.stderr

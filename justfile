@@ -34,11 +34,20 @@ test:
     uv run pytest tests/repo
     pnpm -r --if-present run test
 
-# Repository guards: docs, agent policy and licence policy.
+# Regenerate the Python models and TypeScript types from the contract schemas.
+contracts:
+    uv run python scripts/gen_contracts.py
+
+# Fail if the generated contract code is stale or was edited by hand.
+contracts-check:
+    uv run python scripts/gen_contracts.py --check
+
+# Repository guards: docs, agent policy, licence policy and generated contracts.
 guards:
     uv run python scripts/check_docs.py
     uv run python scripts/check_agent_policy.py
     uv run python scripts/license_policy.py check
+    uv run python scripts/gen_contracts.py --check
 
 # Start the local dev stack (Docker Compose).
 up:

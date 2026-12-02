@@ -22,3 +22,4 @@ uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
 |---|---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions as MADR files in docs/adr | accepted | #39 |
 | [0002](0002-monorepo-workspace-tooling.md) | Use uv workspaces, pnpm workspaces and a justfile for the REX monorepo | accepted | #1 |
+| [0003](0003-contracts-schema-source-of-truth.md) | Use JSON Schema as the source of truth for contracts, with generated Python and TypeScript | accepted | #41 |
