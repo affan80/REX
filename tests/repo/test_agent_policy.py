@@ -1,0 +1,203 @@
+"""Red/green tests for scripts/check_agent_policy.py (issue #35).
+
+Each case copies the real agent configuration into a temp dir, breaks exactly one
+piece and expects the checker to name that piece. Healthy copies must pass.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Callable
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+CHECKER = REPO / "scripts" / "check_agent_policy.py"
+
+
+def load(rel: str) -> dict:
+    return json.loads((REPO / rel).read_text(encoding="utf-8"))
+
+
+def build(root: Path, settings: dict | str | None, mcp: dict | str | None, hook: bool = True) -> Path:
+    (root / ".claude" / "hooks").mkdir(parents=True)
+    if hook:
+        shutil.copy(REPO / ".claude/hooks/guard_samples.py", root / ".claude/hooks/guard_samples.py")
+    for rel, value in ((".claude/settings.json", settings), (".mcp.json", mcp)):
+        if value is None:
+            continue
+        (root / rel).write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
+    return root
+
+
+def run(root: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, str(CHECKER), "--root", str(root)], capture_output=True, text=True, check=False)
+
+
+def codes(result: subprocess.CompletedProcess[str]) -> set[str]:
+    return {parts[1] for line in result.stdout.splitlines() if len(parts := line.split()) >= 2 and parts[0].endswith(":")}
+
+
+def mutated(mutate: Callable[[dict], None], which: str = "settings") -> tuple[dict, dict]:
+    settings, mcp = load(".claude/settings.json"), load(".mcp.json")
+    mutate(settings if which == "settings" else mcp)
+    return settings, mcp
+
+
+def test_the_real_configuration_passes() -> None:
+    result = run(REPO)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_copy_of_the_real_configuration_passes(tmp_path: Path) -> None:
+    result = run(build(tmp_path, load(".claude/settings.json"), load(".mcp.json")))
+    assert result.returncode == 0, result.stdout
+
+
+def drop_hook(s: dict) -> None:
+    del s["hooks"]
+
+
+def hook_wrong_matcher(s: dict) -> None:
+    s["hooks"]["PreToolUse"][0]["matcher"] = "Read"
+
+
+def hook_missing_script(s: dict) -> None:
+    s["hooks"]["PreToolUse"][0]["hooks"][0]["command"] = 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/nope.py"'
+
+
+def drop_denies(prefix: str) -> Callable[[dict], None]:
+    def mutate(s: dict) -> None:
+        s["permissions"]["deny"] = [r for r in s["permissions"]["deny"] if prefix not in r]
+
+    return mutate
+
+
+def sandbox(key: str, value: object) -> Callable[[dict], None]:
+    def mutate(s: dict) -> None:
+        s["sandbox"][key] = value
+
+    return mutate
+
+
+def add_allow(rule: str) -> Callable[[dict], None]:
+    def mutate(s: dict) -> None:
+        s["permissions"]["allow"].append(rule)
+
+    return mutate
+
+
+def drop_bypass_guard(s: dict) -> None:
+    s["permissions"].pop("disableBypassPermissionsMode", None)
+
+
+def bypass_default(s: dict) -> None:
+    s["permissions"]["defaultMode"] = "bypassPermissions"
+
+
+SETTINGS_BREAKS = [
+    ("AGENT-HOOK", drop_hook),
+    ("AGENT-HOOK", hook_wrong_matcher),
+    ("AGENT-HOOK", hook_missing_script),
+    ("AGENT-DENY", drop_denies(".rex-samples")),
+    ("AGENT-DENY", drop_denies("quarantine")),
+    ("AGENT-DENY", drop_denies("samples/")),
+    ("AGENT-DENY", drop_denies(".env")),
+    ("AGENT-NETWORK", drop_denies("curl")),
+    ("AGENT-NETWORK", drop_denies("wget")),
+    ("AGENT-NETWORK", add_allow("Bash(curl *)")),
+    ("AGENT-NETWORK", add_allow("WebFetch")),
+    ("AGENT-ALLOW", add_allow("Bash")),
+    ("AGENT-ALLOW", add_allow("Bash(*)")),
+    ("AGENT-ALLOW", add_allow("Read(*)")),
+    ("AGENT-SANDBOX", sandbox("enabled", False)),
+    ("AGENT-SANDBOX", sandbox("failIfUnavailable", False)),
+    ("AGENT-SANDBOX", sandbox("allowUnsandboxedCommands", True)),
+    ("AGENT-BYPASS", drop_bypass_guard),
+    ("AGENT-BYPASS", bypass_default),
+]
+
+
+@pytest.mark.parametrize(("code", "mutate"), SETTINGS_BREAKS, ids=lambda v: v if isinstance(v, str) else v.__qualname__)
+def test_each_missing_settings_piece_is_reported(tmp_path: Path, code: str, mutate: Callable[[dict], None]) -> None:
+    settings, mcp = mutated(mutate)
+    result = run(build(tmp_path, settings, mcp))
+    assert result.returncode == 1, result.stdout
+    assert code in codes(result)
+
+
+def test_missing_settings_file_is_reported(tmp_path: Path) -> None:
+    result = run(build(tmp_path, None, load(".mcp.json")))
+    assert result.returncode == 1
+    assert "AGENT-SETTINGS" in codes(result)
+
+
+@pytest.mark.parametrize("text", ["", "{not json", "[]", '"x"'])
+def test_unreadable_settings_are_a_finding_not_a_crash(tmp_path: Path, text: str) -> None:
+    result = run(build(tmp_path, text, load(".mcp.json")))
+    assert result.returncode == 1
+    assert "AGENT-SETTINGS" in codes(result)
+    assert "Traceback" not in result.stderr
+
+
+def test_hook_that_fails_open_is_reported(tmp_path: Path) -> None:
+    root = build(tmp_path, load(".claude/settings.json"), load(".mcp.json"), hook=False)
+    (root / ".claude/hooks/guard_samples.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    result = run(root)
+    assert result.returncode == 1
+    assert "AGENT-HOOK" in codes(result)
+
+
+def add_server(name: str, server: dict) -> Callable[[dict], None]:
+    def mutate(m: dict) -> None:
+        m["mcpServers"][name] = server
+
+    return mutate
+
+
+MCP_BREAKS = [
+    ("MCP-SECRET", add_server("x", {"type": "http", "url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ghp_" + "a1B2" * 9}})),
+    ("MCP-SECRET", add_server("x", {"type": "http", "url": "https://example.com/mcp", "headers": {"Authorization": "Bearer hunter2"}})),
+    ("MCP-SECRET", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"API_KEY": "plain-value"}})),
+    ("MCP-SECRET", add_server("x", {"command": "npx", "args": ["--token=" + "sk-" + "a1B2" * 8]})),
+    ("MCP-FORBIDDEN", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"BUCKET": "${S3_BUCKET}"}})),
+    ("MCP-FORBIDDEN", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"K": "${ANTHROPIC_API_KEY}"}})),
+    ("MCP-FORBIDDEN", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"K": "${WORKER_TOKEN}"}})),
+    ("MCP-FORBIDDEN", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0", "--root", "~/.rex-samples"]})),
+    ("MCP-TRANSPORT", add_server("x", {"type": "http", "url": "http://example.com/mcp"})),
+    ("MCP-PIN", add_server("x", {"command": "npx", "args": ["-y", "@scope/pkg"]})),
+    ("MCP-PIN", add_server("x", {"command": "npx", "args": ["-y", "@scope/pkg@latest"]})),
+]
+
+
+@pytest.mark.parametrize(("code", "mutate"), MCP_BREAKS, ids=[f"{c}-{i}" for i, (c, _) in enumerate(MCP_BREAKS)])
+def test_each_unsafe_mcp_server_is_reported(tmp_path: Path, code: str, mutate: Callable[[dict], None]) -> None:
+    settings, mcp = mutated(mutate, "mcp")
+    result = run(build(tmp_path, settings, mcp))
+    assert result.returncode == 1, result.stdout
+    assert code in codes(result)
+
+
+def test_missing_mcp_file_is_reported(tmp_path: Path) -> None:
+    result = run(build(tmp_path, load(".claude/settings.json"), None))
+    assert result.returncode == 1
+    assert "MCP-FILE" in codes(result)
+
+
+def test_secret_reported_does_not_echo_the_secret(tmp_path: Path) -> None:
+    secret = "ghp_" + "a1B2" * 9
+    settings, mcp = mutated(add_server("x", {"type": "http", "url": "https://e.com", "headers": {"Authorization": f"Bearer {secret}"}}), "mcp")
+    result = run(build(tmp_path, settings, mcp))
+    assert secret not in result.stdout + result.stderr
+
+
+def test_settings_are_not_modified_by_the_checker(tmp_path: Path) -> None:
+    root = build(tmp_path, copy.deepcopy(load(".claude/settings.json")), load(".mcp.json"))
+    before = (root / ".claude/settings.json").read_bytes()
+    run(root)
+    assert (root / ".claude/settings.json").read_bytes() == before
