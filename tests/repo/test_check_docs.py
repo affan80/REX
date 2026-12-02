@@ -40,8 +40,15 @@ INDEX = """# Architecture decision records
 """
 
 
+def threat_model(skip: tuple[int, ...] = (), test_ref: str = "`tests/security/test_rule_{n}.py::test_case`") -> str:
+    """A threat model whose rule-to-test matrix covers rules 1-14 except `skip`."""
+    rows = "\n".join(f"| {n} | Rule {n} | {test_ref.format(n=n)} |" for n in range(1, 15) if n not in skip)
+    return f"# Threat model\n\n## Rule-to-test matrix\n\n| Rule | Summary | Planned tests |\n|---|---|---|\n{rows}\n\n## After the matrix\n\nText that follows the last row must not be read as part of it.\n"
+
+
 def valid_files() -> dict[str, str | bytes]:
     return {
+        "docs/security/threat-model.md": threat_model(),
         "README.md": "# Project\n\nSee [the ADRs](docs/adr/README.md).\n",
         "docs/adr/README.md": INDEX,
         "docs/adr/0000-template.md": "---\nstatus: proposed\ndate: 2026-01-01\n---\n\n# {title}\n",
@@ -108,7 +115,7 @@ def test_the_real_repository_passes() -> None:
 def test_well_formed_tree_passes(tmp_path: Path) -> None:
     result = run_checker(make_repo(tmp_path, valid_files()))
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.strip() == "docs OK: 2 ADRs, 5 Markdown files"
+    assert result.stdout.strip() == "docs OK: 2 ADRs, 6 Markdown files"
 
 
 def test_empty_repository_is_an_error_not_a_pass(tmp_path: Path) -> None:
@@ -317,3 +324,54 @@ def test_non_utf8_markdown_is_a_finding_not_a_crash(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "DOCS-ENCODING" in codes(result)
     assert "Traceback" not in result.stderr
+
+
+# --- threat model rule-to-test matrix (issue #40) -----------------------------------
+
+
+def run_with_threat_model(tmp_path: Path, text: str | None) -> subprocess.CompletedProcess[str]:
+    files = valid_files()
+    if text is None:
+        del files["docs/security/threat-model.md"]
+    else:
+        files["docs/security/threat-model.md"] = text
+    return run_checker(make_repo(tmp_path, files))
+
+
+def test_threat_model_covering_every_rule_passes(tmp_path: Path) -> None:
+    result = run_with_threat_model(tmp_path, threat_model())
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_missing_threat_model_is_rejected(tmp_path: Path) -> None:
+    result = run_with_threat_model(tmp_path, None)
+    assert result.returncode == 1
+    assert "THREAT-MODEL" in codes(result)
+
+
+@pytest.mark.parametrize("skipped", [(1,), (7,), (14,), (2, 3)])
+def test_rule_without_a_matrix_row_is_rejected(tmp_path: Path, skipped: tuple[int, ...]) -> None:
+    result = run_with_threat_model(tmp_path, threat_model(skip=skipped))
+    assert result.returncode == 1
+    for n in skipped:
+        assert f"THREAT-RULE rule {n} " in result.stdout
+
+
+@pytest.mark.parametrize("test_ref", ["", "TBD", "`tests/unit/test_x.py::test_y`", "`tests/security/test_x.py`", "tests/security/test_x.py::test_y"])
+def test_rule_without_a_planned_security_test_is_rejected(tmp_path: Path, test_ref: str) -> None:
+    result = run_with_threat_model(tmp_path, threat_model(test_ref=test_ref))
+    assert result.returncode == 1
+    assert "THREAT-RULE" in codes(result)
+
+
+def test_threat_model_without_a_matrix_table_is_rejected(tmp_path: Path) -> None:
+    result = run_with_threat_model(tmp_path, "# Threat model\n\nNothing here.\n")
+    assert result.returncode == 1
+    assert "THREAT-MODEL" in codes(result)
+
+
+def test_one_covered_row_among_gaps_does_not_hide_the_gaps(tmp_path: Path) -> None:
+    text = threat_model(skip=tuple(range(2, 15)))
+    result = run_with_threat_model(tmp_path, text)
+    assert result.returncode == 1
+    assert "THREAT-RULE rule 2 " in result.stdout

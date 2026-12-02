@@ -118,7 +118,7 @@ Rule numbers refer to the hard rules in `CLAUDE.md` (added with #35).
 | Platform ↔ AI providers | Classified, redacted context | 8 AI is never proof; 9 no secrets in prompts; 12 official provider APIs only |
 | Evidence service (PC 1) | Raw results in, signed records out | 8 findings link to evidence; 11 vetted crypto only; signing happens only in the trusted zone |
 
-The detailed threat model is tracked in #40.
+The detailed threat model, with a rule-to-test matrix, is in [`docs/security/threat-model.md`](../security/threat-model.md) (#40).
 
 ## Where things live
 

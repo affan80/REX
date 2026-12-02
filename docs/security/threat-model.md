@@ -1,0 +1,182 @@
+# REX threat model and security test plan
+
+Status: v1, issue #40. This is a design document. The tests it names are **planned**: each one is implemented by the issue that builds the code it protects, and none exists yet in `tests/security/`.
+
+REX stores, analyses and reports on **hostile** artifacts (malware, firmware, exploits) and sends redacted context to AI providers, in a **public** repository with a sole maintainer. The threat model asks one question per boundary: *what can an attacker who controls the content on this side do to the other side?*
+
+> **AI is a helper, never proof. Evidence is proof.** Every mitigation below assumes tool output, AI output and artifact content are attacker-controlled until a trusted component has verified them.
+
+## 1. Scope, method and references
+
+- **Scope:** the target architecture in [`overview.md`](../architecture/overview.md) (PC 1, PC 2, PC 3), the AI path, and the repository and CI that build it. Technology is not assumed where the choice is still open (ADR issues #3 to #13): mitigations name a *role* (for example "sandbox", "policy engine"), never a product.
+- **Method:** [STRIDE](https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats) (spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege) applied to each trust boundary.
+- **AI-specific threats** are cross-checked against the OWASP GenAI Security Project's [Top 10 for LLM Applications (2026 edition)](https://genai.owasp.org/announcement/owasp-genai-security-project-unveils-2026-top-10-for-llm-applications-new-agent-control-standard-and-sponsors-as-community-tops-30000-members/) and [Top 10 for Agentic Applications (2026)](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications/), and against [MITRE ATLAS](https://atlas.mitre.org/), which now releases monthly (version `YYYY.MM`). Re-check them at each review (§8), because all three change quickly.
+- **Hard rules:** numbered 1 to 14 as the repository already cites them (see [`overview.md`](../architecture/overview.md), [ADR-0001](../adr/0001-record-architecture-decisions.md) and [ADR-0002](../adr/0002-monorepo-workspace-tooling.md)). The authoritative text will be `CLAUDE.md` (#35). Until it lands, the one-line summaries in §6 are reconstructed from those references and **the owner should confirm their wording**.
+
+## 2. Assets and attackers
+
+| Asset | Why it matters |
+|---|---|
+| Uploaded artifacts and extracted content | Hostile by definition; also confidential to their project |
+| Signing keys, credentials, provider API keys | Compromise lets an attacker forge evidence or impersonate REX |
+| Signed evidence and findings | The only thing REX treats as proof |
+| Per-project data (artifacts, results, AI context) | Customers must never see each other's data |
+| Analysis capacity and AI budget | Cheap to exhaust, expensive to run |
+| The repository, CI and release pipeline | A compromise here ships to every user |
+
+| Attacker | Capability assumed |
+|---|---|
+| **A1** Malicious artifact author | Controls every byte and string inside an artifact, including metadata, embedded text and archive structure |
+| **A2** Malicious or curious user | Valid account in one project; crafts API requests; tries other projects |
+| **A3** Compromised worker | Code execution inside a PC 2 sandbox, from a malicious artifact exploiting a tool |
+| **A4** Network adversary and hostile target | Controls anything a worker can reach or that answers it |
+| **A5** Supply-chain or CI adversary | Controls a dependency, a GitHub Action, a pull request from a fork, or text an AI agent will read |
+
+Out of scope for v1 (tracked in #99): physical access to the lab machines, compromise of the identity provider or of an AI provider itself, and nation-state hypervisor escapes. A3 is *assumed* to happen; the design aims to limit what it gains.
+
+## 3. Trust zones: PC 1, PC 2, PC 3
+
+| Zone | Trust | Holds | Must never hold or do |
+|---|---|---|---|
+| **PC 1** control plane | Trusted | API, scheduler, AI gateway, integration service, evidence service, database, signing keys | Parse, unpack or execute an untrusted artifact |
+| **PC 2** workers | **Untrusted execution** | Sandboxed analysis, dynamic, RE and validation workers; one artifact per job | Control-plane credentials, signing keys, other projects' data, direct internet access |
+| **PC 3** security gateway | Trusted, hardened | The only egress path for workers; enforces destinations, protocols and budgets | Trust any value a worker supplies |
+
+Trust flows one way. PC 2 returns raw results; the evidence service on PC 1 hashes, signs and records them. PC 2 gets per-job, short-lived, pre-signed access to a single artifact and an execution permit, nothing else.
+
+## 4. Trust boundaries
+
+| ID | Boundary | Crosses it |
+|---|---|---|
+| **B1** | User ↔ API | Uploads, requests, tokens |
+| **B2** | API ↔ object storage and database | Raw artifacts, per-project records |
+| **B3** | PC 1 ↔ PC 2 | Jobs, execution permits, pre-signed artifact access, raw results |
+| **B4** | PC 2 ↔ PC 3 ↔ internet | All worker network traffic |
+| **B5** | Platform ↔ AI providers | Redacted, classified context out; model output in |
+| **B6** | Agents ↔ repository | AI-agent actions, issue text, docs, tool output the agent reads |
+| **B7** | CI ↔ third-party actions and dependencies | Workflow code, packages, container images |
+
+## 5. Threats per boundary
+
+Columns: **T** = threat id, **S** = STRIDE category, **Rules** = hard rules (§6) that the mitigation enforces. Test ids are `tests/security/<file>.py::<test>`; all are planned.
+
+### B1: User ↔ API
+
+| T | S | Threat | Planned mitigation | Rules | Planned tests |
+|---|---|---|---|---|---|
+| B1-1 | S, E | A2 uses another user's or project's object id (IDOR) or a stale token | Authorization checked per project **and** per operation on every route; the default is deny | 3, 10 | `tests/security/test_authz.py::test_unlisted_route_is_denied`, `tests/security/test_authz.py::test_other_project_object_id_is_denied` |
+| B1-2 | D | Oversized or never-ending upload, or a decompression bomb, exhausts API or storage | Hard 2 GB limit enforced while streaming; content-based type identification, never the filename or declared MIME type | 4, 5 | `tests/security/test_upload_limits.py::test_stream_over_2gb_is_rejected`, `tests/security/test_upload_limits.py::test_declared_type_is_ignored` |
+| B1-3 | T, E | Mass assignment or crafted fields set owner, project or status | Request schemas allow-list fields; ownership comes from the session, never the body | 3, 13 | `tests/security/test_authz.py::test_body_cannot_set_project_or_owner` |
+| B1-4 | I | Errors, logs or filenames leak secrets, paths or other projects' data | Typed errors without internals; secret redaction in logging | 9, 10 | `tests/security/test_logging.py::test_secret_values_never_reach_logs` |
+| B1-5 | R | A user denies an upload or approval | Append-only audit record per action with actor, project and artifact hash | 8 | `tests/security/test_audit.py::test_every_mutation_writes_an_audit_record` |
+
+### B2: API ↔ object storage and database
+
+| T | S | Threat | Planned mitigation | Rules | Planned tests |
+|---|---|---|---|---|---|
+| B2-1 | E | The API (or a helper it imports) parses, unpacks or executes artifact content, so A1 attacks PC 1 | The API stores bytes and hashes only; parsing happens in PC 2. Enforced by import contracts and static rules in CI | 2 | `tests/security/test_api_boundary.py::test_api_imports_no_artifact_parser`, `tests/security/test_api_boundary.py::test_api_spawns_no_process` |
+| B2-2 | I | Cross-project read through a shared bucket, shared key prefix or a missing database filter | Per-project storage namespace and per-project database scoping; every query carries the project | 10 | `tests/security/test_project_isolation.py::test_storage_key_is_project_scoped`, `tests/security/test_project_isolation.py::test_query_without_project_is_rejected` |
+| B2-3 | T | A stored artifact is replaced after it was identified | Content-addressed storage; the hash is re-checked before a job is issued | 4, 8 | `tests/security/test_storage.py::test_altered_object_fails_hash_check` |
+| B2-4 | I | Pre-signed links are guessable, reusable, over-broad or long-lived | Pre-signed access per job, single object, short expiry, bound to the project | 3, 10 | `tests/security/test_presigned.py::test_link_is_single_object_and_expires` |
+
+### B3: PC 1 ↔ PC 2 (worker escape, untrusted artifacts, tool output)
+
+| T | S | Threat | Planned mitigation | Rules | Planned tests |
+|---|---|---|---|---|---|
+| B3-1 | E | **Worker escape:** A1's artifact exploits a tool; A3 breaks out of the sandbox | Sandbox with no host mounts, no privileged mode, unprivileged user, syscall and capability limits, read-only root, one artifact per job, disposable instances. The technology is ADR #6 | 1, 5, 10 | `tests/security/test_worker_sandbox.py::test_sandbox_profile_has_no_privileges`, `tests/security/test_worker_sandbox.py::test_worker_cannot_read_other_jobs_files` |
+| B3-2 | I, E | A3 steals credentials or signing keys, or calls PC 1 internals | Workers hold no control-plane credentials and no signing keys; they get only a per-job pre-signed link and permit | 1, 11 | `tests/security/test_worker_credentials.py::test_worker_environment_holds_no_control_plane_secrets`, `tests/security/test_worker_credentials.py::test_worker_cannot_reach_pc1_internal_services` |
+| B3-3 | S, T | A3 forges a result, or replays another job's result or permit | Permit bound to job, artifact hash and expiry; revocable (ADR #8); the evidence service re-hashes and signs only results for an issued permit | 8, 11 | `tests/security/test_permits.py::test_replayed_permit_is_rejected`, `tests/security/test_permits.py::test_result_for_unissued_job_is_dropped` |
+| B3-4 | E | **Untrusted artifacts:** archive traversal, symlinks, nesting and size bombs during extraction | Extraction limits on depth, count, total size and ratio; paths and links never escape the extraction root; limits apply in the worker, not the API | 5 | `tests/security/test_extraction.py::test_path_traversal_entry_is_refused`, `tests/security/test_extraction.py::test_nesting_and_ratio_limits_stop_a_bomb` |
+| B3-5 | T, E | **Prompt injection via tool output:** strings in an artifact (comments, metadata, decompiled text) instruct the AI downstream | Tool output is typed data, passed to models as quoted data, never as instructions; nothing it says can trigger a tool, a network call or a status change | 1, 8 | `tests/security/test_tool_output.py::test_output_text_never_becomes_a_command`, `tests/security/test_tool_output.py::test_injected_instruction_changes_no_job_state` |
+| B3-6 | D | A job spins, forks or fills disk to starve PC 2 | CPU, memory, pid, disk and wall-clock limits per job; the scheduler enforces a queue budget per project | 5 | `tests/security/test_worker_limits.py::test_runaway_job_is_killed_at_the_limit` |
+| B3-7 | I | Results from one project's job are readable from another's | Result and scratch namespaces are per job and per project; scratch is wiped between jobs | 10 | `tests/security/test_project_isolation.py::test_scratch_is_wiped_between_jobs` |
+
+### B4: PC 2 ↔ PC 3 ↔ internet (gateway bypass)
+
+| T | S | Threat | Planned mitigation | Rules | Planned tests |
+|---|---|---|---|---|---|
+| B4-1 | E | **Gateway bypass:** a worker reaches the internet or the LAN directly (raw socket, DNS, IPv6, alternate route) | PC 2 has no route except to PC 3; default-deny egress at network level, not in worker code | 7 | `tests/security/test_gateway.py::test_direct_egress_from_worker_is_blocked`, `tests/security/test_gateway.py::test_dns_and_ipv6_follow_the_same_path` |
+| B4-2 | S, E | A worker supplies a Host header, address, SNI or "approved target" claim to widen what the gateway allows | The gateway decides from its own policy and the permit; it never trusts worker-supplied values | 6, 7 | `tests/security/test_gateway.py::test_worker_supplied_destination_claim_is_ignored` |
+| B4-3 | E | An attacker pivots to internal addresses (metadata service, PC 1, LAN) by redirect or DNS rebinding | Resolve and check at connect time; block private, link-local and loopback ranges; no unbounded redirects | 7 | `tests/security/test_gateway.py::test_redirect_to_internal_address_is_blocked` |
+| B4-4 | E | A validation job is aimed at a target nobody authorised | External targets only with verified authorization (ADR #13), a bounded scope and a revocable permit; otherwise no traffic leaves | 6 | `tests/security/test_authorization_proof.py::test_target_without_proof_gets_no_traffic` |
+| B4-5 | I, D | Covert exfiltration or a flood through allowed protocols (DNS tunnelling, large POSTs) | Allow-list of protocols and destinations, byte and request budgets, logged per job | 7 | `tests/security/test_gateway.py::test_budget_exceeded_cuts_the_connection` |
+| B4-6 | T | The gateway's own configuration is changed by a worker or an unreviewed change | Gateway policy is code in the repository, changed only through reviewed pull requests; workers have no path to its admin interface | 3, 7 | `tests/security/test_gateway.py::test_worker_cannot_reach_gateway_admin` |
+
+### B5: Platform ↔ AI providers (prompt injection, leakage)
+
+| T | S | Threat | Planned mitigation | Rules | Planned tests |
+|---|---|---|---|---|---|
+| B5-1 | T, E | **Prompt injection** in artifact text, documentation or retrieved context makes a model call tools, change findings or reveal data | Models get no tools that change state; output is advisory, validated against a schema, and a finding needs linked evidence regardless of what any model says | 1, 8 | `tests/security/test_ai_gateway.py::test_model_output_cannot_create_a_finding`, `tests/security/test_ai_gateway.py::test_schema_violating_output_is_discarded` |
+| B5-2 | I | Secrets, keys or customer data appear in a prompt | Classification and redaction before anything leaves (ADR #12); secrets are never placed in prompts | 9, 10 | `tests/security/test_ai_gateway.py::test_secret_patterns_are_redacted_before_send`, `tests/security/test_ai_gateway.py::test_unclassified_context_is_not_sent` |
+| B5-3 | I | **Cross-project leakage** through shared context, caches, memory or fine-tuning | Context, caches and conversation state are keyed by project; no shared memory; provider data-retention settings checked | 10 | `tests/security/test_project_isolation.py::test_ai_context_never_mixes_projects` |
+| B5-4 | S | Traffic goes to an unofficial or look-alike endpoint, or a model is swapped without notice | Official provider APIs only, pinned by host, with TLS verification on and the model id recorded with each result | 12 | `tests/security/test_ai_gateway.py::test_unlisted_provider_host_is_refused` |
+| B5-5 | D | Prompt or output loops, or oversized inputs, burn the AI budget | Token, request and cost budgets per project and per job | 4 | `tests/security/test_ai_gateway.py::test_budget_exhaustion_stops_calls` |
+| B5-6 | R | An unexplained AI conclusion cannot be reproduced | Store the redacted prompt hash, model id and parameters; Council agreement is recorded as opinion, not proof | 8 | `tests/security/test_evidence.py::test_finding_without_evidence_link_is_rejected` |
+
+The evidence service (PC 1) sits behind B3 and B5:
+
+| T | S | Threat | Planned mitigation | Rules | Planned tests |
+|---|---|---|---|---|---|
+| E-1 | T, S | A forged or altered evidence record, or a key used outside the trusted zone | Vetted crypto libraries only; signing keys never leave PC 1; constant-time comparison; no custom schemes | 11 | `tests/security/test_evidence.py::test_signature_verification_fails_on_altered_record`, `tests/security/test_crypto.py::test_no_custom_crypto_primitives` |
+
+### B6: Agents ↔ repository
+
+| T | S | Threat | Planned mitigation | Rules | Planned tests |
+|---|---|---|---|---|---|
+| B6-1 | E | An AI agent reads attacker text (issue, README, dependency docs, tool output) and is steered into running a sample, leaking a secret or weakening a guard | Agent permissions and hooks (`.claude/`, #35) deny executing sample or quarantine paths and untrusted downloads; only humans edit `.claude/` | 1, 9 | `tests/security/test_repo_guards.py::test_hook_blocks_execution_under_sample_paths`, `tests/security/test_repo_guards.py::test_agents_cannot_edit_claude_settings` |
+| B6-2 | I | A secret, sample or binary is committed to the public repository | Secret scanning with push protection, content guards in CI, no Git LFS, generated test fixtures only | 9, 10 | `tests/security/test_repo_guards.py::test_generated_secret_is_detected_at_every_path`, `tests/security/test_repo_guards.py::test_committed_binary_is_rejected` |
+| B6-3 | T | An MCP server or plugin is given access to artifacts, object storage or provider keys | Project MCP servers are listed in the repository with no secrets; none can reach storage, samples or worker credentials | 1, 9 | `tests/security/test_repo_guards.py::test_mcp_config_has_no_secrets_or_artifact_access` |
+
+### B7: CI ↔ third-party actions and dependencies
+
+| T | S | Threat | Planned mitigation | Rules | Planned tests |
+|---|---|---|---|---|---|
+| B7-1 | T, E | A mutable action tag or a malicious dependency update runs attacker code with CI credentials | Actions pinned to commit SHAs; lockfiles with hashes; release cooldown; minimum `GITHUB_TOKEN` permissions | 14 | `tests/security/test_supply_chain.py::test_actions_are_pinned_to_commit_shas`, `tests/security/test_supply_chain.py::test_lockfiles_are_committed_and_current` |
+| B7-2 | E | A pull request from a fork reaches secrets, or workflow inputs are injected into shell steps | No secrets for fork pull requests; no `pull_request_target` checkout of untrusted code; no untrusted values interpolated into `run:` | 9, 14 | `tests/security/test_supply_chain.py::test_workflows_do_not_interpolate_untrusted_input` |
+| B7-3 | T | A dependency with a disallowed licence, or none, enters the tree | Dependency review and the licence policy checker fail the build | 14 | `tests/security/test_supply_chain.py::test_disallowed_licence_fails_the_check` |
+| B7-4 | T | A shared package changes its contract silently and breaks consumers or their checks | Contracts and packages are versioned per package; contract changes need a version bump | 13 | `tests/security/test_contracts.py::test_contract_change_requires_version_bump` |
+
+## 6. Rule-to-test matrix
+
+Every hard rule maps to at least one planned test below. `scripts/check_docs.py` fails if a rule 1 to 14 has no row here, or a row names no test as `` `tests/security/<file>.py::<test>` ``.
+
+| Rule | Summary | Threats | Planned tests |
+|---|---|---|---|
+| 1 | Tool output is untrusted data, never instructions | B3-1, B3-2, B3-5, B5-1, B6-1, B6-3 | `tests/security/test_tool_output.py::test_output_text_never_becomes_a_command`, `tests/security/test_worker_sandbox.py::test_sandbox_profile_has_no_privileges` |
+| 2 | The API never parses or executes untrusted content | B2-1 | `tests/security/test_api_boundary.py::test_api_imports_no_artifact_parser`, `tests/security/test_api_boundary.py::test_api_spawns_no_process` |
+| 3 | Deny by default, per project and operation | B1-1, B1-3, B2-4, B4-6 | `tests/security/test_authz.py::test_unlisted_route_is_denied`, `tests/security/test_authz.py::test_other_project_object_id_is_denied` |
+| 4 | Upload limit of 2 GB; content-based identification | B1-2, B2-3, B5-5 | `tests/security/test_upload_limits.py::test_stream_over_2gb_is_rejected`, `tests/security/test_upload_limits.py::test_declared_type_is_ignored` |
+| 5 | Extraction and resource limits | B1-2, B3-1, B3-4, B3-6 | `tests/security/test_extraction.py::test_nesting_and_ratio_limits_stop_a_bomb`, `tests/security/test_worker_limits.py::test_runaway_job_is_killed_at_the_limit` |
+| 6 | No external target without verified authorization | B4-2, B4-4 | `tests/security/test_authorization_proof.py::test_target_without_proof_gets_no_traffic` |
+| 7 | The gateway enforces destinations, protocols and budgets | B4-1, B4-2, B4-3, B4-5, B4-6 | `tests/security/test_gateway.py::test_direct_egress_from_worker_is_blocked`, `tests/security/test_gateway.py::test_worker_supplied_destination_claim_is_ignored` |
+| 8 | AI is never proof; findings link to evidence | B1-5, B2-3, B3-3, B3-5, B5-1, B5-6 | `tests/security/test_evidence.py::test_finding_without_evidence_link_is_rejected`, `tests/security/test_ai_gateway.py::test_model_output_cannot_create_a_finding` |
+| 9 | No secrets in prompts, code, logs or repository | B1-4, B5-2, B6-1, B6-2, B6-3, B7-2 | `tests/security/test_ai_gateway.py::test_secret_patterns_are_redacted_before_send`, `tests/security/test_logging.py::test_secret_values_never_reach_logs` |
+| 10 | Per-project isolation of data and context | B1-1, B1-4, B2-2, B2-4, B3-1, B3-7, B5-3 | `tests/security/test_project_isolation.py::test_storage_key_is_project_scoped`, `tests/security/test_project_isolation.py::test_ai_context_never_mixes_projects` |
+| 11 | Vetted crypto only; signing stays in the trusted zone | B3-2, B3-3, E-1 | `tests/security/test_crypto.py::test_no_custom_crypto_primitives`, `tests/security/test_evidence.py::test_signature_verification_fails_on_altered_record` |
+| 12 | Official AI provider APIs only | B5-4 | `tests/security/test_ai_gateway.py::test_unlisted_provider_host_is_refused` |
+| 13 | Packages and contracts are versioned per package | B1-3, B7-4 | `tests/security/test_contracts.py::test_contract_change_requires_version_bump` |
+| 14 | Apache-2.0 licensing and a locked, reproducible supply chain | B7-1, B7-2, B7-3 | `tests/security/test_supply_chain.py::test_actions_are_pinned_to_commit_shas`, `tests/security/test_supply_chain.py::test_disallowed_licence_fails_the_check` |
+
+## 7. Security test plan
+
+- **Location:** `tests/security/`, one file per area named in §5. Nothing is created there until the owning issue is built.
+- **Rule for every test:** it must fail without the mitigation (CONTRIBUTING §5) and exercise real behaviour with controlled inputs. No mocks standing in for the control under test.
+- **Fixtures:** hostile-looking inputs (archive bombs, secret-shaped tokens, traversal paths) are **generated at test time** in a temporary directory. Nothing hostile is committed, and no real malware is ever used, not even the EICAR test file, which trips antivirus on developer machines.
+- **Where each test runs:**
+
+| Kind | Needs | Runs |
+|---|---|---|
+| Unit and contract tests (authz, redaction, limits, schemas, permits) | Python only | Every pull request |
+| Static and repository guards (import contracts, workflow linting, pinning) | Linters, `git` | Every pull request |
+| Sandbox, gateway and egress tests | The lab (PC 1/2/3) or an equivalent network namespace | On the lab and on a schedule, never on a public runner with real artifacts |
+| AI-gateway injection suites | A stub provider with scripted hostile replies | Every pull request; live-provider runs only manually |
+
+- **Ownership:** each planned test is a task on the issue that builds its control. When that issue merges, the matching row in §5 and §6 gets its test path confirmed or corrected in the same pull request.
+- **Gate:** #44 must not close while any rule in §6 has a planned test that was neither implemented nor deliberately deferred in writing on its issue. #99 (security review of REX itself) re-reads this model and tries to break it.
+
+## 8. Assumptions, gaps and review
+
+- The wording of hard rules 1 to 14 is reconstructed (§1). Rule 9 is read as covering secrets in prompts, code and logs, and rule 13 as per-package contract versioning; the owner should correct these if `CLAUDE.md` says otherwise.
+- Technology-specific mitigations (sandbox, broker, policy engine, identity provider, VPN role) are deliberately open and land with ADRs #3 to #13. Each such ADR must update the threats it affects.
+- Known residual risk: a zero-day in an analysis tool plus a sandbox escape gives A3 a foothold in PC 2. The design limits the damage (no credentials, no keys, no egress except PC 3, one project per job) but does not claim to prevent the escape.
+- **Review:** revisit this document when a trust boundary changes, when an ADR changes a mitigation, after any security incident, and at least once per phase. At each review, re-check OWASP LLM and Agentic Top 10 and the current MITRE ATLAS release for new techniques.

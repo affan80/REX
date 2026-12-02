@@ -8,6 +8,9 @@ Checks every Markdown file tracked by git under --root:
   ADR-DATE          front matter has a valid YYYY-MM-DD date
   ADR-INDEX         docs/adr/README.md exists and links every ADR
   ADR-INDEX-STATUS  the index's Status column matches each ADR's front matter
+  THREAT-MODEL      docs/security/threat-model.md exists and has a "Rule-to-test matrix"
+  THREAT-RULE       every hard rule 1-14 has a matrix row naming a planned
+                    `tests/security/<file>.py::<test>` (issue #40)
   LINK-BROKEN       relative links and images point at tracked files (exact case)
   DOCS-ENCODING     Markdown files are UTF-8
   DOCS-EMPTY        there is at least one tracked Markdown file
@@ -38,6 +41,9 @@ from markdown_it import MarkdownIt
 ADR_DIR = "docs/adr"
 INDEX = f"{ADR_DIR}/README.md"
 TEMPLATE = f"{ADR_DIR}/0000-template.md"
+THREAT_MODEL = "docs/security/threat-model.md"
+HARD_RULES = range(1, 15)
+PLANNED_TEST = re.compile(r"`tests/security/[\w./-]+\.py::[\w.\[\]-]+`")
 MD_SUFFIXES = {".md", ".markdown"}
 ADR_NAME = re.compile(r"^(\d{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$")
 STATUS = re.compile(r"^(proposed|rejected|accepted|deprecated|superseded by ADR-(\d{4}))$")
@@ -163,6 +169,43 @@ def index_rows(text: str) -> list[tuple[str, str]]:
     return rows
 
 
+def tables(text: str) -> list[list[list[str]]]:
+    """Every table as rows of raw cell text; the header is the first row."""
+    found: list[list[list[str]]] = []
+    inside = False
+    for tok in MD.parse(text):
+        if tok.type == "table_open":
+            found.append([])
+            inside = True
+        elif tok.type == "table_close":
+            inside = False
+        elif tok.type == "tr_open" and inside:
+            found[-1].append([])
+        elif tok.type == "inline" and inside and found[-1]:
+            found[-1][-1].append(tok.content.strip())
+    return found
+
+
+def check_threat_model(texts: dict[str, str], report: Report) -> None:
+    text = texts.get(THREAT_MODEL)
+    if text is None:
+        report(THREAT_MODEL, "THREAT-MODEL", "missing threat model")
+        return
+    matrix = next((t for t in tables(text) if [c.lower() for c in t[0][:1] + t[0][-1:]] == ["rule", "planned tests"]), None)
+    if matrix is None:
+        report(THREAT_MODEL, "THREAT-MODEL", "no table with first column 'Rule' and last column 'Planned tests'")
+        return
+    planned: dict[int, int] = {}
+    for row in matrix[1:]:
+        if row and row[0].isdigit() and int(row[0]) in HARD_RULES:
+            planned[int(row[0])] = planned.get(int(row[0]), 0) + len(PLANNED_TEST.findall(row[-1]))
+    for rule in HARD_RULES:
+        if rule not in planned:
+            report(THREAT_MODEL, "THREAT-RULE", f"rule {rule} has no row in the matrix")
+        elif planned[rule] == 0:
+            report(THREAT_MODEL, "THREAT-RULE", f"rule {rule} names no planned test as `tests/security/<file>.py::<test>`")
+
+
 def check_adrs(root: Path, files: list[str], texts: dict[str, str], report: Report) -> int:
     if INDEX not in files:
         report(INDEX, "ADR-INDEX", "missing ADR index")
@@ -231,6 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     dir_set = {posixpath.dirname(f) for f in files}
     dir_set |= {d.rsplit("/", i)[0] for d in list(dir_set) for i in range(1, d.count("/") + 1)}
     adr_count = check_adrs(root, files, texts, report)
+    check_threat_model(texts, report)
     for rel, text in texts.items():
         check_links(rel, text, file_set, dir_set, report)
     if report.lines:
