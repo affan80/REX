@@ -96,7 +96,8 @@ def doc_tables(text: str) -> tuple[list[str], dict[str, tuple[str, str]]]:
     """(allowed ids, {purl: (reason, issue)}) from the tables under '## Allowed…' and '## Exceptions'."""
     allowed: list[str] = []
     exceptions: dict[str, tuple[str, str]] = {}
-    section, in_body, row, cells = "", False, False, []
+    section, in_body, row = "", False, False
+    cells: list = []
     for tok in MD.parse(text):
         if tok.type == "heading_open" and tok.tag == "h2":
             section = "heading"

@@ -83,14 +83,37 @@ REX is test-driven.
 - Tests exercise real behaviour. Run the checker, script or code against controlled inputs and assert outcomes and exit codes. Don't search source text, and don't assert on mocks.
 - Configuration files are validated by the tools that read them (schema validators, `uv lock --check`, linters), not by text-matching tests. Prose such as docs and ADRs needs no tests.
 - Fixtures that look like secrets or binaries are **generated at test time** in a temporary directory. They are never committed.
-- Before asking for review, run the full suite, not just your new test. Today that is:
+- Before asking for review, run the full suite, not just your new test:
 
   ```bash
-  uv run --no-project --with pytest==9.2.0 --with markdown-it-py==4.3.0 pytest tests/repo
-  uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
+  just lint
+  just typecheck
+  just test
+  just guards
   ```
 
-  These become `just test` and `just guards` once the dev tooling lands (#34). New files must be staged (`git add`) before `check_docs.py` sees them, because it checks what git tracks.
+  New files must be staged (`git add`) before `just guards` sees them, because the docs checker checks what git tracks.
+
+### Dev environment
+
+Everyone, including AI agents and CI, uses the same tool versions. They are pinned in [`.tool-versions`](.tool-versions), the single source of truth: Python, Node.js, pnpm, uv and just. `.python-version`, `.node-version` and `package.json` repeat them for the tools that read those files, and a test keeps them in step. Change a version in all of them together.
+
+1. Install the pinned versions of **uv**, **Node.js**, **pnpm** and **just**. Any version manager that reads `.tool-versions` (such as [mise](https://mise.jdx.dev/) or asdf) will do; so will the official installers or Homebrew, if they offer that exact version. `just` is also on PyPI as `rust-just`; pin it to the version in `.tool-versions`. Python needs no separate install: uv fetches the pinned interpreter.
+2. Run `just setup`. It runs `just doctor` first, which lists every tool that is missing or has the wrong version, then installs from the lockfiles (`uv sync --locked`, `pnpm install --frozen-lockfile`). A stale lockfile fails the install; it is never rewritten silently.
+3. Copy `.env.example` to `.env` if you need local values. `.env.example` lists variable **names only**, with empty values; real values go in `.env`, which is git-ignored. Never put a secret in `.env.example` (§7).
+
+| Command | What it does |
+|---|---|
+| `just` | List the recipes |
+| `just doctor` | Compare installed tools with `.tool-versions` |
+| `just setup` | Check tools, then install from the lockfiles |
+| `just lint` | `ruff` for Python, each package's `lint` script for TypeScript |
+| `just typecheck` | `mypy` for Python, each package's `typecheck` script for TypeScript |
+| `just test` | `pytest` for Python, each package's `test` script for TypeScript |
+| `just guards` | Docs, agent-policy and licence-policy checkers |
+| `just up` / `just down` | Start and stop the local Docker Compose stack (arrives with #43; until then the recipes say so and fail) |
+
+Add dev dependencies to the `dev` group in `pyproject.toml` or to a package's `package.json`, pin them exactly, and commit the updated lockfile. Every new dependency needs a licence check (§8).
 
 ## 6. Pull requests
 

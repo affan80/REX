@@ -1,0 +1,8 @@
+# Single source of truth for tool versions (asdf/mise format). scripts/check_toolchain.py
+# compares these with what is installed; `just doctor` runs it. Change a version here,
+# in .python-version, .node-version and package.json together (tests keep them in step).
+python 3.15.2
+nodejs 26.14.0
+pnpm 12.25.1
+uv 0.13.12
+just 1.59.0

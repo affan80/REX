@@ -1,0 +1,33 @@
+[project]
+name = "rex-workspace"
+version = "0.0.0"
+description = "REX monorepo root: uv workspace and shared dev tooling. Not a published package."
+license = "Apache-2.0"
+requires-python = "==3.15.*"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "markdown-it-py==4.3.0",
+    "pyyaml==6.0.4",
+    "license-expression==30.4.4",
+    "packageurl-python==0.17.6",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]  # no formatter yet; long lines are tolerated
+
+[tool.mypy]
+python_version = "3.15"
+ignore_missing_imports = true
+warn_unused_ignores = true
