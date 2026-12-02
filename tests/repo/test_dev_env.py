@@ -62,6 +62,14 @@ def test_lockfiles_are_committed() -> None:
     assert "pnpm-lock.yaml" in tracked
 
 
+def test_the_ci_setup_action_installs_the_pinned_just_version() -> None:
+    import yaml
+
+    action = yaml.safe_load((REPO / ".github" / "actions" / "setup" / "action.yml").read_text(encoding="utf-8"))
+    just_steps = [s for s in action["runs"]["steps"] if str(s.get("uses", "")).startswith("extractions/setup-just@")]
+    assert [s["with"]["just-version"] for s in just_steps] == [pins()["just"]]
+
+
 # --- doctor script ------------------------------------------------------------------
 
 

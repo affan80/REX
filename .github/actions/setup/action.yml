@@ -1,0 +1,29 @@
+name: Set up the REX toolchain
+description: >-
+  Installs the tool versions pinned in .tool-versions (uv, Node.js, pnpm, just) and runs `just setup`,
+  which first checks the installed versions against the pins and then installs from the lockfiles.
+  Run actions/checkout first.
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      with:
+        version-file: .tool-versions
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version
+        package-manager-cache: false
+
+    # Reads the pnpm version from the packageManager field of package.json.
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    # Keep just-version equal to the `just` line of .tool-versions (a test checks this).
+    - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      with:
+        just-version: 1.59.0
+
+    - name: Check the tools and install from the lockfiles
+      shell: bash
+      run: just setup

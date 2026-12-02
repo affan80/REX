@@ -42,12 +42,13 @@ contracts:
 contracts-check:
     uv run python scripts/gen_contracts.py --check
 
-# Repository guards: docs, agent policy, licence policy and generated contracts.
+# Repository guards: docs, agent policy, licence policy, generated contracts and workflow policy.
 guards:
     uv run python scripts/check_docs.py
     uv run python scripts/check_agent_policy.py
     uv run python scripts/license_policy.py check
     uv run python scripts/gen_contracts.py --check
+    uv run python scripts/check_workflows.py
 
 # Start the local dev stack (Docker Compose).
 up:
