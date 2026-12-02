@@ -1,0 +1,188 @@
+"""Integration test of the real local dev stack (issue #43).
+
+Starts the actual containers with `scripts/dev_stack.py up` under a throwaway project name, on free
+local ports and with freshly generated credentials, and checks what the issue promises: healthy
+services, authentication on, nothing reachable beyond localhost, credentials only in the
+git-ignored .env, and data that survives `down`. It pulls images and binds ports, so it only runs
+when REX_STACK_TESTS=1 is set (the CI job for it arrives with #29).
+"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts" / "dev_stack.py"
+pytestmark = pytest.mark.skipif(os.environ.get("REX_STACK_TESTS") != "1", reason="set REX_STACK_TESTS=1 to start the real dev stack")
+PORT_NAMES = ["REX_POSTGRES_PORT", "REX_VALKEY_PORT", "REX_S3_PORT", "REX_OTLP_GRPC_PORT", "REX_OTLP_HTTP_PORT", "REX_OTEL_HEALTH_PORT"]
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class Stack:
+    def __init__(self, root: Path, project: str, ports: dict[str, int]) -> None:
+        self.root, self.project, self.ports = root, project, ports
+        self.env = {**os.environ, "COMPOSE_PROJECT_NAME": project, **{k: str(v) for k, v in ports.items()}}
+
+    def script(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, str(SCRIPT), *args, "--root", str(self.root)], capture_output=True, text=True, env=self.env, check=False)
+
+    def exec(self, service: str, *command: str) -> subprocess.CompletedProcess[str]:
+        base = ["docker", "compose", "--env-file", str(self.root / ".env"), "-f", str(self.root / "infrastructure/compose/compose.yaml")]
+        return subprocess.run([*base, "exec", "-T", service, *command], capture_output=True, text=True, env=self.env, check=False)
+
+    def credentials(self) -> dict[str, str]:
+        pairs = (line.split("=", 1) for line in (self.root / ".env").read_text(encoding="utf-8").splitlines() if "=" in line)
+        return {key: value for key, value in pairs}
+
+
+@pytest.fixture(scope="module")
+def stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Stack]:
+    root = tmp_path_factory.mktemp("stack")
+    shutil.copytree(REPO / "infrastructure" / "compose", root / "infrastructure" / "compose")
+    current = Stack(root, f"rex-test-{secrets.token_hex(4)}", {name: free_port() for name in PORT_NAMES})
+    result = current.script("up")
+    try:
+        assert result.returncode == 0, result.stdout + result.stderr
+        yield current
+    finally:
+        current.script("down", "--volumes")
+
+
+def test_postgres_has_the_pgvector_extension(stack: Stack) -> None:
+    out = stack.exec("postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select extname from pg_extension"')
+    assert out.returncode == 0, out.stderr
+    assert "vector" in out.stdout.split()
+
+
+def test_postgres_requires_the_password_from_other_containers_and_the_host(stack: Stack) -> None:
+    """Connect over the container network (host `postgres`), as any other service or the published port would.
+    The image trusts only loopback inside its own container."""
+    wrong = stack.exec("postgres", "sh", "-c", 'PGPASSWORD=wrong psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select 1"')
+    assert wrong.returncode != 0
+    assert "authentication failed" in wrong.stderr
+    right = stack.exec("postgres", "sh", "-c", 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select 1"')
+    assert right.stdout.strip() == "1"
+
+
+def test_valkey_requires_its_password(stack: Stack) -> None:
+    anonymous = stack.exec("valkey", "valkey-cli", "ping")
+    assert "NOAUTH" in anonymous.stdout + anonymous.stderr
+    authed = stack.exec("valkey", "sh", "-c", 'VALKEYCLI_AUTH="$VALKEY_PASSWORD" valkey-cli ping')
+    assert authed.stdout.strip() == "PONG"
+
+
+# --- S3 with AWS Signature Version 4, from the standard library --------------------------------------
+
+
+def s3_request(stack: Stack, method: str, path: str, body: bytes = b"", access: str | None = None, secret: str | None = None) -> tuple[int, bytes]:
+    host = f"127.0.0.1:{stack.ports['REX_S3_PORT']}"
+    headers = {"Host": host}
+    if access and secret:
+        now = datetime.datetime.now(datetime.UTC)
+        amz_date, date = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
+        payload_hash = hashlib.sha256(body).hexdigest()
+        signed = "host;x-amz-content-sha256;x-amz-date"
+        canonical = f"{method}\n{path}\n\nhost:{host}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\n\n{signed}\n{payload_hash}"
+        scope = f"{date}/us-east-1/s3/aws4_request"
+        to_sign = f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{hashlib.sha256(canonical.encode()).hexdigest()}"
+        key = f"AWS4{secret}".encode()
+        for part in (date, "us-east-1", "s3", "aws4_request"):
+            key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+        signature = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
+        headers.update({
+            "x-amz-date": amz_date,
+            "x-amz-content-sha256": payload_hash,
+            "Authorization": f"AWS4-HMAC-SHA256 Credential={access}/{scope}, SignedHeaders={signed}, Signature={signature}",
+        })
+    request = urllib.request.Request(f"http://{host}{path}", data=body or None, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def test_s3_refuses_anonymous_and_wrong_credentials(stack: Stack) -> None:
+    creds = stack.credentials()
+    assert s3_request(stack, "GET", "/")[0] == 403
+    assert s3_request(stack, "GET", "/", access=creds["REX_S3_ACCESS_KEY"], secret="not-the-secret")[0] == 403
+
+
+def test_s3_stores_and_returns_an_object_with_the_generated_credentials(stack: Stack) -> None:
+    creds = stack.credentials()
+    access, secret = creds["REX_S3_ACCESS_KEY"], creds["REX_S3_SECRET_KEY"]
+    assert s3_request(stack, "PUT", "/rex-test", access=access, secret=secret)[0] == 200
+    assert s3_request(stack, "PUT", "/rex-test/hello.txt", b"hello rex", access, secret)[0] == 200
+    status, body = s3_request(stack, "GET", "/rex-test/hello.txt", access=access, secret=secret)
+    assert (status, body) == (200, b"hello rex")
+
+
+def test_the_collector_is_healthy_and_accepts_otlp(stack: Stack) -> None:
+    with urllib.request.urlopen(f"http://127.0.0.1:{stack.ports['REX_OTEL_HEALTH_PORT']}/", timeout=5) as health:
+        assert health.status == 200
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{stack.ports['REX_OTLP_HTTP_PORT']}/v1/traces",
+        data=json.dumps({"resourceSpans": []}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=5) as response:
+        assert response.status == 200
+
+
+def lan_address() -> str | None:
+    """This machine's address on the network, if it has one."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.connect(("192.0.2.1", 9))  # a documentation address: nothing is sent
+            address = sock.getsockname()[0]
+        except OSError:
+            return None
+    return None if address.startswith("127.") else address
+
+
+@pytest.mark.skipif(lan_address() is None, reason="this machine has no network address to test with")
+@pytest.mark.parametrize("port_name", PORT_NAMES)
+def test_nothing_is_reachable_beyond_localhost(stack: Stack, port_name: str) -> None:
+    address = lan_address()
+    assert address is not None
+    with pytest.raises(OSError), socket.create_connection((address, stack.ports[port_name]), timeout=3):
+        pass
+
+
+def test_credentials_are_only_in_the_git_ignored_env_file(stack: Stack) -> None:
+    secrets_in_env = [v for k, v in stack.credentials().items() if k in {"REX_POSTGRES_PASSWORD", "REX_VALKEY_PASSWORD", "REX_S3_SECRET_KEY"}]
+    for path in (REPO / "infrastructure" / "compose").rglob("*"):
+        if path.is_file():
+            text = path.read_text(encoding="utf-8", errors="replace")
+            assert not any(value in text for value in secrets_in_env), f"a credential leaked into {path.name}"
+    assert (stack.root / ".env").stat().st_mode & 0o077 == 0
+
+
+def test_data_survives_down_and_up_but_not_reset(stack: Stack) -> None:
+    sql = "create table if not exists persist_check(v int); insert into persist_check values (42);"
+    assert stack.exec("postgres", "sh", "-c", f'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "{sql}"').returncode == 0
+    assert stack.script("down").returncode == 0
+    assert stack.script("up").returncode == 0
+    out = stack.exec("postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select v from persist_check"')
+    assert out.stdout.strip() == "42"

@@ -1,0 +1,87 @@
+# REX local development stack (issue #43). For development only: see README.md.
+#
+# Every published port is bound to 127.0.0.1. Credentials come from the git-ignored .env file that
+# `just dev-env` generates; nothing secret is written in this file. Images are pinned by digest.
+# Use `just up` and `just down`, not `docker compose` directly: the recipes pass the right
+# --env-file and check what Compose cannot (see the otel-collector note below).
+name: rex-dev
+
+x-service: &service
+  restart: "no"
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  postgres:
+    <<: *service
+    image: pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    environment:
+      POSTGRES_USER: ${REX_POSTGRES_USER:-rex}
+      POSTGRES_DB: ${REX_POSTGRES_DB:-rex}
+      POSTGRES_PASSWORD: ${REX_POSTGRES_PASSWORD:?run `just dev-env` to generate local credentials}
+    ports:
+      - "127.0.0.1:${REX_POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username=$${POSTGRES_USER} --dbname=$${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  valkey:
+    <<: *service
+    image: valkey/valkey:9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+    environment:
+      VALKEY_PASSWORD: ${REX_VALKEY_PASSWORD:?run `just dev-env` to generate local credentials}
+    command: ["sh", "-c", "exec valkey-server --requirepass \"$$VALKEY_PASSWORD\" --appendonly yes"]
+    ports:
+      - "127.0.0.1:${REX_VALKEY_PORT:-16379}:6379"
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "VALKEYCLI_AUTH=\"$$VALKEY_PASSWORD\" valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 3s
+
+  # S3-compatible object store for local development. It is a stand-in, not the decision of the
+  # object-storage ADR (#4): production storage is still open.
+  seaweedfs:
+    <<: *service
+    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    command: ["server", "-s3", "-dir=/data", "-ip.bind=0.0.0.0", "-master.volumeSizeLimitMB=256"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${REX_S3_ACCESS_KEY:?run `just dev-env` to generate local credentials}
+      AWS_SECRET_ACCESS_KEY: ${REX_S3_SECRET_KEY:?run `just dev-env` to generate local credentials}
+    ports:
+      - "127.0.0.1:${REX_S3_PORT:-18333}:8333"
+    volumes:
+      - seaweedfs-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9333/cluster/status > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  # The collector image contains no shell, so Compose cannot run a healthcheck command inside it.
+  # `just up` probes its health_check endpoint from the host instead (scripts/dev_stack.py).
+  otel-collector:
+    <<: *service
+    image: otel/opentelemetry-collector:0.166.0@sha256:5dfb40297a8da893e4e9b6b98d3ddbdd9082f73611170d6381e355e08b235334
+    command: ["--config=/etc/otelcol/config.yaml"]
+    ports:
+      - "127.0.0.1:${REX_OTLP_GRPC_PORT:-4317}:4317"
+      - "127.0.0.1:${REX_OTLP_HTTP_PORT:-4318}:4318"
+      - "127.0.0.1:${REX_OTEL_HEALTH_PORT:-13133}:13133"
+    volumes:
+      - ./otel/config.yaml:/etc/otelcol/config.yaml:ro
+
+volumes:
+  postgres-data:
+  valkey-data:
+  seaweedfs-data:

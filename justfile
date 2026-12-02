@@ -4,8 +4,6 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set dotenv-load := false
 
-compose_file := "infrastructure/compose/compose.yaml"
-
 # List the recipes.
 default:
     @just --list
@@ -50,12 +48,18 @@ guards:
     uv run python scripts/gen_contracts.py --check
     uv run python scripts/check_workflows.py
 
-# Start the local dev stack (Docker Compose).
-up:
-    @test -f {{compose_file}} || { echo "No compose stack yet: it lands with #43." >&2; exit 1; }
-    docker compose -f {{compose_file}} up -d --wait
+# Create or complete .env with random local credentials for the dev stack (never printed, never committed).
+dev-env:
+    python3 scripts/dev_stack.py env
 
-# Stop the local dev stack.
+# Start the local dev stack (Postgres + pgvector, Valkey, S3-compatible storage, OpenTelemetry collector) and wait until healthy.
+up:
+    python3 scripts/dev_stack.py up
+
+# Stop the local dev stack. Data is kept.
 down:
-    @test -f {{compose_file}} || { echo "No compose stack yet: it lands with #43." >&2; exit 1; }
-    docker compose -f {{compose_file}} down
+    python3 scripts/dev_stack.py down
+
+# Stop the local dev stack and delete its data.
+reset:
+    python3 scripts/dev_stack.py down --volumes
