@@ -1,0 +1,16 @@
+[project]
+name = "rex-shared-config"
+version = "0.1.0"
+description = "Shared REX settings and structured, redacted logging."
+license = "Apache-2.0"
+requires-python = "==3.15.*"
+dependencies = [
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.3",
+    "structlog==26.1.0",
+    "opentelemetry-api==1.45.3",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14"]
+build-backend = "uv_build"
