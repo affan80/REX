@@ -88,14 +88,18 @@ class TestEverySchema:
         assert sum(schema == schema_path for _, schema in examples("invalid")) >= 3
 
 
-@pytest.mark.parametrize(("example", "schema_path"), examples("valid"), ids=lambda p: rel(p) if isinstance(p, Path) else p)
+@pytest.mark.parametrize(
+    ("example", "schema_path"), examples("valid"), ids=lambda p: rel(p) if isinstance(p, Path) else p
+)
 def test_valid_examples_are_accepted(example: Path, schema_path: Path) -> None:
     assert schema_path.exists(), f"{rel(example)} names no schema"
     errors = list(validator(load(schema_path)).iter_errors(load(example)))
     assert not errors, [e.message for e in errors]
 
 
-@pytest.mark.parametrize(("example", "schema_path"), examples("invalid"), ids=lambda p: rel(p) if isinstance(p, Path) else p)
+@pytest.mark.parametrize(
+    ("example", "schema_path"), examples("invalid"), ids=lambda p: rel(p) if isinstance(p, Path) else p
+)
 def test_invalid_examples_are_rejected(example: Path, schema_path: Path) -> None:
     assert schema_path.exists(), f"{rel(example)} names no schema"
     assert list(validator(load(schema_path)).iter_errors(load(example))), "an 'invalid' example passed the schema"

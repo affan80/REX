@@ -86,7 +86,7 @@ def step_lists(data: dict) -> list[tuple[str, dict]]:
     """(where, step) for every step of every job, and of a composite action."""
     found: list[tuple[str, dict]] = []
     jobs = data.get("jobs")
-    for name, job in (jobs.items() if isinstance(jobs, dict) else []):
+    for name, job in jobs.items() if isinstance(jobs, dict) else []:
         for step in job.get("steps", []) if isinstance(job, dict) and isinstance(job.get("steps"), list) else []:
             if isinstance(step, dict):
                 found.append((f"job {name}", step))
@@ -98,7 +98,7 @@ def step_lists(data: dict) -> list[tuple[str, dict]]:
 
 def check_common(rel: str, data: dict, report: Report) -> None:
     jobs = data.get("jobs")
-    for job in (jobs.values() if isinstance(jobs, dict) else []):
+    for job in jobs.values() if isinstance(jobs, dict) else []:
         if isinstance(job, dict) and "uses" in job:
             check_uses(rel, job["uses"], report)
     for where, step in step_lists(data):
@@ -114,13 +114,25 @@ def check_workflow(rel: str, data: dict, report: Report) -> None:
     check_common(rel, data, report)
     banned = triggers(data) & {"pull_request_target", "workflow_run"}
     for trigger in sorted(banned):
-        report(rel, "WF-TRIGGER", f"{trigger} is not allowed: it runs with elevated rights next to untrusted pull request code")
+        report(
+            rel,
+            "WF-TRIGGER",
+            f"{trigger} is not allowed: it runs with elevated rights next to untrusted pull request code",
+        )
 
     if data.get("permissions") != {}:
         report(rel, "WF-PERMISSIONS", "top-level `permissions: {}` is required; grant rights per job")
     concurrency = data.get("concurrency")
-    if not isinstance(concurrency, dict) or not concurrency.get("group") or concurrency.get("cancel-in-progress") in (None, False, "", "false"):
-        report(rel, "WF-CONCURRENCY", "needs `concurrency` with a `group` and `cancel-in-progress` that can cancel superseded runs")
+    if (
+        not isinstance(concurrency, dict)
+        or not concurrency.get("group")
+        or concurrency.get("cancel-in-progress") in (None, False, "", "false")
+    ):
+        report(
+            rel,
+            "WF-CONCURRENCY",
+            "needs `concurrency` with a `group` and `cancel-in-progress` that can cancel superseded runs",
+        )
 
     jobs = data.get("jobs")
     if not isinstance(jobs, dict) or not jobs:
@@ -136,7 +148,11 @@ def check_workflow(rel: str, data: dict, report: Report) -> None:
         else:
             for scope, level in permissions.items():
                 if level not in READ_ONLY:
-                    report(rel, "WF-PERMISSIONS", f"job {name}: {scope}: {level} is more than read; this baseline grants no write rights")
+                    report(
+                        rel,
+                        "WF-PERMISSIONS",
+                        f"job {name}: {scope}: {level} is more than read; this baseline grants no write rights",
+                    )
         if "uses" not in job and not isinstance(job.get("timeout-minutes"), int):
             report(rel, "WF-TIMEOUT", f"job {name} needs `timeout-minutes`")
         if "secrets" in job:
@@ -145,7 +161,11 @@ def check_workflow(rel: str, data: dict, report: Report) -> None:
     for text in strings(data):
         for match in SECRET_REF.finditer(text):
             if match.group(1) != "GITHUB_TOKEN":
-                report(rel, "WF-SECRETS", "a secret other than GITHUB_TOKEN is referenced; fork pull requests must not need any")
+                report(
+                    rel,
+                    "WF-SECRETS",
+                    "a secret other than GITHUB_TOKEN is referenced; fork pull requests must not need any",
+                )
                 break
     for where, step in step_lists(data):
         scripts = [step["run"]] if isinstance(step.get("run"), str) else []
@@ -154,7 +174,11 @@ def check_workflow(rel: str, data: dict, report: Report) -> None:
         for script in scripts:
             for expression in EXPRESSION.findall(script):
                 if UNTRUSTED.search(expression):
-                    report(rel, "WF-INJECTION", f"{where}: `${{{{{expression.strip()}}}}}` inside a script; pass it through `env:` and read a shell variable")
+                    report(
+                        rel,
+                        "WF-INJECTION",
+                        f"{where}: `${{{{{expression.strip()}}}}}` inside a script; pass it through `env:` and read a shell variable",
+                    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -165,7 +189,9 @@ def main(argv: list[str] | None = None) -> int:
 
     workflows_dir = root / ".github" / "workflows"
     workflows = sorted([*workflows_dir.glob("*.yml"), *workflows_dir.glob("*.yaml")]) if workflows_dir.is_dir() else []
-    actions = sorted([*(root / ".github" / "actions").rglob("action.yml"), *(root / ".github" / "actions").rglob("action.yaml")])
+    actions = sorted(
+        [*(root / ".github" / "actions").rglob("action.yml"), *(root / ".github" / "actions").rglob("action.yaml")]
+    )
     if not workflows:
         report(".github/workflows", "WF-FILES", "no workflow files found")
 

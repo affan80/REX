@@ -35,11 +35,15 @@ def workspace(tmp_path: Path) -> Path:
 
 
 def gen(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), *args], capture_output=True, text=True, check=False)
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), "--root", str(root), *args], capture_output=True, text=True, check=False
+    )
 
 
 def codes(result: subprocess.CompletedProcess[str]) -> set[str]:
-    return {parts[1] for line in result.stdout.splitlines() if len(parts := line.split()) >= 2 and parts[0].endswith(":")}
+    return {
+        parts[1] for line in result.stdout.splitlines() if len(parts := line.split()) >= 2 and parts[0].endswith(":")
+    }
 
 
 def generated(root: Path) -> list[Path]:
@@ -155,7 +159,9 @@ def test_invalid_schema_is_reported_and_nothing_is_written(tmp_path: Path) -> No
 @pytest.mark.parametrize("text", ["", "{not json", "[]"])
 def test_unreadable_schema_is_a_finding_not_a_crash(tmp_path: Path, text: str) -> None:
     root = workspace(tmp_path)
-    (root / "packages" / "contracts" / "schemas" / "common" / "api-error.schema.json").write_text(text, encoding="utf-8")
+    (root / "packages" / "contracts" / "schemas" / "common" / "api-error.schema.json").write_text(
+        text, encoding="utf-8"
+    )
     result = gen(root, "--skip-typescript")
     assert result.returncode == 1
     assert "CONTRACTS-SCHEMA" in codes(result)
@@ -165,7 +171,9 @@ def test_unreadable_schema_is_a_finding_not_a_crash(tmp_path: Path, text: str) -
 def test_schema_whose_id_disagrees_with_its_path_is_reported(tmp_path: Path) -> None:
     root = workspace(tmp_path)
     path = root / "packages" / "contracts" / "schemas" / "common" / "api-error.schema.json"
-    path.write_text(path.read_text(encoding="utf-8").replace("common:api-error:v1", "common:other-name:v1"), encoding="utf-8")
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("common:api-error:v1", "common:other-name:v1"), encoding="utf-8"
+    )
     result = gen(root, "--skip-typescript")
     assert result.returncode == 1
     assert "CONTRACTS-SCHEMA" in codes(result)

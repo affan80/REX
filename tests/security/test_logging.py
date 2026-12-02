@@ -99,7 +99,9 @@ SHAPED_PATHS: dict[str, Callable[[Any, str], None]] = {
     "tuple": lambda log, s: log.info("call", items=("x", (s,))),
     "set": lambda log, s: log.info("call", items={s}),
     "bytes": lambda log, s: log.info("call", raw=s.encode()),
-    "inside_a_repr": lambda log, s: log.info("call", obj=type("Conn", (), {"__repr__": lambda self: f"Conn(dsn={s!r})"})()),
+    "inside_a_repr": lambda log, s: log.info(
+        "call", obj=type("Conn", (), {"__repr__": lambda self: f"Conn(dsn={s!r})"})()
+    ),
     "exception_message": lambda log, s: _log_exception(log, f"upstream rejected {s}"),
     "exception_traceback": lambda log, s: _log_exception(log, s),
     "bound_context": lambda log, s: log.bind(ctx=s).info("call"),
@@ -142,7 +144,9 @@ def _stdlib_exception(log: logging.Logger, secret: str) -> None:
 
 @pytest.mark.parametrize("path", list(STDLIB_PATHS))
 @pytest.mark.parametrize("kind", list(shaped_secrets()))
-def test_secrets_from_third_party_stdlib_loggers_never_reach_logs(logs: Callable[[], str], kind: str, path: str) -> None:
+def test_secrets_from_third_party_stdlib_loggers_never_reach_logs(
+    logs: Callable[[], str], kind: str, path: str
+) -> None:
     secret, pieces = shaped_secrets()[kind]
     STDLIB_PATHS[path](logging.getLogger("some.third.party.library"), secret)
     output = logs()
@@ -154,14 +158,45 @@ def test_secrets_from_third_party_stdlib_loggers_never_reach_logs(logs: Callable
 # --- values that only a sensitive key gives away ----------------------------------------------
 
 SENSITIVE_KEYS = [
-    "password", "PASSWORD", "Password", "passwd", "passphrase", "db_password", "user.password",
-    "secret", "client_secret", "SECRET_KEY", "secrets",
-    "token", "access_token", "refresh_token", "authToken", "session_token", "TOKENS",
-    "api_key", "API_KEY", "apiKey", "x-api-key", "X-Api-Key", "apikey",
-    "authorization", "Authorization", "proxy-authorization",
-    "cookie", "Set-Cookie", "cookies",
-    "private_key", "privateKey", "signing_key", "encryption_key", "aws_secret_access_key", "access_key",
-    "credential", "credentials", "jwt", "bearer",
+    "password",
+    "PASSWORD",
+    "Password",
+    "passwd",
+    "passphrase",
+    "db_password",
+    "user.password",
+    "secret",
+    "client_secret",
+    "SECRET_KEY",
+    "secrets",
+    "token",
+    "access_token",
+    "refresh_token",
+    "authToken",
+    "session_token",
+    "TOKENS",
+    "api_key",
+    "API_KEY",
+    "apiKey",
+    "x-api-key",
+    "X-Api-Key",
+    "apikey",
+    "authorization",
+    "Authorization",
+    "proxy-authorization",
+    "cookie",
+    "Set-Cookie",
+    "cookies",
+    "private_key",
+    "privateKey",
+    "signing_key",
+    "encryption_key",
+    "aws_secret_access_key",
+    "access_key",
+    "credential",
+    "credentials",
+    "jwt",
+    "bearer",
 ]
 
 
@@ -243,8 +278,17 @@ def test_ordinary_data_is_kept(logs: Callable[[], str]) -> None:
     record = lines_of(logs())[0]
     assert record["event"] == "artifact stored"
     for field, expected in {
-        "user_id": "u-123", "tokens_used": 5, "count": 3, "author": "alice", "passenger": "bob", "keyboard": "us",
-        "cache_key": "abc", "tokenizer": "bpe", "secretary": "carol", "ok": True, "nothing": None,
+        "user_id": "u-123",
+        "tokens_used": 5,
+        "count": 3,
+        "author": "alice",
+        "passenger": "bob",
+        "keyboard": "us",
+        "cache_key": "abc",
+        "tokenizer": "bpe",
+        "secretary": "carol",
+        "ok": True,
+        "nothing": None,
     }.items():
         assert record[field] == expected, f"{field} was changed"
 

@@ -15,8 +15,19 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 CHECKER = REPO / "scripts" / "license_policy.py"
 
-ALLOW = ["MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "PSF-2.0",
-         "0BSD", "CC0-1.0", "Unlicense", "Zlib", "MPL-2.0"]
+ALLOW = [
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Apache-2.0",
+    "ISC",
+    "PSF-2.0",
+    "0BSD",
+    "CC0-1.0",
+    "Unlicense",
+    "Zlib",
+    "MPL-2.0",
+]
 
 
 def config(allow: list[str] | None = None, exceptions: list[str] | None = None, extra: str = "") -> str:
@@ -48,13 +59,17 @@ def make(root: Path, config_text: str | None, doc_text: str | None) -> Path:
 
 
 def run(root: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, str(CHECKER), "check", "--root", str(root)],
-                          capture_output=True, text=True, check=False)
+    return subprocess.run(
+        [sys.executable, str(CHECKER), "check", "--root", str(root)], capture_output=True, text=True, check=False
+    )
 
 
 def codes(result: subprocess.CompletedProcess[str]) -> set[str]:
-    return {line.split()[1] for line in result.stdout.splitlines()
-            if len(line.split()) >= 2 and line.split()[0].endswith(":")}
+    return {
+        line.split()[1]
+        for line in result.stdout.splitlines()
+        if len(line.split()) >= 2 and line.split()[0].endswith(":")
+    }
 
 
 def test_the_real_repository_passes() -> None:
@@ -70,8 +85,13 @@ def test_valid_policy_passes(tmp_path: Path) -> None:
 
 def test_valid_policy_with_documented_exception_passes(tmp_path: Path) -> None:
     purl = "pkg:pypi/semgrep"
-    result = run(make(tmp_path, config(exceptions=[purl]),
-                      doc(exceptions=[(purl, "LGPL-2.1 dev tool, run as a process, never distributed", "#25")])))
+    result = run(
+        make(
+            tmp_path,
+            config(exceptions=[purl]),
+            doc(exceptions=[(purl, "LGPL-2.1 dev tool, run as a process, never distributed", "#25")]),
+        )
+    )
     assert result.returncode == 0, result.stdout
     assert "1 exceptions" in result.stdout
 
@@ -153,7 +173,9 @@ def test_malformed_yaml_is_a_finding_not_a_crash(tmp_path: Path) -> None:
 # --- review round 1 (PR #115) ------------------------------------------------------
 
 
-@pytest.mark.parametrize("not_approved", ["EUPL-1.2", "CC-BY-SA-4.0", "OSL-3.0", "Elastic-2.0", "CC-BY-NC-4.0", "CPAL-1.0"])
+@pytest.mark.parametrize(
+    "not_approved", ["EUPL-1.2", "CC-BY-SA-4.0", "OSL-3.0", "Elastic-2.0", "CC-BY-NC-4.0", "CPAL-1.0"]
+)
 def test_any_licence_outside_the_owner_approved_set_is_rejected(tmp_path: Path, not_approved: str) -> None:
     allow = ALLOW + [not_approved]
     result = run(make(tmp_path, config(allow=allow), doc(allow=allow)))
@@ -211,12 +233,18 @@ def test_exception_documented_but_missing_from_config_is_rejected(tmp_path: Path
 
 @pytest.mark.parametrize(
     "issue",
-    ["#25", "[#25](https://github.com/affan80/REX/issues/25)", "affan80/REX#25",
-     "https://github.com/affan80/REX/issues/25"],
+    [
+        "#25",
+        "[#25](https://github.com/affan80/REX/issues/25)",
+        "affan80/REX#25",
+        "https://github.com/affan80/REX/issues/25",
+    ],
 )
 def test_common_issue_reference_forms_are_accepted(tmp_path: Path, issue: str) -> None:
     purl = "pkg:pypi/semgrep"
-    result = run(make(tmp_path, config(exceptions=[purl]), doc(exceptions=[(purl, "dev tool, run as a process", issue)])))
+    result = run(
+        make(tmp_path, config(exceptions=[purl]), doc(exceptions=[(purl, "dev tool, run as a process", issue)]))
+    )
     assert result.returncode == 0, result.stdout
 
 

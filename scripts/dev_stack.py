@@ -40,8 +40,12 @@ SECRETS: dict[str, Callable[[], str]] = {
     "REX_S3_SECRET_KEY": lambda: secrets.token_urlsafe(30),
 }
 DEFAULT_PORTS = {
-    "REX_POSTGRES_PORT": "15432", "REX_VALKEY_PORT": "16379", "REX_S3_PORT": "18333",
-    "REX_OTLP_GRPC_PORT": "4317", "REX_OTLP_HTTP_PORT": "4318", "REX_OTEL_HEALTH_PORT": "13133",
+    "REX_POSTGRES_PORT": "15432",
+    "REX_VALKEY_PORT": "16379",
+    "REX_S3_PORT": "18333",
+    "REX_OTLP_GRPC_PORT": "4317",
+    "REX_OTLP_HTTP_PORT": "4318",
+    "REX_OTEL_HEALTH_PORT": "13133",
 }
 
 
@@ -114,7 +118,10 @@ def setting(root: Path, name: str, default: str) -> str:
 def compose(root: Path, *args: str) -> None:
     docker = shutil.which("docker")
     if docker is None:
-        raise DevStackError("DEV-STACK", "docker is not installed or not on PATH; install Docker Desktop or Docker Engine with the compose plugin")
+        raise DevStackError(
+            "DEV-STACK",
+            "docker is not installed or not on PATH; install Docker Desktop or Docker Engine with the compose plugin",
+        )
     command = [docker, "compose"]
     env = dict(os.environ)
     env_file = root / ".env"
@@ -141,7 +148,7 @@ def wait_for_collector(root: Path) -> None:
             with urllib.request.urlopen(url, timeout=3) as response:  # noqa: S310 - a fixed http://127.0.0.1 URL
                 if response.status == 200:
                     return
-        except (urllib.error.URLError, OSError):
+        except urllib.error.URLError, OSError:
             pass
         if time.monotonic() >= deadline:
             raise DevStackError("DEV-STACK", f"the otel-collector did not report healthy at {url} within {seconds} s")
@@ -151,14 +158,16 @@ def wait_for_collector(root: Path) -> None:
 def endpoints(root: Path) -> str:
     port = {name: setting(root, name, default) for name, default in DEFAULT_PORTS.items()}
     user, db = setting(root, "REX_POSTGRES_USER", "rex"), setting(root, "REX_POSTGRES_DB", "rex")
-    return "\n".join([
-        "REX dev stack is up. Everything listens on 127.0.0.1 only.",
-        f"  postgres (pgvector)  127.0.0.1:{port['REX_POSTGRES_PORT']}  database {db}, user {user}",
-        f"  valkey               127.0.0.1:{port['REX_VALKEY_PORT']}",
-        f"  s3 (seaweedfs)       http://127.0.0.1:{port['REX_S3_PORT']}",
-        f"  otlp                 grpc 127.0.0.1:{port['REX_OTLP_GRPC_PORT']}, http 127.0.0.1:{port['REX_OTLP_HTTP_PORT']}",
-        "Credentials are in .env (git-ignored). Stop with `just down`; delete the data with `just reset`.",
-    ])
+    return "\n".join(
+        [
+            "REX dev stack is up. Everything listens on 127.0.0.1 only.",
+            f"  postgres (pgvector)  127.0.0.1:{port['REX_POSTGRES_PORT']}  database {db}, user {user}",
+            f"  valkey               127.0.0.1:{port['REX_VALKEY_PORT']}",
+            f"  s3 (seaweedfs)       http://127.0.0.1:{port['REX_S3_PORT']}",
+            f"  otlp                 grpc 127.0.0.1:{port['REX_OTLP_GRPC_PORT']}, http 127.0.0.1:{port['REX_OTLP_HTTP_PORT']}",
+            "Credentials are in .env (git-ignored). Stop with `just down`; delete the data with `just reset`.",
+        ]
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

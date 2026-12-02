@@ -22,7 +22,13 @@ def outputs(result: subprocess.CompletedProcess[str]) -> dict[str, str]:
 
 
 def from_files(files: list[str]) -> dict[str, str]:
-    result = subprocess.run([sys.executable, str(SCRIPT), "--files-from-stdin"], input="\n".join(files), capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--files-from-stdin"],
+        input="\n".join(files),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert result.returncode == 0, result.stdout + result.stderr
     return outputs(result)
 
@@ -61,7 +67,12 @@ def test_a_change_runs_only_the_languages_it_touches(files: list[str], python: b
 
 
 def test_documentation_only_changes_run_neither_language() -> None:
-    for files in (["docs/adr/0004-x.md"], ["README.md"], ["CONTRIBUTING.md"], ["docs/architecture/overview.md", "CLAUDE.md"]):
+    for files in (
+        ["docs/adr/0004-x.md"],
+        ["README.md"],
+        ["CONTRIBUTING.md"],
+        ["docs/architecture/overview.md", "CLAUDE.md"],
+    ):
         got = flags(files)
         assert got["docs"] is True
         assert got["python"] is False and got["typescript"] is False and got["all"] is False
@@ -75,9 +86,22 @@ def test_infrastructure_changes_are_flagged() -> None:
 @pytest.mark.parametrize(
     "path",
     [
-        "justfile", "pyproject.toml", "uv.lock", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
-        ".tool-versions", ".python-version", ".node-version", ".github/workflows/ci.yml", ".github/actions/setup/action.yml",
-        ".claude/settings.json", "scripts/check_docs.py", "tests/repo/test_x.py", ".gitignore", "LICENSE",
+        "justfile",
+        "pyproject.toml",
+        "uv.lock",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        ".tool-versions",
+        ".python-version",
+        ".node-version",
+        ".github/workflows/ci.yml",
+        ".github/actions/setup/action.yml",
+        ".claude/settings.json",
+        "scripts/check_docs.py",
+        "tests/repo/test_x.py",
+        ".gitignore",
+        "LICENSE",
     ],
 )
 def test_changes_that_affect_everything_run_everything(path: str) -> None:
@@ -97,7 +121,14 @@ def test_nothing_changed_runs_nothing() -> None:
 
 
 def test_areas_name_the_app_service_worker_or_package() -> None:
-    changed = ["services/api/a.py", "services/api/b.py", "packages/contracts/x.json", "workers/analysis/a.py", "apps/web/p.tsx", "docs/a.md"]
+    changed = [
+        "services/api/a.py",
+        "services/api/b.py",
+        "packages/contracts/x.json",
+        "workers/analysis/a.py",
+        "apps/web/p.tsx",
+        "docs/a.md",
+    ]
     assert areas(changed) == ["apps/web", "packages/contracts", "services/api", "workers/analysis"]
 
 
@@ -106,10 +137,23 @@ def test_paths_are_normalised() -> None:
 
 
 def test_output_is_key_value_lines_safe_for_github_output() -> None:
-    result = subprocess.run([sys.executable, str(SCRIPT), "--files-from-stdin"], input="services/api/a.py\n", capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--files-from-stdin"],
+        input="services/api/a.py\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     lines = result.stdout.splitlines()
     assert all(line.count("=") >= 1 and line.split("=", 1)[0].isidentifier() for line in lines)
-    assert {line.split("=", 1)[0] for line in lines} == {"all", "python", "typescript", "infrastructure", "docs", "areas"}
+    assert {line.split("=", 1)[0] for line in lines} == {
+        "all",
+        "python",
+        "typescript",
+        "infrastructure",
+        "docs",
+        "areas",
+    }
 
 
 # --- reading the change from git ---------------------------------------------------------------

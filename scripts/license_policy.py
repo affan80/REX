@@ -40,10 +40,21 @@ DOC = "docs/security/dependency-licenses.md"
 
 # The owner-approved allowlist (2026-11-27). Changing it needs an owner-approved PR
 # that edits this set, the config and the policy doc together.
-APPROVED = frozenset({
-    "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "PSF-2.0",
-    "0BSD", "CC0-1.0", "Unlicense", "Zlib", "MPL-2.0",
-})
+APPROVED = frozenset(
+    {
+        "MIT",
+        "BSD-2-Clause",
+        "BSD-3-Clause",
+        "Apache-2.0",
+        "ISC",
+        "PSF-2.0",
+        "0BSD",
+        "CC0-1.0",
+        "Unlicense",
+        "Zlib",
+        "MPL-2.0",
+    }
+)
 
 ISSUE = re.compile(
     r"^(?:#\d+"
@@ -87,9 +98,13 @@ def as_list(value: object, key: str) -> list[str]:
 
 
 def canonical_spdx_ids() -> set[str]:
-    return {entry["spdx_license_key"] for entry in get_license_index()
-            if entry.get("spdx_license_key") and not entry.get("is_exception")
-            and not entry["spdx_license_key"].startswith("LicenseRef-")}
+    return {
+        entry["spdx_license_key"]
+        for entry in get_license_index()
+        if entry.get("spdx_license_key")
+        and not entry.get("is_exception")
+        and not entry["spdx_license_key"].startswith("LicenseRef-")
+    }
 
 
 def doc_tables(text: str) -> tuple[list[str], dict[str, tuple[str, str]]]:
@@ -177,9 +192,13 @@ def check(root: Path) -> int:
     else:
         doc_allowed, doc_exceptions = doc_tables(doc_path.read_text(encoding="utf-8"))
         if sorted(doc_allowed) != sorted(allow):
-            report(DOC, "LP-DOC", f"allowlist differs from {CONFIG}: "
-                   f"only in doc {sorted(set(doc_allowed) - set(allow))}, "
-                   f"only in config {sorted(set(allow) - set(doc_allowed))}")
+            report(
+                DOC,
+                "LP-DOC",
+                f"allowlist differs from {CONFIG}: "
+                f"only in doc {sorted(set(doc_allowed) - set(allow))}, "
+                f"only in config {sorted(set(allow) - set(doc_allowed))}",
+            )
         for purl in sorted(set(doc_exceptions) - set(exceptions)):
             report(DOC, "LP-DOC", f"exception {purl} is documented but not in {CONFIG}")
 

@@ -30,9 +30,21 @@ DIFF_EVENTS = {"pull_request", "push"}
 
 # Changes to these affect every area.
 GLOBAL_FILES = {
-    "justfile", "pyproject.toml", "uv.lock", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
-    ".tool-versions", ".python-version", ".node-version", ".gitignore", ".gitattributes", ".editorconfig",
-    ".env.example", "LICENSE", "NOTICE",
+    "justfile",
+    "pyproject.toml",
+    "uv.lock",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    ".tool-versions",
+    ".python-version",
+    ".node-version",
+    ".gitignore",
+    ".gitattributes",
+    ".editorconfig",
+    ".env.example",
+    "LICENSE",
+    "NOTICE",
 }
 GLOBAL_PREFIXES = (".github/", ".claude/", "scripts/", "tests/repo/")
 # Package name -> languages. A package that is not listed here counts as both.
@@ -46,7 +58,10 @@ PACKAGE_LANGUAGES = {
     "tool-adapters": {"python"},
 }
 TEST_LANGUAGES = {
-    "contract": {"python"}, "integration": {"python"}, "security": {"python"}, "performance": {"python"},
+    "contract": {"python"},
+    "integration": {"python"},
+    "security": {"python"},
+    "performance": {"python"},
     "end-to-end": {"python", "typescript"},
 }
 
@@ -117,8 +132,13 @@ def changed_files(base: str, head: str) -> list[str] | None:
     if not base or base == ZERO_SHA or not head:
         return None
     try:
-        proc = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", base, head], capture_output=True, check=False, timeout=120)
-    except (OSError, subprocess.SubprocessError):
+        proc = subprocess.run(
+            ["git", "diff", "--name-only", "--no-renames", "-z", base, head],
+            capture_output=True,
+            check=False,
+            timeout=120,
+        )
+    except OSError, subprocess.SubprocessError:
         return None
     if proc.returncode != 0:
         return None
@@ -130,7 +150,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default="")
     parser.add_argument("--head", default="")
     parser.add_argument("--event", default="")
-    parser.add_argument("--files-from-stdin", action="store_true", help="read the changed paths, one per line, instead of asking git")
+    parser.add_argument(
+        "--files-from-stdin", action="store_true", help="read the changed paths, one per line, instead of asking git"
+    )
     args = parser.parse_args(argv)
 
     if args.files_from_stdin:

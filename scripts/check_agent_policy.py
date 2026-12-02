@@ -41,20 +41,34 @@ from urllib.parse import parse_qsl, urlsplit
 SETTINGS = ".claude/settings.json"
 MCP = ".mcp.json"
 REQUIRED_READ_DENIES = [
-    "Read(~/.rex-samples/**)", "Read(**/.rex-samples/**)", "Read(**/quarantine/**)", "Read(**/samples/**)",
-    "Read(**/.env)", "Read(**/.env.local)", "Read(**/.env.*.local)",
+    "Read(~/.rex-samples/**)",
+    "Read(**/.rex-samples/**)",
+    "Read(**/quarantine/**)",
+    "Read(**/samples/**)",
+    "Read(**/.env)",
+    "Read(**/.env.local)",
+    "Read(**/.env.*.local)",
 ]
 REQUIRED_BASH_DENIES = ["Bash(curl *)", "Bash(wget *)"]
 WHOLE_TOOLS = {"Bash", "Read", "Edit", "Write", "NotebookEdit"}
-SHELL_GRANT = re.compile(r"^(sh|bash|zsh|dash|ksh|python[\d.]*|node|perl|ruby|php|env|sudo|xargs|eval|exec|npx|uvx|pnpx|pnpm dlx|npm exec)\b")
+SHELL_GRANT = re.compile(
+    r"^(sh|bash|zsh|dash|ksh|python[\d.]*|node|perl|ruby|php|env|sudo|xargs|eval|exec|npx|uvx|pnpx|pnpm dlx|npm exec)\b"
+)
 RULE = re.compile(r"^(?P<tool>[A-Za-z_]+)(?:\((?P<spec>.*)\))?$")
-SECRET_VALUE = re.compile(r"(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,})")
+SECRET_VALUE = re.compile(
+    r"(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,})"
+)
 SECRET_NAME = re.compile(r"token|key|secret|password|passwd|auth|credential|api", re.IGNORECASE)
 SECRET_FLAG = re.compile(r"^--?[\w-]*(token|key|secret|password|auth|api)[\w-]*$", re.IGNORECASE)
-SECRET_FLAG_INLINE = re.compile(r"^(--?[\w-]*(token|key|secret|password|auth|api)[\w-]*)[= ](?P<value>.+)$", re.IGNORECASE)
+SECRET_FLAG_INLINE = re.compile(
+    r"^(--?[\w-]*(token|key|secret|password|auth|api)[\w-]*)[= ](?P<value>.+)$", re.IGNORECASE
+)
 VAR = r"\$\{[A-Za-z_][A-Za-z0-9_]*(:-[^}]*)?\}"
 VAR_ONLY = re.compile(rf"^(\w+ )?{VAR}$")
-FORBIDDEN_VAR = re.compile(r"\$\{[^}]*(S3|MINIO|BUCKET|STORAGE|PROVIDER|ANTHROPIC|OPENAI|GEMINI|WORKER|SIGNING|PRIVATE_KEY)[^}]*\}", re.IGNORECASE)
+FORBIDDEN_VAR = re.compile(
+    r"\$\{[^}]*(S3|MINIO|BUCKET|STORAGE|PROVIDER|ANTHROPIC|OPENAI|GEMINI|WORKER|SIGNING|PRIVATE_KEY)[^}]*\}",
+    re.IGNORECASE,
+)
 FORBIDDEN_PATH = re.compile(r"\.rex-samples|quarantine|(^|[/\\])samples([/\\]|$)", re.IGNORECASE)
 EXACT_PIN = re.compile(r"^(@[^/@]+/)?[^@/=\s]+(@|==)\d+\.\d+\.\d+([-+.][\w.]+)?$")
 PACKAGE_RUNNERS = {"npx", "bunx", "uvx", "pnpx"}
@@ -83,7 +97,7 @@ class Report:
 def load_json(root: Path, rel: str) -> object | None:
     try:
         return json.loads((root / rel).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
 
 
@@ -104,8 +118,10 @@ def strings(value: object):
 
 def run_hook(script: Path, stdin: str) -> int | None:
     try:
-        return subprocess.run([sys.executable, str(script)], input=stdin, capture_output=True, text=True, timeout=20, check=False).returncode
-    except (OSError, subprocess.SubprocessError):
+        return subprocess.run(
+            [sys.executable, str(script)], input=stdin, capture_output=True, text=True, timeout=20, check=False
+        ).returncode
+    except OSError, subprocess.SubprocessError:
         return None
 
 
@@ -132,7 +148,11 @@ def hook_scripts(root: Path, handler: dict, report: Report) -> list[Path]:
     if "if" in handler:
         report(SETTINGS, "AGENT-HOOK", "the Bash hook must not use 'if': it would skip commands")
     if handler.get("onFailure") != "block":
-        report(SETTINGS, "AGENT-HOOK", 'the Bash hook needs "onFailure": "block" so a hook that cannot start blocks the call')
+        report(
+            SETTINGS,
+            "AGENT-HOOK",
+            'the Bash hook needs "onFailure": "block" so a hook that cannot start blocks the call',
+        )
     expanded = re.sub(r"\$\{?CLAUDE_PROJECT_DIR\}?", lambda _: str(root).replace("\\", "\\\\"), command)
     try:
         words = shlex.split(expanded)
@@ -227,7 +247,7 @@ def check_settings(root: Path, report: Report) -> None:
 def check_secrets(name: str, server: dict, report: Report) -> None:
     for field in ("env", "headers"):
         values = server.get(field)
-        for key, value in (values.items() if isinstance(values, dict) else []):
+        for key, value in values.items() if isinstance(values, dict) else []:
             if isinstance(value, str) and SECRET_NAME.search(str(key)) and not VAR_ONLY.match(value):
                 report(MCP, "MCP-SECRET", f"server {name}: {field}.{key} is not a plain ${{VAR}} reference")
     args = [a for a in server.get("args", []) if isinstance(a, str)] if isinstance(server.get("args"), list) else []

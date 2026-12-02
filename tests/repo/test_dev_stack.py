@@ -27,10 +27,14 @@ SCRIPT = REPO / "scripts" / "dev_stack.py"
 COMPOSE = REPO / "infrastructure" / "compose" / "compose.yaml"
 SECRET_KEYS = ["REX_POSTGRES_PASSWORD", "REX_VALKEY_PASSWORD", "REX_S3_ACCESS_KEY", "REX_S3_SECRET_KEY"]
 HAS_DOCKER = shutil.which("docker") is not None
-needs_docker = pytest.mark.skipif(not HAS_DOCKER and not os.environ.get("CI"), reason="docker CLI is not installed (CI requires it)")
+needs_docker = pytest.mark.skipif(
+    not HAS_DOCKER and not os.environ.get("CI"), reason="docker CLI is not installed (CI requires it)"
+)
 
 
-def run_script(*args: str, root: Path | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+def run_script(
+    *args: str, root: Path | None = None, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     cmd = [sys.executable, str(SCRIPT), *args]
     if root is not None:
         cmd += ["--root", str(root)]
@@ -90,7 +94,9 @@ def test_a_second_run_changes_nothing(tmp_path: Path) -> None:
 
 
 def test_existing_values_comments_and_other_variables_are_kept(tmp_path: Path) -> None:
-    (tmp_path / ".env").write_text("# mine\nREX_POSTGRES_PASSWORD=keep-this-one\nGITHUB_MCP_TOKEN=abc\nREX_POSTGRES_PORT=25432\n", encoding="utf-8")
+    (tmp_path / ".env").write_text(
+        "# mine\nREX_POSTGRES_PASSWORD=keep-this-one\nGITHUB_MCP_TOKEN=abc\nREX_POSTGRES_PORT=25432\n", encoding="utf-8"
+    )
     run_script("env", root=tmp_path)
     text = (tmp_path / ".env").read_text(encoding="utf-8")
     values = read_env(tmp_path / ".env")
@@ -161,7 +167,12 @@ def health_server(status: int) -> tuple[HTTPServer, int]:
 
 
 def up_env(bin_dir: Path, port: int, **extra: str) -> dict[str, str]:
-    return {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "REX_OTEL_HEALTH_PORT": str(port), "REX_OTEL_WAIT_SECONDS": "2", **extra}
+    return {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "REX_OTEL_HEALTH_PORT": str(port),
+        "REX_OTEL_WAIT_SECONDS": "2",
+        **extra,
+    }
 
 
 def test_up_generates_credentials_then_starts_compose_and_waits(tmp_path: Path, fake_docker: tuple[Path, Path]) -> None:
@@ -255,7 +266,11 @@ def compose_config(env: dict[str, str] | None) -> subprocess.CompletedProcess[st
     full = {k: v for k, v in os.environ.items() if not k.startswith("REX_")}
     full.update(env or {})
     return subprocess.run(
-        ["docker", "compose", "-f", str(COMPOSE), "config", "--format", "json"], capture_output=True, text=True, env=full, check=False
+        ["docker", "compose", "-f", str(COMPOSE), "config", "--format", "json"],
+        capture_output=True,
+        text=True,
+        env=full,
+        check=False,
     )
 
 
@@ -324,7 +339,13 @@ def test_no_secret_is_written_in_the_compose_file() -> None:
 
 
 def test_every_variable_the_compose_file_reads_is_listed_in_env_example() -> None:
-    used = set(re.findall(r"(?<!\$)\$\{([A-Z][A-Z0-9_]*)", COMPOSE.read_text(encoding="utf-8")))  # $${X} is the container's own variable
-    listed = {line.split("=", 1)[0] for line in (REPO / ".env.example").read_text(encoding="utf-8").splitlines() if "=" in line}
+    used = set(
+        re.findall(r"(?<!\$)\$\{([A-Z][A-Z0-9_]*)", COMPOSE.read_text(encoding="utf-8"))
+    )  # $${X} is the container's own variable
+    listed = {
+        line.split("=", 1)[0]
+        for line in (REPO / ".env.example").read_text(encoding="utf-8").splitlines()
+        if "=" in line
+    }
     assert used, "the compose file should read its settings from the environment"
     assert used <= listed, f"add to .env.example: {sorted(used - listed)}"

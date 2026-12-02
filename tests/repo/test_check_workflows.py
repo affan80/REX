@@ -34,11 +34,15 @@ def build(root: Path, mutate: Callable[[str], str] | None = None, composite: str
 
 
 def run(root: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, str(CHECKER), "--root", str(root)], capture_output=True, text=True, check=False)
+    return subprocess.run(
+        [sys.executable, str(CHECKER), "--root", str(root)], capture_output=True, text=True, check=False
+    )
 
 
 def codes(result: subprocess.CompletedProcess[str]) -> set[str]:
-    return {parts[1] for line in result.stdout.splitlines() if len(parts := line.split()) >= 2 and parts[0].endswith(":")}
+    return {
+        parts[1] for line in result.stdout.splitlines() if len(parts := line.split()) >= 2 and parts[0].endswith(":")
+    }
 
 
 def test_the_real_workflows_pass() -> None:
@@ -58,7 +62,11 @@ def sub(pattern: str, replacement: str, count: int = 1) -> Callable[[str], str]:
 BREAKS: list[tuple[str, str, Callable[[str], str]]] = [
     # default permissions and least privilege
     ("no_default_permissions", "WF-PERMISSIONS", sub(r"^permissions: \{\}\n", "")),
-    ("default_permissions_not_empty", "WF-PERMISSIONS", sub(r"^permissions: \{\}\n", "permissions:\n  contents: read\n")),
+    (
+        "default_permissions_not_empty",
+        "WF-PERMISSIONS",
+        sub(r"^permissions: \{\}\n", "permissions:\n  contents: read\n"),
+    ),
     ("write_all", "WF-PERMISSIONS", sub(r"^permissions: \{\}\n", "permissions: write-all\n")),
     ("job_without_permissions", "WF-PERMISSIONS", sub(r"^    permissions:\n      contents: read\n", "")),
     ("job_with_write_permission", "WF-PERMISSIONS", sub(r"^      contents: read\n", "      contents: write\n")),
@@ -82,9 +90,21 @@ BREAKS: list[tuple[str, str, Callable[[str], str]]] = [
     ("checkout_keeps_credentials", "WF-CHECKOUT", sub(r"persist-credentials: false", "persist-credentials: true")),
     ("checkout_without_the_setting", "WF-CHECKOUT", sub(r"^ +persist-credentials: false\n", "", count=100)),
     # script injection
-    ("pr_title_in_run", "WF-INJECTION", sub(r"^(      - id: areas\n)", "      - run: echo \"${{ github.event.pull_request.title }}\"\n\\1")),
-    ("head_ref_in_run", "WF-INJECTION", sub(r"^(      - id: areas\n)", "      - run: git checkout ${{ github.head_ref }}\n\\1")),
-    ("comment_body_in_run", "WF-INJECTION", sub(r"^(      - id: areas\n)", "      - run: echo '${{ github.event.comment.body }}'\n\\1")),
+    (
+        "pr_title_in_run",
+        "WF-INJECTION",
+        sub(r"^(      - id: areas\n)", '      - run: echo "${{ github.event.pull_request.title }}"\n\\1'),
+    ),
+    (
+        "head_ref_in_run",
+        "WF-INJECTION",
+        sub(r"^(      - id: areas\n)", "      - run: git checkout ${{ github.head_ref }}\n\\1"),
+    ),
+    (
+        "comment_body_in_run",
+        "WF-INJECTION",
+        sub(r"^(      - id: areas\n)", "      - run: echo '${{ github.event.comment.body }}'\n\\1"),
+    ),
     # timeouts
     ("job_without_timeout", "WF-TIMEOUT", sub(r"^    timeout-minutes: \d+\n", "")),
 ]
@@ -104,7 +124,9 @@ def test_the_github_token_secret_is_allowed(tmp_path: Path) -> None:
 
 def test_an_expression_in_env_is_not_injection(tmp_path: Path) -> None:
     """The safe pattern: pass untrusted values through env and read them as shell variables."""
-    result = run(build(tmp_path, sub(r"^(    steps:\n)", "    env:\n      TITLE: ${{ github.event.pull_request.title }}\n\\1")))
+    result = run(
+        build(tmp_path, sub(r"^(    steps:\n)", "    env:\n      TITLE: ${{ github.event.pull_request.title }}\n\\1"))
+    )
     assert "WF-INJECTION" not in codes(result)
 
 

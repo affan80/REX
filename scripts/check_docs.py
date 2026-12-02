@@ -50,8 +50,23 @@ STATUS = re.compile(r"^(proposed|rejected|accepted|deprecated|superseded by ADR-
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 # Relative links that leave the repository but are valid GitHub web routes.
-WEB_ROUTES = {"issues", "pull", "pulls", "discussions", "wiki", "blob", "tree", "actions",
-              "security", "releases", "compare", "commit", "commits", "labels", "milestones"}
+WEB_ROUTES = {
+    "issues",
+    "pull",
+    "pulls",
+    "discussions",
+    "wiki",
+    "blob",
+    "tree",
+    "actions",
+    "security",
+    "releases",
+    "compare",
+    "commit",
+    "commits",
+    "labels",
+    "milestones",
+}
 
 MD = MarkdownIt("commonmark").enable("table")
 
@@ -65,8 +80,7 @@ class Report:
 
 
 def tracked_files(root: Path) -> list[str] | None:
-    proc = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached"],
-                          capture_output=True, check=False)
+    proc = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached"], capture_output=True, check=False)
     if proc.returncode != 0:
         return None
     return sorted(p for p in proc.stdout.decode("utf-8").split("\0") if p)
@@ -192,7 +206,9 @@ def check_threat_model(texts: dict[str, str], report: Report) -> None:
     if text is None:
         report(THREAT_MODEL, "THREAT-MODEL", "missing threat model")
         return
-    matrix = next((t for t in tables(text) if [c.lower() for c in t[0][:1] + t[0][-1:]] == ["rule", "planned tests"]), None)
+    matrix = next(
+        (t for t in tables(text) if [c.lower() for c in t[0][:1] + t[0][-1:]] == ["rule", "planned tests"]), None
+    )
     if matrix is None:
         report(THREAT_MODEL, "THREAT-MODEL", "no table with first column 'Rule' and last column 'Planned tests'")
         return
@@ -204,7 +220,9 @@ def check_threat_model(texts: dict[str, str], report: Report) -> None:
         if rule not in planned:
             report(THREAT_MODEL, "THREAT-RULE", f"rule {rule} has no row in the matrix")
         elif planned[rule] == 0:
-            report(THREAT_MODEL, "THREAT-RULE", f"rule {rule} names no planned test as `tests/security/<file>.py::<test>`")
+            report(
+                THREAT_MODEL, "THREAT-RULE", f"rule {rule} names no planned test as `tests/security/<file>.py::<test>`"
+            )
 
 
 def check_adrs(root: Path, files: list[str], texts: dict[str, str], report: Report) -> int:

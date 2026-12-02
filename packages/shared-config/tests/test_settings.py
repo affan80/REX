@@ -57,7 +57,9 @@ def test_only_variables_with_the_rex_prefix_are_read(monkeypatch: pytest.MonkeyP
     assert settings.port == 8000 and settings.environment == "dev"
 
 
-@pytest.mark.parametrize(("name", "value"), [("REX_PORT", "abc"), ("REX_ENVIRONMENT", "staging-ish"), ("REX_LOG_LEVEL", "LOUD")])
+@pytest.mark.parametrize(
+    ("name", "value"), [("REX_PORT", "abc"), ("REX_ENVIRONMENT", "staging-ish"), ("REX_LOG_LEVEL", "LOUD")]
+)
 def test_invalid_values_fail_at_startup(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
     good_env(monkeypatch)
     monkeypatch.setenv(name, value)
@@ -106,7 +108,9 @@ def test_environment_wins_over_secret_files(monkeypatch: pytest.MonkeyPatch, tmp
     assert ServiceSettings().api_token.get_secret_value() == "from-env-" + "z" * 20
 
 
-def test_a_secrets_dir_that_does_not_exist_is_an_error_not_a_silent_skip(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_a_secrets_dir_that_does_not_exist_is_an_error_not_a_silent_skip(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     good_env(monkeypatch)
     monkeypatch.setenv("REX_SECRETS_DIR", str(tmp_path / "missing"))
     with pytest.raises(ValueError, match="REX_SECRETS_DIR"):

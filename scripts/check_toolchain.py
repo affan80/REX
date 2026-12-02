@@ -24,7 +24,12 @@ import sys
 from pathlib import Path
 
 # .tool-versions name -> (executable, argument that prints its version)
-CHECKED = {"nodejs": ("node", "--version"), "pnpm": ("pnpm", "--version"), "uv": ("uv", "--version"), "just": ("just", "--version")}
+CHECKED = {
+    "nodejs": ("node", "--version"),
+    "pnpm": ("pnpm", "--version"),
+    "uv": ("uv", "--version"),
+    "just": ("just", "--version"),
+}
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 HELP = "see 'Dev environment' in CONTRIBUTING.md for how to install the pinned versions"
 
@@ -32,7 +37,7 @@ HELP = "see 'Dev environment' in CONTRIBUTING.md for how to install the pinned v
 def read_pins(root: Path) -> dict[str, str] | None:
     try:
         text = (root / ".tool-versions").read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return None
     pins: dict[str, str] = {}
     for line in text.splitlines():
@@ -45,7 +50,7 @@ def read_pins(root: Path) -> dict[str, str] | None:
 def installed_version(executable: str, flag: str) -> str | None:
     try:
         out = subprocess.run([executable, flag], capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         return None
     match = VERSION.search(out.stdout) if out.returncode == 0 else None
     return match.group(0) if match else None
@@ -69,7 +74,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             found = installed_version(executable, flag)
             if found != wanted:
-                problems.append(f"{executable}: TOOL-VERSION needs {wanted}, found {found or 'no readable version'}; {HELP}")
+                problems.append(
+                    f"{executable}: TOOL-VERSION needs {wanted}, found {found or 'no readable version'}; {HELP}"
+                )
     if problems:
         print("\n".join(problems))
         return 1
