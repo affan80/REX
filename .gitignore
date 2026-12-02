@@ -1,0 +1,32 @@
+# Secrets and local settings (hard rule 9). Names only in .env.example.
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Samples and quarantined artifacts must never be committed (CONTRIBUTING section 7).
+.rex-samples/
+quarantine/
+samples/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+build/
+.next/
+coverage/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
