@@ -28,11 +28,41 @@ import sys
 SAMPLE_DIRS = {".rex-samples", "quarantine", "samples"}
 # Commands that may mention a sample path: they only print, list or read it.
 # Reads are denied separately by the Read rules in .claude/settings.json.
-SAFE = {"echo", "printf", "ls", "pwd", "grep", "rg", "git", "cat", "head", "tail", "wc", "stat",
-        "mkdir", "true", "false", "test", "[", "diff"}
+SAFE = {
+    "echo",
+    "printf",
+    "ls",
+    "pwd",
+    "grep",
+    "rg",
+    "git",
+    "cat",
+    "head",
+    "tail",
+    "wc",
+    "stat",
+    "mkdir",
+    "true",
+    "false",
+    "test",
+    "[",
+    "diff",
+}
 # `git` is safe except where it can run a program or write into a sample directory.
-GIT_RUNS_PROGRAMS = {"submodule", "rebase", "bisect", "difftool", "mergetool", "clone", "worktree", "archive",
-                     "filter-branch", "daemon", "instaweb", "fast-import"}
+GIT_RUNS_PROGRAMS = {
+    "submodule",
+    "rebase",
+    "bisect",
+    "difftool",
+    "mergetool",
+    "clone",
+    "worktree",
+    "archive",
+    "filter-branch",
+    "daemon",
+    "instaweb",
+    "fast-import",
+}
 GIT_PROGRAM_FLAGS = ("--ext-diff", "--output", "--exec", "--extcmd", "--upload-pack", "--receive-pack", "--textconv")
 GIT_VALUE_OPTIONS = {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix"}
 FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
@@ -112,8 +142,10 @@ def substitutions(command: str) -> list[str]:
                 raise Blocked("a backtick substitution is never closed")
             found.append(command[i + 1 : j])
             i = j + 1
-        elif command.startswith("$(", i) and not command.startswith("$((", i) or (
-            not quote and command.startswith(("<(", ">("), i)
+        elif (
+            command.startswith("$(", i)
+            and not command.startswith("$((", i)
+            or (not quote and command.startswith(("<(", ">("), i))
         ):
             depth, j = 1, i + 2
             while j < len(command) and depth:
@@ -260,7 +292,9 @@ def analyze(command: str, depth: int = 0) -> None:
             analyze(" ".join(args), depth + 1)
         if base in SHELLS or INTERPRETER.match(base):
             shell_seen = True
-        checked = [a for a in args if not (base == "gh" and re.search(r"\s", a))]  # gh prose (a --body text) is not a path
+        checked = [
+            a for a in args if not (base == "gh" and re.search(r"\s", a))
+        ]  # gh prose (a --body text) is not a path
         if base not in SAFE and any(is_sample(arg) for arg in checked):
             raise Blocked(f"{base!r} is given a sample or quarantine path")
     if shell_seen and any(is_sample(tok) for seg in segs for tok in seg):
@@ -289,8 +323,11 @@ def main() -> int:
     try:
         decide(sys.stdin.read())
     except Blocked as exc:
-        print(f"guard_samples: blocked: {exc}. Samples are never run or unpacked on the host; "
-              "analysis runs only inside the REX sandboxes (see CONTRIBUTING.md section 7).", file=sys.stderr)
+        print(
+            f"guard_samples: blocked: {exc}. Samples are never run or unpacked on the host; "
+            "analysis runs only inside the REX sandboxes (see CONTRIBUTING.md section 7).",
+            file=sys.stderr,
+        )
         return 2
     except Exception as exc:  # fail closed: any other exit code would let the call proceed
         print(f"guard_samples: blocked: internal error ({type(exc).__name__}).", file=sys.stderr)

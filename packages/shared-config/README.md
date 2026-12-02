@@ -8,11 +8,13 @@ Typed settings and structured, redacted logging shared by every REX service and 
 from pydantic import SecretStr
 from rex_shared_config import RexSettings
 
+
 class ApiSettings(RexSettings):
     port: int = 8000
-    database_password: SecretStr          # never prints its value
+    database_password: SecretStr  # never prints its value
 
-settings = ApiSettings()                  # reads REX_* variables, then secret files
+
+settings = ApiSettings()  # reads REX_* variables, then secret files
 ```
 
 Priority: arguments, then `REX_*` environment variables, then secret files. Secret files live in the directory named by `REX_SECRETS_DIR`, one file per field, named like the field (`database_password`); a trailing newline is stripped. Settings are immutable. When a value is invalid, log `validation_errors(exc)`, not `exc.errors()`: pydantic's `errors()` includes the rejected input, which for a secret field is the secret.
@@ -22,7 +24,7 @@ Priority: arguments, then `REX_*` environment variables, then secret files. Secr
 ```python
 from rex_shared_config import configure_logging, get_logger
 
-configure_logging("api", "INFO")          # once, at startup
+configure_logging("api", "INFO")  # once, at startup
 get_logger(__name__).info("artifact stored", project_id=project_id)
 ```
 

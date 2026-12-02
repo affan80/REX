@@ -357,7 +357,10 @@ def test_rule_without_a_matrix_row_is_rejected(tmp_path: Path, skipped: tuple[in
         assert f"THREAT-RULE rule {n} " in result.stdout
 
 
-@pytest.mark.parametrize("test_ref", ["", "TBD", "`tests/unit/test_x.py::test_y`", "`tests/security/test_x.py`", "tests/security/test_x.py::test_y"])
+@pytest.mark.parametrize(
+    "test_ref",
+    ["", "TBD", "`tests/unit/test_x.py::test_y`", "`tests/security/test_x.py`", "tests/security/test_x.py::test_y"],
+)
 def test_rule_without_a_planned_security_test_is_rejected(tmp_path: Path, test_ref: str) -> None:
     result = run_with_threat_model(tmp_path, threat_model(test_ref=test_ref))
     assert result.returncode == 1

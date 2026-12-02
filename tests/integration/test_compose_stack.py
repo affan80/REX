@@ -28,8 +28,17 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "dev_stack.py"
-pytestmark = pytest.mark.skipif(os.environ.get("REX_STACK_TESTS") != "1", reason="set REX_STACK_TESTS=1 to start the real dev stack")
-PORT_NAMES = ["REX_POSTGRES_PORT", "REX_VALKEY_PORT", "REX_S3_PORT", "REX_OTLP_GRPC_PORT", "REX_OTLP_HTTP_PORT", "REX_OTEL_HEALTH_PORT"]
+pytestmark = pytest.mark.skipif(
+    os.environ.get("REX_STACK_TESTS") != "1", reason="set REX_STACK_TESTS=1 to start the real dev stack"
+)
+PORT_NAMES = [
+    "REX_POSTGRES_PORT",
+    "REX_VALKEY_PORT",
+    "REX_S3_PORT",
+    "REX_OTLP_GRPC_PORT",
+    "REX_OTLP_HTTP_PORT",
+    "REX_OTEL_HEALTH_PORT",
+]
 
 
 def free_port() -> int:
@@ -44,14 +53,31 @@ class Stack:
         self.env = {**os.environ, "COMPOSE_PROJECT_NAME": project, **{k: str(v) for k, v in ports.items()}}
 
     def script(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([sys.executable, str(SCRIPT), *args, "--root", str(self.root)], capture_output=True, text=True, env=self.env, check=False)
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *args, "--root", str(self.root)],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            check=False,
+        )
 
     def exec(self, service: str, *command: str) -> subprocess.CompletedProcess[str]:
-        base = ["docker", "compose", "--env-file", str(self.root / ".env"), "-f", str(self.root / "infrastructure/compose/compose.yaml")]
-        return subprocess.run([*base, "exec", "-T", service, *command], capture_output=True, text=True, env=self.env, check=False)
+        base = [
+            "docker",
+            "compose",
+            "--env-file",
+            str(self.root / ".env"),
+            "-f",
+            str(self.root / "infrastructure/compose/compose.yaml"),
+        ]
+        return subprocess.run(
+            [*base, "exec", "-T", service, *command], capture_output=True, text=True, env=self.env, check=False
+        )
 
     def credentials(self) -> dict[str, str]:
-        pairs = (line.split("=", 1) for line in (self.root / ".env").read_text(encoding="utf-8").splitlines() if "=" in line)
+        pairs = (
+            line.split("=", 1) for line in (self.root / ".env").read_text(encoding="utf-8").splitlines() if "=" in line
+        )
         return {key: value for key, value in pairs}
 
 
@@ -69,7 +95,9 @@ def stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Stack]:
 
 
 def test_postgres_has_the_pgvector_extension(stack: Stack) -> None:
-    out = stack.exec("postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select extname from pg_extension"')
+    out = stack.exec(
+        "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select extname from pg_extension"'
+    )
     assert out.returncode == 0, out.stderr
     assert "vector" in out.stdout.split()
 
@@ -77,10 +105,20 @@ def test_postgres_has_the_pgvector_extension(stack: Stack) -> None:
 def test_postgres_requires_the_password_from_other_containers_and_the_host(stack: Stack) -> None:
     """Connect over the container network (host `postgres`), as any other service or the published port would.
     The image trusts only loopback inside its own container."""
-    wrong = stack.exec("postgres", "sh", "-c", 'PGPASSWORD=wrong psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select 1"')
+    wrong = stack.exec(
+        "postgres",
+        "sh",
+        "-c",
+        'PGPASSWORD=wrong psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select 1"',
+    )
     assert wrong.returncode != 0
     assert "authentication failed" in wrong.stderr
-    right = stack.exec("postgres", "sh", "-c", 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select 1"')
+    right = stack.exec(
+        "postgres",
+        "sh",
+        "-c",
+        'PGPASSWORD="$POSTGRES_PASSWORD" psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select 1"',
+    )
     assert right.stdout.strip() == "1"
 
 
@@ -94,7 +132,9 @@ def test_valkey_requires_its_password(stack: Stack) -> None:
 # --- S3 with AWS Signature Version 4, from the standard library --------------------------------------
 
 
-def s3_request(stack: Stack, method: str, path: str, body: bytes = b"", access: str | None = None, secret: str | None = None) -> tuple[int, bytes]:
+def s3_request(
+    stack: Stack, method: str, path: str, body: bytes = b"", access: str | None = None, secret: str | None = None
+) -> tuple[int, bytes]:
     host = f"127.0.0.1:{stack.ports['REX_S3_PORT']}"
     headers = {"Host": host}
     if access and secret:
@@ -109,11 +149,13 @@ def s3_request(stack: Stack, method: str, path: str, body: bytes = b"", access: 
         for part in (date, "us-east-1", "s3", "aws4_request"):
             key = hmac.new(key, part.encode(), hashlib.sha256).digest()
         signature = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
-        headers.update({
-            "x-amz-date": amz_date,
-            "x-amz-content-sha256": payload_hash,
-            "Authorization": f"AWS4-HMAC-SHA256 Credential={access}/{scope}, SignedHeaders={signed}, Signature={signature}",
-        })
+        headers.update(
+            {
+                "x-amz-date": amz_date,
+                "x-amz-content-sha256": payload_hash,
+                "Authorization": f"AWS4-HMAC-SHA256 Credential={access}/{scope}, SignedHeaders={signed}, Signature={signature}",
+            }
+        )
     request = urllib.request.Request(f"http://{host}{path}", data=body or None, method=method, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
@@ -171,7 +213,11 @@ def test_nothing_is_reachable_beyond_localhost(stack: Stack, port_name: str) -> 
 
 
 def test_credentials_are_only_in_the_git_ignored_env_file(stack: Stack) -> None:
-    secrets_in_env = [v for k, v in stack.credentials().items() if k in {"REX_POSTGRES_PASSWORD", "REX_VALKEY_PASSWORD", "REX_S3_SECRET_KEY"}]
+    secrets_in_env = [
+        v
+        for k, v in stack.credentials().items()
+        if k in {"REX_POSTGRES_PASSWORD", "REX_VALKEY_PASSWORD", "REX_S3_SECRET_KEY"}
+    ]
     for path in (REPO / "infrastructure" / "compose").rglob("*"):
         if path.is_file():
             text = path.read_text(encoding="utf-8", errors="replace")
@@ -184,5 +230,7 @@ def test_data_survives_down_and_up_but_not_reset(stack: Stack) -> None:
     assert stack.exec("postgres", "sh", "-c", f'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "{sql}"').returncode == 0
     assert stack.script("down").returncode == 0
     assert stack.script("up").returncode == 0
-    out = stack.exec("postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select v from persist_check"')
+    out = stack.exec(
+        "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select v from persist_check"'
+    )
     assert out.stdout.strip() == "42"

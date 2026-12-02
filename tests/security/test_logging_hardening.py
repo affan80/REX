@@ -55,7 +55,7 @@ def lines_of(output: str) -> list[dict[str, Any]]:
         'm=password="abc {s}',
         'token=abc"{s}',
         'say "hello" and password={s}',
-        'back\\slash password={s}\\',
+        "back\\slash password={s}\\",
         '{{"password": "{s}", "n": 1}}',
         "tab\tseparated\tpassword={s}\tend",
     ],
@@ -81,7 +81,15 @@ def test_every_line_stays_valid_json_and_keeps_secrets_out(logs: Callable[[], st
 
 @pytest.mark.parametrize(
     "text",
-    ["eyJ" * 300_000, "eyJ" + "a" * 900_000, "eyJaaaa." * 100_000, "ghp_" * 200_000, "sk-" * 300_000, "Bearer " * 120_000, "-----BEGIN PRIVATE KEY-----" * 30_000],
+    [
+        "eyJ" * 300_000,
+        "eyJ" + "a" * 900_000,
+        "eyJaaaa." * 100_000,
+        "ghp_" * 200_000,
+        "sk-" * 300_000,
+        "Bearer " * 120_000,
+        "-----BEGIN PRIVATE KEY-----" * 30_000,
+    ],
     ids=["eyJ-repeated", "eyJ-long-run", "eyJ-dots", "ghp-repeated", "sk-repeated", "bearer-repeated", "pem-starts"],
 )
 def test_scrubbing_hostile_input_takes_linear_time(text: str) -> None:
@@ -103,7 +111,14 @@ def test_numeric_secrets_under_sensitive_keys_are_hidden(logs: Callable[[], str]
 
 @pytest.mark.parametrize(
     ("key", "value"),
-    [("tokens_used", 5), ("token_count", 7), ("max_tokens", 4096), ("password_length", 12), ("token_limit", 100), ("secret_age", 3)],
+    [
+        ("tokens_used", 5),
+        ("token_count", 7),
+        ("max_tokens", 4096),
+        ("password_length", 12),
+        ("token_limit", 100),
+        ("secret_age", 3),
+    ],
 )
 def test_counters_named_after_secrets_are_kept(logs: Callable[[], str], key: str, value: int) -> None:
     get_logger("t").info("call", **{key: value})
@@ -166,8 +181,21 @@ def test_a_bad_log_level_is_a_clear_value_error(level: object) -> None:
 # --- hardening of the known limits ---------------------------------------------------------------------
 
 MORE_SENSITIVE_KEYS = [
-    "otp", "pin", "sid", "dsn", "database_url", "connection_string", "session_id", "x-amz-security-token",
-    "AccountKey", "pwd", "passcode", "creds", "ｐａｓｓｗｏｒｄ", "pass​word", "to​ken",
+    "otp",
+    "pin",
+    "sid",
+    "dsn",
+    "database_url",
+    "connection_string",
+    "session_id",
+    "x-amz-security-token",
+    "AccountKey",
+    "pwd",
+    "passcode",
+    "creds",
+    "ｐａｓｓｗｏｒｄ",
+    "pass​word",
+    "to​ken",
 ]
 
 
@@ -180,7 +208,14 @@ def test_more_sensitive_key_spellings_are_hidden(logs: Callable[[], str], key: s
 
 @pytest.mark.parametrize(
     "text",
-    ["AccountKey={s}", "sig={s}", "pwd={s}", "Pass={s}", "Server=db;Password={s};Database=x", "https://acct.blob.core.windows.net/c?sig={s}&sv=1"],
+    [
+        "AccountKey={s}",
+        "sig={s}",
+        "pwd={s}",
+        "Pass={s}",
+        "Server=db;Password={s};Database=x",
+        "https://acct.blob.core.windows.net/c?sig={s}&sv=1",
+    ],
 )
 def test_more_pair_forms_in_text_are_hidden(text: str) -> None:
     value = rand(24)
@@ -209,7 +244,13 @@ class Model(BaseModel):
 
 @pytest.mark.parametrize(
     "build",
-    [lambda s: Pair(s, "x"), lambda s: Holder(s, "x"), lambda s: Model(api_key=s, name="x"), lambda s: [Pair(s, "x")], lambda s: {"a": Holder(s, "x")}],
+    [
+        lambda s: Pair(s, "x"),
+        lambda s: Holder(s, "x"),
+        lambda s: Model(api_key=s, name="x"),
+        lambda s: [Pair(s, "x")],
+        lambda s: {"a": Holder(s, "x")},
+    ],
     ids=["namedtuple", "dataclass", "pydantic_model", "list_of_namedtuple", "dict_of_dataclass"],
 )
 def test_structured_objects_are_redacted_by_field_name(logs: Callable[[], str], build: Callable[[str], Any]) -> None:

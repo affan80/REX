@@ -9,6 +9,8 @@ CI jobs use the answer as path filters. Outputs are `key=value` lines, written t
   typescript      TypeScript code or its tests changed
   infrastructure  deployment code changed
   docs            documentation changed
+  stack           the change can touch the database, cache or object store, so the Python tests that need
+                  the dev stack (Postgres, Valkey, S3 storage) should run against it
   areas           JSON list of changed apps, services, workers and packages, e.g. ["packages/contracts","services/api"]
 
 The rule when in doubt is to run everything: a skipped check is worse than a wasted one.
@@ -30,9 +32,21 @@ DIFF_EVENTS = {"pull_request", "push"}
 
 # Changes to these affect every area.
 GLOBAL_FILES = {
-    "justfile", "pyproject.toml", "uv.lock", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
-    ".tool-versions", ".python-version", ".node-version", ".gitignore", ".gitattributes", ".editorconfig",
-    ".env.example", "LICENSE", "NOTICE",
+    "justfile",
+    "pyproject.toml",
+    "uv.lock",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    ".tool-versions",
+    ".python-version",
+    ".node-version",
+    ".gitignore",
+    ".gitattributes",
+    ".editorconfig",
+    ".env.example",
+    "LICENSE",
+    "NOTICE",
 }
 GLOBAL_PREFIXES = (".github/", ".claude/", "scripts/", "tests/repo/")
 # Package name -> languages. A package that is not listed here counts as both.
@@ -46,7 +60,10 @@ PACKAGE_LANGUAGES = {
     "tool-adapters": {"python"},
 }
 TEST_LANGUAGES = {
-    "contract": {"python"}, "integration": {"python"}, "security": {"python"}, "performance": {"python"},
+    "contract": {"python"},
+    "integration": {"python"},
+    "security": {"python"},
+    "performance": {"python"},
     "end-to-end": {"python", "typescript"},
 }
 
@@ -57,6 +74,7 @@ class Result:
         self.languages: set[str] = set()
         self.infrastructure = False
         self.docs = False
+        self.stack = False
         self.areas: set[str] = set()
 
     def render(self) -> str:
@@ -67,6 +85,7 @@ class Result:
             "typescript": every or "typescript" in self.languages,
             "infrastructure": every or self.infrastructure,
             "docs": every or self.docs,
+            "stack": every or self.stack,
         }
         lines = [f"{key}={'true' if value else 'false'}" for key, value in flags.items()]
         lines.append("areas=" + json.dumps(sorted(self.areas)))
@@ -94,19 +113,23 @@ def classify(paths: list[str]) -> Result:
             result.docs = True
         elif top == "infrastructure":
             result.infrastructure = True
+            result.stack = result.stack or parts[1:2] == ["compose"]
         elif top == "database":
             result.languages.add("python")
+            result.stack = True
         elif top == "apps":
             result.languages.add("typescript")
             result.areas.add("/".join(parts[:2]))
         elif top in {"services", "workers"}:
             result.languages.add("python")
+            result.stack = True
             result.areas.add("/".join(parts[:2]))
         elif top == "packages" and len(parts) >= 2:
             result.languages |= PACKAGE_LANGUAGES.get(parts[1], {"python", "typescript"})
             result.areas.add("/".join(parts[:2]))
         elif top == "tests" and len(parts) >= 2 and parts[1] in TEST_LANGUAGES:
             result.languages |= TEST_LANGUAGES[parts[1]]
+            result.stack = result.stack or parts[1] == "integration"
         else:
             result.everything = True
     return result
@@ -117,7 +140,12 @@ def changed_files(base: str, head: str) -> list[str] | None:
     if not base or base == ZERO_SHA or not head:
         return None
     try:
-        proc = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", base, head], capture_output=True, check=False, timeout=120)
+        proc = subprocess.run(
+            ["git", "diff", "--name-only", "--no-renames", "-z", base, head],
+            capture_output=True,
+            check=False,
+            timeout=120,
+        )
     except (OSError, subprocess.SubprocessError):
         return None
     if proc.returncode != 0:
@@ -130,7 +158,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default="")
     parser.add_argument("--head", default="")
     parser.add_argument("--event", default="")
-    parser.add_argument("--files-from-stdin", action="store_true", help="read the changed paths, one per line, instead of asking git")
+    parser.add_argument(
+        "--files-from-stdin", action="store_true", help="read the changed paths, one per line, instead of asking git"
+    )
     args = parser.parse_args(argv)
 
     if args.files_from_stdin:

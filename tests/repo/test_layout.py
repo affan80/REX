@@ -19,8 +19,22 @@ LAYOUT = [
     "apps/web",
     *(f"services/{n}" for n in ("api", "scheduler", "ai-gateway", "integration-service")),
     *(f"workers/{n}" for n in ("analysis", "dynamic", "reverse-engineering", "validation")),
-    *(f"packages/{n}" for n in ("contracts", "python-sdk", "typescript-sdk", "cli", "plugin-sdk", "tool-adapters", "shared-config")),
-    *(f"infrastructure/{n}" for n in ("compose", "k3s", "pc1-control-plane", "pc2-workers", "pc3-security-gateway", "monitoring", "backup-recovery")),
+    *(
+        f"packages/{n}"
+        for n in ("contracts", "python-sdk", "typescript-sdk", "cli", "plugin-sdk", "tool-adapters", "shared-config")
+    ),
+    *(
+        f"infrastructure/{n}"
+        for n in (
+            "compose",
+            "k3s",
+            "pc1-control-plane",
+            "pc2-workers",
+            "pc3-security-gateway",
+            "monitoring",
+            "backup-recovery",
+        )
+    ),
     *(f"database/{n}" for n in ("migrations", "schemas", "seed")),
     *(f"docs/{n}" for n in ("architecture", "adr", "api", "security", "operations")),
     *(f"tests/{n}" for n in ("contract", "integration", "security", "end-to-end", "performance")),
@@ -91,7 +105,15 @@ def test_secret_local_and_sample_paths_are_ignored(ignore_repo: Path, rel: str) 
 
 @pytest.mark.parametrize(
     "rel",
-    [".env.example", "services/api/.env.example", ".claude/settings.json", "README.md", "scripts/check_docs.py", "uv.lock", "pnpm-lock.yaml"],
+    [
+        ".env.example",
+        "services/api/.env.example",
+        ".claude/settings.json",
+        "README.md",
+        "scripts/check_docs.py",
+        "uv.lock",
+        "pnpm-lock.yaml",
+    ],
 )
 def test_files_that_must_be_committable_are_not_ignored(ignore_repo: Path, rel: str) -> None:
     assert not is_ignored(ignore_repo, rel)

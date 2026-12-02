@@ -36,11 +36,15 @@ def build(root: Path, settings: dict | str | None, mcp: dict | str | None, hook:
 
 
 def run(root: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, str(CHECKER), "--root", str(root)], capture_output=True, text=True, check=False)
+    return subprocess.run(
+        [sys.executable, str(CHECKER), "--root", str(root)], capture_output=True, text=True, check=False
+    )
 
 
 def codes(result: subprocess.CompletedProcess[str]) -> set[str]:
-    return {parts[1] for line in result.stdout.splitlines() if len(parts := line.split()) >= 2 and parts[0].endswith(":")}
+    return {
+        parts[1] for line in result.stdout.splitlines() if len(parts := line.split()) >= 2 and parts[0].endswith(":")
+    }
 
 
 def mutated(mutate: Callable[[dict], None], which: str = "settings") -> tuple[dict, dict]:
@@ -205,19 +209,48 @@ def add_server(name: str, server: dict) -> Callable[[dict], None]:
 
 
 MCP_BREAKS = [
-    ("MCP-SECRET", add_server("x", {"type": "http", "url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ghp_" + "a1B2" * 9}})),
-    ("MCP-SECRET", add_server("x", {"type": "http", "url": "https://example.com/mcp", "headers": {"Authorization": "Bearer hunter2"}})),
+    (
+        "MCP-SECRET",
+        add_server(
+            "x",
+            {
+                "type": "http",
+                "url": "https://example.com/mcp",
+                "headers": {"Authorization": "Bearer ghp_" + "a1B2" * 9},
+            },
+        ),
+    ),
+    (
+        "MCP-SECRET",
+        add_server(
+            "x", {"type": "http", "url": "https://example.com/mcp", "headers": {"Authorization": "Bearer hunter2"}}
+        ),
+    ),
     ("MCP-SECRET", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"API_KEY": "plain-value"}})),
     ("MCP-SECRET", add_server("x", {"command": "npx", "args": ["--token=" + "sk-" + "a1B2" * 8]})),
-    ("MCP-FORBIDDEN", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"BUCKET": "${S3_BUCKET}"}})),
-    ("MCP-FORBIDDEN", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"K": "${ANTHROPIC_API_KEY}"}})),
-    ("MCP-FORBIDDEN", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"K": "${WORKER_TOKEN}"}})),
+    (
+        "MCP-FORBIDDEN",
+        add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"BUCKET": "${S3_BUCKET}"}}),
+    ),
+    (
+        "MCP-FORBIDDEN",
+        add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"K": "${ANTHROPIC_API_KEY}"}}),
+    ),
+    (
+        "MCP-FORBIDDEN",
+        add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {"K": "${WORKER_TOKEN}"}}),
+    ),
     ("MCP-FORBIDDEN", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0", "--root", "~/.rex-samples"]})),
     ("MCP-SECRET", add_server("x", {"command": "npx", "args": ["-y", "pkg@1.0.0", "--api-key", "hunter2hunter2"]})),
     ("MCP-SECRET", add_server("x", {"type": "http", "url": "https://h.example/mcp?api_key=abc123"})),
     ("MCP-SECRET", add_server("x", {"type": "http", "url": "https://user:pw@h.example/mcp"})),
     ("MCP-SECRET", add_server("x", {"type": "http", "url": "https://h.example/mcp", "headers": {"X-Api": "abc123"}})),
-    ("MCP-SECRET", add_server("x", {"type": "http", "url": "https://h.example/mcp", "headers": {"Authorization": "Bearer hunter2${X}"}})),
+    (
+        "MCP-SECRET",
+        add_server(
+            "x", {"type": "http", "url": "https://h.example/mcp", "headers": {"Authorization": "Bearer hunter2${X}"}}
+        ),
+    ),
     ("MCP-PIN", add_server("x", {"command": "pnpm", "args": ["dlx", "evil"]})),
     ("MCP-PIN", add_server("x", {"command": "npm", "args": ["exec", "evil"]})),
     ("MCP-PIN", add_server("x", {"command": "uvx", "args": ["evil"]})),
@@ -243,7 +276,10 @@ def test_missing_mcp_file_is_reported(tmp_path: Path) -> None:
 
 def test_secret_reported_does_not_echo_the_secret(tmp_path: Path) -> None:
     secret = "ghp_" + "a1B2" * 9
-    settings, mcp = mutated(add_server("x", {"type": "http", "url": "https://e.com", "headers": {"Authorization": f"Bearer {secret}"}}), "mcp")
+    settings, mcp = mutated(
+        add_server("x", {"type": "http", "url": "https://e.com", "headers": {"Authorization": f"Bearer {secret}"}}),
+        "mcp",
+    )
     result = run(build(tmp_path, settings, mcp))
     assert secret not in result.stdout + result.stderr
 

@@ -39,19 +39,69 @@ MAX_DEPTH = 20
 _WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
 _INVISIBLE = dict.fromkeys(map(ord, "​‌‍⁠﻿­"))
 _SENSITIVE_WORDS = {
-    "password", "passwd", "passphrase", "passcode", "pass", "pwd", "secret", "secrets", "token", "tokens",
-    "authorization", "cookie", "cookies", "credential", "credentials", "creds", "jwt", "bearer", "apikey",
-    "privatekey", "otp", "pin", "sid", "sessionid", "dsn", "accountkey",
+    "password",
+    "passwd",
+    "passphrase",
+    "passcode",
+    "pass",
+    "pwd",
+    "secret",
+    "secrets",
+    "token",
+    "tokens",
+    "authorization",
+    "cookie",
+    "cookies",
+    "credential",
+    "credentials",
+    "creds",
+    "jwt",
+    "bearer",
+    "apikey",
+    "privatekey",
+    "otp",
+    "pin",
+    "sid",
+    "sessionid",
+    "dsn",
+    "accountkey",
 }
 _SENSITIVE_PAIRS = {
-    ("api", "key"), ("private", "key"), ("secret", "key"), ("access", "key"), ("signing", "key"),
-    ("encryption", "key"), ("auth", "token"), ("session", "id"), ("connection", "string"),
-    ("database", "url"), ("account", "key"),
+    ("api", "key"),
+    ("private", "key"),
+    ("secret", "key"),
+    ("access", "key"),
+    ("signing", "key"),
+    ("encryption", "key"),
+    ("auth", "token"),
+    ("session", "id"),
+    ("connection", "string"),
+    ("database", "url"),
+    ("account", "key"),
 }
 # A secret's name plus one of these means a number about the secret, not the secret: tokens_used, max_tokens.
 _COUNTER_WORDS = {
-    "used", "count", "counts", "limit", "limits", "max", "min", "total", "remaining", "usage", "budget",
-    "size", "length", "len", "ttl", "age", "expires", "expiry", "number", "num", "rate",
+    "used",
+    "count",
+    "counts",
+    "limit",
+    "limits",
+    "max",
+    "min",
+    "total",
+    "remaining",
+    "usage",
+    "budget",
+    "size",
+    "length",
+    "len",
+    "ttl",
+    "age",
+    "expires",
+    "expiry",
+    "number",
+    "num",
+    "rate",
 }
 
 
@@ -198,7 +248,9 @@ def redact_value(
     mapping = value if isinstance(value, Mapping) else _fields(value)
     if mapping is not None:
         return {
-            _safe_text(k): redact_value(v, sensitive=is_sensitive_key(k), counter=is_counter_key(k), _depth=_depth + 1, _seen=seen)
+            _safe_text(k): redact_value(
+                v, sensitive=is_sensitive_key(k), counter=is_counter_key(k), _depth=_depth + 1, _seen=seen
+            )
             for k, v in mapping.items()
         }
     if isinstance(value, list | tuple | set | frozenset):

@@ -8,14 +8,23 @@ The baseline workflow is [`.github/workflows/ci.yml`](../../.github/workflows/ci
 |---|---|---|
 | `changes` | always | Reads which files changed (`scripts/ci_changes.py`) and publishes the areas as outputs |
 | `guards` | always | `just guards`: docs, agent policy, licence policy, generated contracts, workflow policy |
-| `checks` | Python or TypeScript changed, or anything global changed | `just lint`, `just typecheck`, `just test` |
+| `python` | Python changed, or anything global changed | Python quality gate (#19): `just lint-py` (ruff check and `ruff format --check`), `just typecheck-py` (mypy), `just test-py` (pytest with a coverage report, kept as the `python-coverage` artifact). When the change can touch the database, cache or object store (`stack=true`), the tests that start the real dev stack run too |
+| `typescript` | TypeScript changed, or anything global changed | `just lint-ts`, `just typecheck-ts`, `just test-ts` (extended by #20) |
 | `ci-ok` | always | One required check for branch protection: fails if any job failed or was cancelled, passes if jobs were skipped |
+
+### Tests that need services
+
+Tests that need Postgres with pgvector, Valkey or S3 storage start their own throwaway stack from `infrastructure/compose` (see `tests/integration/test_compose_stack.py`): a unique project name, free local ports and freshly generated credentials, torn down afterwards. They run only when `REX_STACK_TESTS=1`. CI sets that when `scripts/ci_changes.py` reports `stack=true`: a change under `services/`, `workers/`, `database/`, `infrastructure/compose/`, `tests/integration/`, or anything that affects everything. Run them locally with `REX_STACK_TESTS=1 just test-py` (Docker required).
+
+### Coverage
+
+`just test-py` prints a coverage report and writes `coverage.xml`. Coverage covers `scripts/`, `.claude/hooks/` and the packages' source, including scripts the tests run as subprocesses; generated contract code is left out. No minimum is enforced yet: set one (`fail_under` in `pyproject.toml`) once the code base is large enough for a number to mean something.
 
 Every job installs the pinned toolchain through the local action `.github/actions/setup` (uv, Node.js, pnpm and just from `.tool-versions`), and `just setup` fails if an installed version differs from its pin.
 
 ## Path filters
 
-`scripts/ci_changes.py` maps changed paths to outputs: `python`, `typescript`, `infrastructure`, `docs`, and `areas` (a JSON list such as `["packages/contracts","services/api"]` naming each changed app, service, worker or package). Later jobs use these to skip work and to build a matrix per area.
+`scripts/ci_changes.py` maps changed paths to outputs: `python`, `typescript`, `infrastructure`, `docs`, `stack`, and `areas` (a JSON list such as `["packages/contracts","services/api"]` naming each changed app, service, worker or package). Later jobs use these to skip work and to build a matrix per area.
 
 A change to anything that can affect everything (root config, lockfiles, `.tool-versions`, `justfile`, `.github/`, `.claude/`, `scripts/`, `tests/repo/`) sets `all=true`. So does anything the script cannot read: an unknown path, a missing base commit, a manual or scheduled run. A wasted check costs minutes; a skipped check can cost a vulnerability.
 

@@ -24,7 +24,12 @@ import sys
 from pathlib import Path
 
 # .tool-versions name -> (executable, argument that prints its version)
-CHECKED = {"nodejs": ("node", "--version"), "pnpm": ("pnpm", "--version"), "uv": ("uv", "--version"), "just": ("just", "--version")}
+CHECKED = {
+    "nodejs": ("node", "--version"),
+    "pnpm": ("pnpm", "--version"),
+    "uv": ("uv", "--version"),
+    "just": ("just", "--version"),
+}
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 HELP = "see 'Dev environment' in CONTRIBUTING.md for how to install the pinned versions"
 
@@ -69,7 +74,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             found = installed_version(executable, flag)
             if found != wanted:
-                problems.append(f"{executable}: TOOL-VERSION needs {wanted}, found {found or 'no readable version'}; {HELP}")
+                problems.append(
+                    f"{executable}: TOOL-VERSION needs {wanted}, found {found or 'no readable version'}; {HELP}"
+                )
     if problems:
         print("\n".join(problems))
         return 1

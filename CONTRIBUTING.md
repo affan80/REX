@@ -107,9 +107,9 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
 | `just` | List the recipes |
 | `just doctor` | Compare installed tools with `.tool-versions` |
 | `just setup` | Check tools, then install from the lockfiles |
-| `just lint` | `ruff` for Python, each package's `lint` script for TypeScript |
+| `just lint` | `ruff check` and `ruff format --check` for Python, each package's `lint` script for TypeScript (`just lint-py`, `just lint-ts` run one language; `just format` fixes Python formatting) |
 | `just typecheck` | `mypy` for Python, each package's `typecheck` script for TypeScript |
-| `just test` | `pytest` for Python, each package's `test` script for TypeScript |
+| `just test` | `pytest` with a coverage report for Python, each package's `test` script for TypeScript (`just test-py`, `just test-ts`; add `REX_STACK_TESTS=1` to include the tests that start the real dev stack) |
 | `just guards` | Docs, agent-policy, licence-policy and generated-contracts checkers |
 | `just contracts` / `just contracts-check` | Regenerate / check the Python and TypeScript code generated from `packages/contracts/schemas` |
 | `just dev-env` | Create or complete `.env` with random local credentials for the dev stack (never printed, never committed) |

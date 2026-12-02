@@ -32,6 +32,7 @@ jobs:
       typescript: ${{ steps.areas.outputs.typescript }}
       infrastructure: ${{ steps.areas.outputs.infrastructure }}
       docs: ${{ steps.areas.outputs.docs }}
+      stack: ${{ steps.areas.outputs.stack }}
       areas: ${{ steps.areas.outputs.areas }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,7 +45,12 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
           EVENT_NAME: ${{ github.event_name }}
-        run: python3 scripts/ci_changes.py --base "$BASE_SHA" --head "$HEAD_SHA" --event "$EVENT_NAME" | tee -a "$GITHUB_OUTPUT"
+        # No pipe: if the script fails, the step fails. A pipe into tee would hide the failure and leave the
+        # outputs empty, which skips every other job.
+        run: |
+          python3 scripts/ci_changes.py --base "$BASE_SHA" --head "$HEAD_SHA" --event "$EVENT_NAME" > changes.txt
+          cat changes.txt
+          cat changes.txt >> "$GITHUB_OUTPUT"
 
   guards:
     name: Repository guards
@@ -61,10 +67,42 @@ jobs:
       - name: Docs, agent policy, licence policy, contracts and workflow policy
         run: just guards
 
-  checks:
-    name: Lint, type-check and test
+  python:
+    name: Python quality gate
     needs: changes
-    if: needs.changes.outputs.python == 'true' || needs.changes.outputs.typescript == 'true'
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Lint and check formatting
+        run: just lint-py
+      - name: Type-check
+        run: just typecheck-py
+      # When the change can touch the database, cache or object store, the tests that start the real dev
+      # stack (Postgres + pgvector, Valkey, S3 storage) run too. They bring up their own throwaway stack.
+      - name: Test with coverage
+        env:
+          REX_STACK_TESTS: ${{ needs.changes.outputs.stack == 'true' && '1' || '0' }}
+        run: just test-py
+      - name: Keep the coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-coverage
+          path: coverage.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+  typescript:
+    name: TypeScript quality gate
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -75,17 +113,18 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Lint
-        run: just lint
+        run: just lint-ts
       - name: Type-check
-        run: just typecheck
+        run: just typecheck-ts
       - name: Test
-        run: just test
+        run: just test-ts
 
-  # One required check for branch protection (#32): it fails if any job failed or was cancelled,
-  # and passes when jobs were skipped because their area did not change.
+  # One required check for branch protection (#32): it fails if any job failed or was cancelled, or if change
+  # detection produced nothing (then no area job could have run), and passes when jobs were skipped because
+  # their area did not change.
   ci-ok:
     name: CI passed
-    needs: [changes, guards, checks]
+    needs: [changes, guards, python, typescript]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -94,7 +133,12 @@ jobs:
       - name: Every job passed or was skipped
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          CHANGES_DETECTED: ${{ needs.changes.outputs.all }}
         run: |
+          if [ -z "${CHANGES_DETECTED// /}" ]; then
+            echo "Change detection produced no result, so no area job could have run."
+            exit 1
+          fi
           for result in $RESULTS; do
             if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
               echo "A job ended as: $result"

@@ -57,7 +57,9 @@ def test_files_that_tools_read_agree_with_tool_versions() -> None:
 
 
 def test_lockfiles_are_committed() -> None:
-    tracked = subprocess.run(["git", "-C", str(REPO), "ls-files"], capture_output=True, text=True, check=True).stdout.split()
+    tracked = subprocess.run(
+        ["git", "-C", str(REPO), "ls-files"], capture_output=True, text=True, check=True
+    ).stdout.split()
     assert "uv.lock" in tracked
     assert "pnpm-lock.yaml" in tracked
 
@@ -88,11 +90,15 @@ def fake_tools(directory: Path, versions: dict[str, str | None]) -> Path:
 
 def run_doctor(bin_dir: Path) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "PATH": str(bin_dir)}
-    return subprocess.run([sys.executable, str(DOCTOR), "--root", str(REPO)], capture_output=True, text=True, env=env, check=False)
+    return subprocess.run(
+        [sys.executable, str(DOCTOR), "--root", str(REPO)], capture_output=True, text=True, env=env, check=False
+    )
 
 
 def codes(result: subprocess.CompletedProcess[str]) -> set[str]:
-    return {parts[1] for line in result.stdout.splitlines() if len(parts := line.split()) >= 2 and parts[0].endswith(":")}
+    return {
+        parts[1] for line in result.stdout.splitlines() if len(parts := line.split()) >= 2 and parts[0].endswith(":")
+    }
 
 
 def pinned_versions() -> dict[str, str | None]:
@@ -155,7 +161,9 @@ def test_doctor_handles_a_tool_that_crashes(tmp_path: Path) -> None:
 
 
 def test_doctor_with_a_missing_pins_file_is_an_error_not_a_crash(tmp_path: Path) -> None:
-    result = subprocess.run([sys.executable, str(DOCTOR), "--root", str(tmp_path)], capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [sys.executable, str(DOCTOR), "--root", str(tmp_path)], capture_output=True, text=True, check=False
+    )
     assert result.returncode == 1
     assert "PINS-FILE" in codes(result)
     assert "Traceback" not in result.stderr
@@ -164,7 +172,9 @@ def test_doctor_with_a_missing_pins_file_is_an_error_not_a_crash(tmp_path: Path)
 # --- task runner --------------------------------------------------------------------
 
 JUST = shutil.which("just")
-needs_just = pytest.mark.skipif(JUST is None and not os.environ.get("CI"), reason="just is not installed (CI requires it)")
+needs_just = pytest.mark.skipif(
+    JUST is None and not os.environ.get("CI"), reason="just is not installed (CI requires it)"
+)
 
 
 def just(*args: str) -> subprocess.CompletedProcess[str]:
@@ -176,11 +186,46 @@ def just(*args: str) -> subprocess.CompletedProcess[str]:
 def test_task_runner_has_the_shared_recipes() -> None:
     result = just("--summary")
     assert result.returncode == 0, result.stderr
-    assert {"doctor", "setup", "lint", "typecheck", "test", "guards", "contracts", "contracts-check", "dev-env", "up", "down", "reset"} <= set(result.stdout.split())
+    assert {
+        "doctor",
+        "setup",
+        "lint",
+        "typecheck",
+        "test",
+        "guards",
+        "contracts",
+        "contracts-check",
+        "dev-env",
+        "up",
+        "down",
+        "reset",
+    } <= set(result.stdout.split())
 
 
 @needs_just
-@pytest.mark.parametrize("recipe", ["setup", "lint", "typecheck", "test", "guards", "contracts", "contracts-check", "dev-env", "up", "down", "reset"])
+@pytest.mark.parametrize(
+    "recipe",
+    [
+        "setup",
+        "format",
+        "lint",
+        "lint-py",
+        "lint-ts",
+        "typecheck",
+        "typecheck-py",
+        "typecheck-ts",
+        "test",
+        "test-py",
+        "test-ts",
+        "guards",
+        "contracts",
+        "contracts-check",
+        "dev-env",
+        "up",
+        "down",
+        "reset",
+    ],
+)
 def test_every_recipe_expands_without_running(recipe: str) -> None:
     result = just("--dry-run", recipe)
     assert result.returncode == 0, result.stderr
@@ -189,7 +234,9 @@ def test_every_recipe_expands_without_running(recipe: str) -> None:
 @needs_just
 def test_setup_checks_tools_then_installs_from_the_lockfiles() -> None:
     plan = just("--dry-run", "setup").stderr
-    assert plan.index("check_toolchain.py") < plan.index("uv sync --locked") < plan.index("pnpm install --frozen-lockfile")
+    assert (
+        plan.index("check_toolchain.py") < plan.index("uv sync --locked") < plan.index("pnpm install --frozen-lockfile")
+    )
 
 
 @needs_just
@@ -208,10 +255,21 @@ def test_env_example_holds_names_only() -> None:
     entries = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
     assert entries, ".env.example should list the variable names the project reads"
     for line in entries:
-        assert re.fullmatch(r"[A-Z][A-Z0-9_]*=", line), f"{line!r}: a name with an empty value only; real values go in .env"
+        assert re.fullmatch(r"[A-Z][A-Z0-9_]*=", line), (
+            f"{line!r}: a name with an empty value only; real values go in .env"
+        )
 
 
 def test_env_example_is_tracked_and_real_env_files_are_not() -> None:
-    tracked = subprocess.run(["git", "-C", str(REPO), "ls-files"], capture_output=True, text=True, check=True).stdout.split()
+    tracked = subprocess.run(
+        ["git", "-C", str(REPO), "ls-files"], capture_output=True, text=True, check=True
+    ).stdout.split()
     assert ".env.example" in tracked
     assert not [f for f in tracked if re.fullmatch(r"(.*/)?\.env(\..+)?", f) and not f.endswith(".env.example")]
+
+
+@needs_just
+def test_python_lint_checks_formatting_and_test_reports_coverage() -> None:
+    assert "ruff format --check" in just("--dry-run", "lint-py").stderr
+    assert "--cov" in just("--dry-run", "test-py").stderr
+    assert "coverage.xml" in just("--dry-run", "test-py").stderr
