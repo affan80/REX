@@ -13,6 +13,7 @@ The machine-readable policy is [`.github/dependency-review-config.yml`](../../.g
 **Enforcement status:**
 - GitHub's dependency review (`actions/dependency-review-action`, `config-file`) runs on every pull request (#22, `dependency-review` job in `ci.yml`) and checks the dependencies that pull request adds against this policy.
 - Dependency review **only warns** about dependencies whose licence it cannot detect, so unknown licences are caught by the full-lockfile licence check (#23) and in pull-request review, not by dependency review.
+- **Every dependency is checked against this policy on every pull request** by `scripts/check_licenses.py`, part of `just guards` and so of the `guards` job (#23): every installed Python package (workspace packages included), every JavaScript package (`pnpm licenses list`) and every container image in the dev stack, plus the `NOTICE` file. It fails on a disallowed licence (`LIC-DISALLOWED`) and on a missing or unusable one (`LIC-UNKNOWN`), and an exception must match the exact package URL and version. See "How the checker reads licences" below.
 - Known vulnerabilities in the locked dependencies are a separate check: see [dependency scanning](dependency-scanning.md).
 
 `scripts/license_policy.py check` keeps the policy itself honest. It fails when:
@@ -67,12 +68,20 @@ Some tools under a denied licence are acceptable because REX never links or dist
 
 Analysis tools that REX's workers run on samples (Ghidra, radare2, TShark and the others) are reviewed one by one in their adapter issues. They run as separate processes inside worker images, and the image licence review happens there.
 
+## How the checker reads licences
+
+- **Python:** the SPDX `License-Expression` from the package metadata; failing that, the `License` field if it is an SPDX expression; failing that, the trove classifiers. `License :: OSI Approved :: BSD License` does not say which BSD licence, so it counts as unknown unless the package is in the short `OVERRIDES` table in the script, where a person read the licence text (Jinja2 and nodeenv, both three-clause BSD).
+- **JavaScript:** the licence field npm records, as listed by `pnpm licenses list --json` in the root and in every package with a `package.json`. Dependencies must be installed (`just setup`), otherwise the check says so rather than passing silently.
+- **Container images:** `infrastructure/compose/image-licenses.yaml` records the licence of each image **for the exact version in use**, with a source. Changing an image version fails the check until its licence has been read again, and an entry nobody uses fails too.
+- **Expressions:** `A OR B` needs one side allowed, `A AND B` needs both, `WITH` exceptions count as their base licence. Older spellings such as `GPL-3.0` are read as `GPL-3.0-only`.
+- **NOTICE:** the first line must be `REX` and there must be a `Copyright <year> <owner>` line.
+
 ## Exceptions
 
 | Package | Reason | Issue |
 |---|---|---|
-
-No exceptions yet.
+| `pkg:docker/pgvector/pgvector@0.8.7-pg18` | Image of the local dev stack. PostgreSQL and the pgvector extension use the PostgreSQL Licence: permissive and OSI-approved (MIT/BSD-like), but not on the allowlist. It runs as a separate service and is not linked into or distributed with REX. The owner can replace this exception by adding `PostgreSQL` to the allowlist. | #23 |
+| `pkg:npm/argparse@2.0.1` | Transitive development dependency (of `json-schema-to-typescript`, through `js-yaml`) under the `Python-2.0` licence: the permissive, OSI-approved Python licence that preceded `PSF-2.0` (which is on the allowlist). Not shipped in any REX artifact. The owner can replace this exception by adding `Python-2.0` to the allowlist. | #23 |
 
 To add one:
 1. Open an issue explaining the need.
@@ -82,4 +91,4 @@ To add one:
 
 ## Third-party notices
 
-[`NOTICE`](../../NOTICE) carries REX's own attribution. When REX starts distributing third-party code (container images, bundled tools), their required notices are generated alongside the images (#23, Phase 0b).
+[`NOTICE`](../../NOTICE) carries REX's own attribution; `scripts/check_licenses.py` fails if it is missing or has no project name and copyright line. REX does not yet distribute third-party code. When it starts distributing container images or bundled tools, their required notices are generated alongside the images (#27).

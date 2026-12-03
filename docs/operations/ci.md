@@ -7,7 +7,7 @@ The baseline workflow is [`.github/workflows/ci.yml`](../../.github/workflows/ci
 | Job | When | What it does |
 |---|---|---|
 | `changes` | always | Reads which files changed (`scripts/ci_changes.py`) and publishes the areas as outputs |
-| `guards` | always | `just guards`: docs, agent policy, licence policy, generated contracts, workflow and Dependabot policy |
+| `guards` | always | `just guards`: docs, agent policy, licence policy, generated contracts, workflow and Dependabot policy, dependency licences |
 | `secrets` | always | [Secret scanning](../security/secret-scanning.md): gitleaks over the commits of the pull request, or the whole history on a push |
 | `dependencies` | always | Known vulnerabilities in the locked Python and JavaScript dependencies (osv-scanner, [dependency scanning](../security/dependency-scanning.md)) |
 | `dependency-review` | pull requests | The dependencies the pull request adds or changes, against the vulnerability and licence policy |
