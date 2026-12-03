@@ -12,6 +12,10 @@ default:
 doctor:
     python3 scripts/check_toolchain.py
 
+# Install the pinned uv, just, Node.js and pnpm into ~/.cache/rex-tools (checksum-verified, no system changes).
+tools:
+    python3 scripts/bootstrap_tools.py install
+
 # Install everything from the lockfiles, after checking the tools.
 setup: doctor
     uv sync --locked
