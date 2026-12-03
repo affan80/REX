@@ -210,29 +210,24 @@ jobs:
       - name: Test
         run: just test-ts
 
-  # One required check for branch protection (#32): it fails if any job failed or was cancelled, or if change
-  # detection produced nothing (then no area job could have run), and passes when jobs were skipped because
-  # their area did not change.
+  # The one required check: the dev ruleset requires `CI passed`, reported by GitHub Actions (#32, #135).
+  # scripts/ci_passed.py decides it from every job's result. A failed or cancelled job fails it, and so does a job
+  # skipped where it must run: a guard (a skipped guard is a failure), dependency review on a pull request, or a
+  # quality gate whose area changed. Jobs skipped because their area did not change are fine.
   ci-ok:
     name: CI passed
     needs: [changes, guards, pr-policy, secrets, dependencies, dependency-review, python, typescript]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
     steps:
-      - name: Every job passed or was skipped
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every job passed, or was skipped only where that is allowed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-          CHANGES_DETECTED: ${{ needs.changes.outputs.all }}
-        run: |
-          if [ -z "${CHANGES_DETECTED// /}" ]; then
-            echo "Change detection produced no result, so no area job could have run."
-            exit 1
-          fi
-          for result in $RESULTS; do
-            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
-              echo "A job ended as: $result"
-              exit 1
-            fi
-          done
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: python3 scripts/ci_passed.py
