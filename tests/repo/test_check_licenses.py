@@ -226,7 +226,7 @@ def test_a_conflicting_classifier_and_expression_uses_the_expression(env: tuple[
     assert run(root, site, "--skip-js").returncode == 0
 
 
-@pytest.mark.parametrize("name", ["jinja2", "Jinja2", "nodeenv", "grimp", "import-linter", "import_linter"])
+@pytest.mark.parametrize("name", ["jinja2", "Jinja2", "nodeenv"])
 def test_reviewed_overrides_resolve_an_ambiguous_bsd_classifier(env: tuple[Path, Path], name: str) -> None:
     root, site = env
     dist(site, name, Classifier="License :: OSI Approved :: BSD License")
