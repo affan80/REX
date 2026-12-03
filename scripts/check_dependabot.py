@@ -8,7 +8,8 @@ Checks `.github/dependabot.yml` against what is actually in the repository:
                  (uv for uv.lock, npm for package.json, docker-compose for compose files, github-actions
                  for workflows)
   DB-DIRECTORY   a directory that holds a manifest, compose file or composite action is not covered, or a
-                 configured directory does not exist
+                 configured directory does not exist (a glob such as /packages/* must match at least one;
+                 like Dependabot's, each * matches within one folder level)
   DB-SCHEDULE    an entry has no update schedule
   DB-COOLDOWN    an entry has no cooldown of at least one day (a new release waits before it is proposed)
   DB-COMMIT      an entry's commit-message prefix is not a Conventional Commits type, e.g. chore(deps)
@@ -20,6 +21,7 @@ Run: uv run python scripts/check_dependabot.py [--root DIR]
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import posixpath
 import re
 import sys
@@ -89,6 +91,20 @@ def needed(root: Path) -> dict[str, set[str]]:
     return want
 
 
+def matches(pattern: str, directory: str) -> bool:
+    """Does a configured directory, possibly a glob, cover this directory? A * never crosses a folder level."""
+    if "*" not in pattern:
+        return pattern == directory
+    wanted, parts = pattern.split("/"), directory.split("/")
+    return len(wanted) == len(parts) and all(fnmatch.fnmatchcase(p, w) for p, w in zip(parts, wanted, strict=True))
+
+
+def existing(root: Path, pattern: str) -> bool:
+    if "*" not in pattern:
+        return (root / pattern.lstrip("/")).is_dir()
+    return any(p.is_dir() for p in root.glob(pattern.lstrip("/")))
+
+
 def covered(entry: dict) -> set[str]:
     directories = entry.get("directories")
     found = set(directories) if isinstance(directories, list) else set()
@@ -138,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"{ecosystem}: commit-message.prefix must be a Conventional Commits type such as chore(deps)",
             )
         for directory in covered(entry):
-            if not (root / directory.lstrip("/")).is_dir():
+            if not existing(root, directory):
                 report("DB-DIRECTORY", f"{ecosystem}: directory {directory} does not exist")
 
     for ecosystem, directories in needed(root).items():
@@ -147,7 +163,8 @@ def main(argv: list[str] | None = None) -> int:
                 "DB-ECOSYSTEM", f"the repository has {ecosystem} dependencies but Dependabot is not configured for them"
             )
             continue
-        for directory in sorted(directories - configured[ecosystem]):
+        patterns = configured[ecosystem]
+        for directory in sorted(d for d in directories if not any(matches(p, d) for p in patterns)):
             report("DB-DIRECTORY", f"{ecosystem}: {directory} has dependencies that Dependabot does not watch")
 
     if report.lines:

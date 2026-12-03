@@ -50,6 +50,8 @@ IGNORED_DIRS = {"node_modules", ".venv", ".git", ".tools"}
 OVERRIDES = {
     "jinja2": "BSD-3-Clause",  # jinja2-3.1.6 licenses/LICENSE.txt: three conditions (retain, reproduce, no endorsement)
     "nodeenv": "BSD-3-Clause",  # nodeenv-1.12.0 licenses/LICENSE: the same three conditions
+    "grimp": "BSD-2-Clause",  # grimp-3.20 licenses/LICENSE: two conditions (retain, reproduce); no endorsement clause
+    "import-linter": "BSD-2-Clause",  # import_linter-2.17 licenses/LICENSE: the same two conditions
 }
 CLASSIFIERS = {
     "MIT License": "MIT",

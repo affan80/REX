@@ -18,7 +18,7 @@ tools:
 
 # Install everything from the lockfiles, after checking the tools.
 setup: doctor
-    uv sync --locked
+    uv sync --locked --all-packages
     pnpm install --frozen-lockfile
 
 # Rewrite Python files to the project's formatting.
@@ -31,6 +31,7 @@ lint: lint-py lint-ts
 lint-py:
     uv run ruff check .
     uv run ruff format --check .
+    uv run python scripts/workspace.py lint-imports
 
 lint-ts:
     pnpm -r --if-present run lint
@@ -39,7 +40,7 @@ lint-ts:
 typecheck: typecheck-py typecheck-ts
 
 typecheck-py:
-    uv run mypy scripts packages/shared-config/src
+    uv run mypy $(uv run python scripts/workspace.py mypy-targets)
 
 typecheck-ts:
     pnpm -r --if-present run typecheck
@@ -53,6 +54,11 @@ test-py:
 
 test-ts:
     pnpm -r --if-present run test
+
+# Regenerate the uv workspace member list in pyproject.toml from the layout (after adding or removing a member).
+workspace:
+    uv run python scripts/workspace.py sync
+    uv lock
 
 # Regenerate the Python models and TypeScript types from the contract schemas.
 contracts:
@@ -82,9 +88,10 @@ lockfiles:
 adr-index:
     python3 scripts/update_adr_index.py
 
-# Repository guards: tracked-file guard (keys, binaries, size, symlinks, executable bits), docs, agent policy, licence policy, generated contracts, workflow and Dependabot policy, and dependency licences.
+# Repository guards: tracked-file guard (keys, binaries, size, symlinks, executable bits), workspace members generated from the layout, docs, agent policy, licence policy, generated contracts, workflow and Dependabot policy, and dependency licences.
 guards:
     python3 scripts/check_repo_files.py
+    uv run python scripts/workspace.py check
     uv run python scripts/check_docs.py
     uv run python scripts/check_agent_policy.py
     uv run python scripts/license_policy.py check

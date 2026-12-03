@@ -47,11 +47,13 @@ def areas(files: list[str]) -> list[str]:
     [
         (["services/api/src/rex_api/main.py"], True, False),
         (["workers/analysis/src/x.py"], True, False),
-        (["packages/python-sdk/src/x.py"], True, False),
+        # A package's languages come from its manifests (pyproject.toml, package.json). These three are still
+        # empty placeholders with neither, so a change to them runs both languages (#134).
+        (["packages/python-sdk/src/x.py"], True, True),
         (["packages/shared-config/src/x.py"], True, False),
         (["packages/contracts/schemas/a.schema.json"], True, True),
-        (["packages/typescript-sdk/src/index.ts"], False, True),
-        (["packages/cli/src/x.py"], True, False),
+        (["packages/typescript-sdk/src/index.ts"], True, True),
+        (["packages/cli/src/x.py"], True, True),
         (["apps/web/src/page.tsx"], False, True),
         (["database/migrations/001_init.sql"], True, False),
         (["tests/security/test_logging.py"], True, False),

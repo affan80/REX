@@ -105,7 +105,7 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
    ```
 
    `scripts/bootstrap_tools.py` needs no `sudo`, makes no system install and changes no shell profile. The cache is `~/.cache/rex-tools`, shared by every clone and git worktree (set `REX_TOOLS_DIR` to move it). Each download is checked against a SHA-256 pinned in the script before anything is unpacked, and a second run downloads nothing. Other sub-commands: `install` (just install), `env` (`eval "$(python3 scripts/bootstrap_tools.py env)"` puts the tools on `PATH` in your current shell), `where` (show where each tool is, without installing). Run `just tools` to install them when `just` is already available. If you prefer, any version manager that reads `.tool-versions` (such as [mise](https://mise.jdx.dev/) or asdf), the official installers or Homebrew will do, as long as the version is exact. Python needs no separate install: uv fetches the pinned interpreter. To change a pinned version, update `.tool-versions` and the checksums in the script together (a test fails if they disagree).
-2. Run `just setup`. It runs `just doctor` first, which lists every tool that is missing or has the wrong version, then installs from the lockfiles (`uv sync --locked`, `pnpm install --frozen-lockfile`). A stale lockfile fails the install; it is never rewritten silently.
+2. Run `just setup`. It runs `just doctor` first, which lists every tool that is missing or has the wrong version, then installs from the lockfiles (`uv sync --locked --all-packages`, `pnpm install --frozen-lockfile`). A stale lockfile fails the install; it is never rewritten silently.
 3. Copy `.env.example` to `.env` if you need local values. `.env.example` lists variable **names only**, with empty values; real values go in `.env`, which is git-ignored. Never put a secret in `.env.example` (§7).
 
 | Command | What it does |
@@ -114,17 +114,28 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
 | `just doctor` | Compare installed tools with `.tool-versions` |
 | `just tools` | Install the pinned uv, just, Node.js and pnpm into `~/.cache/rex-tools` (checksum-verified, no system changes) |
 | `just setup` | Check tools, then install from the lockfiles |
-| `just lint` | `ruff check` and `ruff format --check` for Python, each package's `lint` script for TypeScript (`just lint-py`, `just lint-ts` run one language; `just format` fixes Python formatting) |
-| `just typecheck` | `mypy` for Python, each package's `typecheck` script for TypeScript |
+| `just lint` | `ruff check`, `ruff format --check` and the import contracts (`scripts/workspace.py lint-imports`) for Python, each package's `lint` script for TypeScript (`just lint-py`, `just lint-ts` run one language; `just format` fixes Python formatting) |
+| `just typecheck` | `mypy` for Python (`scripts/` and every Python member's `src/`, from the layout), each package's `typecheck` script for TypeScript |
 | `just test` | `pytest` with a coverage report for Python, each package's `test` script for TypeScript (`just test-py`, `just test-ts`; add `REX_STACK_TESTS=1` to include the tests that start the real dev stack) |
 | `just secrets` / `just hooks` | Scan the git history for secrets with the pinned gitleaks / install the git hooks (a secret scan of staged changes runs before every commit). See [`docs/security/secret-scanning.md`](docs/security/secret-scanning.md) |
 | `just audit` | Check the locked Python and JavaScript dependencies for known vulnerabilities (osv-scanner; needs network). See [`docs/security/dependency-scanning.md`](docs/security/dependency-scanning.md) |
 | `just lockfiles` | Regenerate `uv.lock` and `pnpm-lock.yaml` from `origin/dev` with the pinned tools (`scripts/regen_lockfiles.py`) and stage them. **Never resolve a lockfile conflict by hand**: take no side, run this, then commit |
 | `just adr-index` | Regenerate the ADR index table in `docs/adr/README.md` from the ADR files (`scripts/update_adr_index.py`). The table is generated, never hand-edited; after a git conflict in it, re-run this and commit |
-| `just guards` | Tracked-file guard, docs, agent-policy, licence-policy and generated-contracts checkers |
+| `just guards` | Tracked-file guard, workspace member list, docs, agent-policy, licence-policy and generated-contracts checkers |
+| `just workspace` | Regenerate the uv workspace member list in `pyproject.toml` from the layout, then `uv.lock` (see "Adding a package, service or worker") |
 | `just contracts` / `just contracts-check` | Regenerate / check the Python and TypeScript code generated from `packages/contracts/schemas` |
 | `just dev-env` | Create or complete `.env` with random local credentials for the dev stack (never printed, never committed) |
 | `just up` / `just down` / `just reset` | Start the local dev stack (database, cache, object storage and telemetry collector) and wait until healthy / stop it, keeping data / stop it and delete the data. See [`infrastructure/compose`](infrastructure/compose/README.md) |
+
+### Adding a package, service or worker
+
+The layout is the configuration (#134). A folder in `apps/`, `packages/`, `services/` or `workers/` becomes a member when it gets a manifest: `pyproject.toml` (Python, code in `src/<module>/`, tests in `tests/`) or `package.json` (TypeScript). Then run `just workspace`. Nothing else is edited by hand; `scripts/workspace.py` derives the rest from the folders:
+
+- the uv workspace member list, one generated line in `pyproject.toml` (uv rejects a `services/*` glob while a placeholder folder has no `pyproject.toml`, so the line is generated; `just guards` fails if it is stale);
+- the `mypy` targets, and the import contracts checked by `just lint`: generated packages import no other workspace module, services and workers never import each other, and shared packages never import a service or worker;
+- the CI path filters (`scripts/ci_changes.py` reads the manifests: a change to a Python-only package does not run the TypeScript jobs);
+- the pytest and coverage paths (every member's `tests/` and code; two members may both have `tests/test_x.py`);
+- Dependabot (`/apps/*` and `/packages/*` cover every `package.json` one folder level down).
 
 ### Delivery guards
 

@@ -70,7 +70,7 @@ Analysis tools that REX's workers run on samples (Ghidra, radare2, TShark and th
 
 ## How the checker reads licences
 
-- **Python:** the SPDX `License-Expression` from the package metadata; failing that, the `License` field if it is an SPDX expression; failing that, the trove classifiers. `License :: OSI Approved :: BSD License` does not say which BSD licence, so it counts as unknown unless the package is in the short `OVERRIDES` table in the script, where a person read the licence text (Jinja2 and nodeenv, both three-clause BSD).
+- **Python:** the SPDX `License-Expression` from the package metadata; failing that, the `License` field if it is an SPDX expression; failing that, the trove classifiers. `License :: OSI Approved :: BSD License` does not say which BSD licence, so it counts as unknown unless the package is in the short `OVERRIDES` table in the script, where a person read the licence text (Jinja2 and nodeenv, both three-clause BSD; grimp and import-linter, both two-clause BSD).
 - **JavaScript:** the licence field npm records, as listed by `pnpm licenses list --json` in the root and in every package with a `package.json`. Dependencies must be installed (`just setup`), otherwise the check says so rather than passing silently.
 - **Container images:** `infrastructure/compose/image-licenses.yaml` records the licence of each image **for the exact version in use**, with a source. Changing an image version fails the check until its licence has been read again, and an entry nobody uses fails too.
 - **Expressions:** `A OR B` needs one side allowed, `A AND B` needs both, `WITH` exceptions count as their base licence. Older spellings such as `GPL-3.0` are read as `GPL-3.0-only`.
