@@ -9,3 +9,10 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: repo-files
+        name: repo files (keys, binaries, big files, symlinks, executable bits)
+        # What git tracks must not contain a key, a binary, a big file, a symlink or a stray executable bit.
+        entry: python3 scripts/check_repo_files.py
+        language: system
+        pass_filenames: false
+        always_run: true
