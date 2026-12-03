@@ -6,6 +6,7 @@ as a subprocess and asserts its exit code and the finding codes it reports.
 
 from __future__ import annotations
 
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -31,13 +32,23 @@ date: 2026-11-28
 # Choose a message broker
 """
 
-INDEX = """# Architecture decision records
+_SPEC = importlib.util.spec_from_file_location("rex_update_adr_index", REPO / "scripts" / "update_adr_index.py")
+assert _SPEC and _SPEC.loader
+adr_index = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(adr_index)
 
-| ADR | Title | Status |
-|---|---|---|
-| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | accepted |
-| [0002](0002-message-broker.md) | Choose a message broker | proposed |
-"""
+
+def index_for(adrs: dict[str, str]) -> str:
+    """docs/adr/README.md with the table scripts/update_adr_index.py generates for these ADR files."""
+    rows, problems = adr_index.adr_rows({f"docs/adr/{name}": text for name, text in adrs.items()})
+    assert not problems, problems
+    prose = f"# Architecture decision records\n\n{adr_index.START}\n\n{adr_index.END}\n"
+    updated = adr_index.update_readme(prose, rows)
+    assert updated is not None
+    return updated
+
+
+INDEX = index_for({"0001-record-architecture-decisions.md": ADR_0001, "0002-message-broker.md": ADR_0002})
 
 
 def threat_model(skip: tuple[int, ...] = (), test_ref: str = "`tests/security/test_rule_{n}.py::test_case`") -> str:
@@ -149,7 +160,7 @@ def test_badly_named_adr_is_rejected(tmp_path: Path, bad_name: str) -> None:
 def test_duplicate_adr_number_reports_every_file(tmp_path: Path) -> None:
     files = valid_files()
     files["docs/adr/0002-event-bus.md"] = ADR_0002
-    files["docs/adr/README.md"] = INDEX + "| [0002](0002-event-bus.md) | Event bus | proposed |\n"
+    files["docs/adr/README.md"] = INDEX + "| [0002](0002-event-bus.md) | Event bus | proposed |  |\n"
     result = run_checker(make_repo(tmp_path, files))
     assert result.returncode == 1
     assert "docs/adr/0002-event-bus.md: ADR-NUMBER" in result.stdout
@@ -209,6 +220,9 @@ def test_every_madr_status_is_accepted(tmp_path: Path, status: str) -> None:
 def test_harmless_front_matter_variants_pass(tmp_path: Path, adr_text: str) -> None:
     files = valid_files()
     files["docs/adr/0002-message-broker.md"] = adr_text
+    files["docs/adr/README.md"] = index_for(
+        {"0001-record-architecture-decisions.md": ADR_0001, "0002-message-broker.md": adr_text.lstrip("\ufeff")}
+    )
     result = run_checker(make_repo(tmp_path, files))
     assert result.returncode == 0, result.stdout
 

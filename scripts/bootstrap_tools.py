@@ -452,7 +452,7 @@ def _pins_or_fail(root: Path) -> dict[str, str]:
     return pins
 
 
-def _path_with(folders: dict[str, Path], current: str) -> str:
+def path_with(folders: dict[str, Path], current: str) -> str:
     return os.pathsep.join(
         [*(str(f) for f in folders.values()), current] if current else [str(f) for f in folders.values()]
     )
@@ -479,7 +479,7 @@ def cmd_where(root: Path) -> int:
 def cmd_run(root: Path, command: list[str]) -> int:
     folders = install_all(tools_dir(), _pins_or_fail(root), detect_platform())
     env = dict(os.environ)
-    env["PATH"] = _path_with(folders, env.get("PATH", ""))
+    env["PATH"] = path_with(folders, env.get("PATH", ""))
     sys.stdout.flush()
     sys.stderr.flush()
     try:
@@ -515,7 +515,7 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_where(root)
         folders = install_all(tools_dir(), _pins_or_fail(root), detect_platform())
         if args.action == "env":
-            print("export PATH=" + shlex.quote(_path_with(folders, "") + os.pathsep) + '"$PATH"')
+            print("export PATH=" + shlex.quote(path_with(folders, "") + os.pathsep) + '"$PATH"')
             return 0
         pins = _pins_or_fail(root)
         for tool, folder in folders.items():
