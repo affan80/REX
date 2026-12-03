@@ -4,6 +4,7 @@
 !.env.example
 .claude/settings.local.json
 CLAUDE.local.md
+.claude/worktrees/
 
 # Samples and quarantined artifacts must never be committed (CONTRIBUTING section 7).
 .rex-samples/
