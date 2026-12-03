@@ -171,7 +171,9 @@ def tools_dir() -> Path:
 def read_pins(root: Path) -> dict[str, str] | None:
     try:
         text = (root / ".tool-versions").read_text(encoding="utf-8")
-    except OSError, UnicodeDecodeError:
+    except OSError:
+        return None
+    except UnicodeDecodeError:
         return None
     pins: dict[str, str] = {}
     for line in text.splitlines():
