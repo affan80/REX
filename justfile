@@ -88,10 +88,11 @@ lockfiles:
 adr-index:
     python3 scripts/update_adr_index.py
 
-# Repository guards: tracked-file guard (keys, binaries, size, symlinks, executable bits), workspace members generated from the layout, docs, agent policy, licence policy, generated contracts, workflow and Dependabot policy, and dependency licences.
+# Repository guards: tracked-file guard (keys, binaries, size, symlinks, executable bits), workspace members generated from the layout, migration layout and lint (squawk), docs, agent policy, licence policy, generated contracts, workflow and Dependabot policy, and dependency licences.
 guards:
     python3 scripts/check_repo_files.py
     uv run python scripts/workspace.py check
+    uv run python scripts/check_migrations.py
     uv run python scripts/check_docs.py
     uv run python scripts/check_agent_policy.py
     uv run python scripts/license_policy.py check
@@ -107,6 +108,15 @@ dev-env:
 # Start the local dev stack (database, cache, object storage and telemetry collector) and wait until healthy.
 up:
     python3 scripts/dev_stack.py up
+
+# Apply the database migrations to the local dev stack (reads .env). Other commands: `just migrate status`,
+# `just migrate down --context api --to 0`, `just migrate check`. See database/README.md.
+migrate *args="up":
+    uv run --env-file .env rex-migrate {{args}}
+
+# Roll every migration context back to nothing, then apply everything again (this machine's database only).
+db-reset:
+    uv run --env-file .env rex-migrate reset
 
 # Stop the local dev stack. Data is kept.
 down:
