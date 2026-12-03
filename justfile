@@ -74,6 +74,14 @@ audit:
 hooks:
     uv run pre-commit install
 
+# Regenerate uv.lock and pnpm-lock.yaml from origin/dev with the pinned tools (the only way to fix a lockfile conflict).
+lockfiles:
+    python3 scripts/regen_lockfiles.py
+
+# Regenerate the ADR index table in docs/adr/README.md from the ADR files (never edit the table by hand).
+adr-index:
+    python3 scripts/update_adr_index.py
+
 # Repository guards: tracked-file guard (keys, binaries, size, symlinks, executable bits), docs, agent policy, licence policy, generated contracts, workflow and Dependabot policy, and dependency licences.
 guards:
     python3 scripts/check_repo_files.py

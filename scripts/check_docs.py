@@ -8,6 +8,8 @@ Checks every Markdown file tracked by git under --root:
   ADR-DATE          front matter has a valid YYYY-MM-DD date
   ADR-INDEX         docs/adr/README.md exists and links every ADR
   ADR-INDEX-STATUS  the index's Status column matches each ADR's front matter
+  ADR-INDEX-STALE   the index table differs from the one scripts/update_adr_index.py generates
+  ADR-TITLE         an ADR has no `# Title` heading (the index needs it)
   THREAT-MODEL      docs/security/threat-model.md exists and has a "Rule-to-test matrix"
   THREAT-RULE       every hard rule 1-14 has a matrix row naming a planned
                     `tests/security/<file>.py::<test>` (issue #40)
@@ -37,6 +39,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from markdown_it import MarkdownIt
+from update_adr_index import HOW_TO_FIX, adr_rows, front_matter, missing_markers_message, update_readme
 
 ADR_DIR = "docs/adr"
 INDEX = f"{ADR_DIR}/README.md"
@@ -94,28 +97,6 @@ def read_text(root: Path, rel: str, report: Report) -> str | None:
     except OSError as exc:
         report(rel, "DOCS-ENCODING", f"unreadable: {exc.strerror}")
     return None
-
-
-def front_matter(text: str) -> dict[str, str]:
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
-        return {}
-    fields: dict[str, str] = {}
-    for line in lines[1:]:
-        if line.strip() == "---":
-            return fields
-        if line.startswith((" ", "\t", "#")):
-            continue  # nested keys and comments are not top-level fields
-        key, sep, value = line.partition(":")
-        if not sep:
-            continue
-        value = value.strip()
-        if value[:1] in {"'", '"'}:
-            value = value[1:].split(value[0], 1)[0]
-        else:
-            value = value.split(" #", 1)[0].strip()
-        fields[key.strip()] = value
-    return {}
 
 
 def link_targets(text: str) -> list[str]:
@@ -225,6 +206,22 @@ def check_threat_model(texts: dict[str, str], report: Report) -> None:
             )
 
 
+def check_index_is_generated(texts: dict[str, str], report: Report) -> None:
+    """The table must be exactly what scripts/update_adr_index.py writes, so parallel ADR pull requests only ever
+    conflict in a way that re-running the script resolves."""
+    rows, problems = adr_rows(texts)
+    for path, code, detail in problems:
+        if code == "ADR-TITLE":  # a missing status is already reported as ADR-STATUS
+            report(path, code, detail)
+    if problems:
+        return
+    expected = update_readme(texts[INDEX], rows)
+    if expected is None:
+        report(INDEX, "ADR-INDEX-STALE", missing_markers_message())
+    elif expected != texts[INDEX]:
+        report(INDEX, "ADR-INDEX-STALE", f"the table does not match the ADR files; {HOW_TO_FIX}")
+
+
 def check_adrs(root: Path, files: list[str], texts: dict[str, str], report: Report) -> int:
     if INDEX not in files:
         report(INDEX, "ADR-INDEX", "missing ADR index")
@@ -271,6 +268,7 @@ def check_adrs(root: Path, files: list[str], texts: dict[str, str], report: Repo
                 report(INDEX, "ADR-INDEX", f"missing {name}")
             elif indexed[name] != status:
                 report(INDEX, "ADR-INDEX-STATUS", f"{name} is {status!r} but the index says {indexed[name]!r}")
+        check_index_is_generated(texts, report)
     return sum(len(p) for p in numbered.values())
 
 

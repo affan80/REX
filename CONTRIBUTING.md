@@ -119,6 +119,8 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
 | `just test` | `pytest` with a coverage report for Python, each package's `test` script for TypeScript (`just test-py`, `just test-ts`; add `REX_STACK_TESTS=1` to include the tests that start the real dev stack) |
 | `just secrets` / `just hooks` | Scan the git history for secrets with the pinned gitleaks / install the git hooks (a secret scan of staged changes runs before every commit). See [`docs/security/secret-scanning.md`](docs/security/secret-scanning.md) |
 | `just audit` | Check the locked Python and JavaScript dependencies for known vulnerabilities (osv-scanner; needs network). See [`docs/security/dependency-scanning.md`](docs/security/dependency-scanning.md) |
+| `just lockfiles` | Regenerate `uv.lock` and `pnpm-lock.yaml` from `origin/dev` with the pinned tools (`scripts/regen_lockfiles.py`) and stage them. **Never resolve a lockfile conflict by hand**: take no side, run this, then commit |
+| `just adr-index` | Regenerate the ADR index table in `docs/adr/README.md` from the ADR files (`scripts/update_adr_index.py`). The table is generated, never hand-edited; after a git conflict in it, re-run this and commit |
 | `just guards` | Tracked-file guard, docs, agent-policy, licence-policy and generated-contracts checkers |
 | `just contracts` / `just contracts-check` | Regenerate / check the Python and TypeScript code generated from `packages/contracts/schemas` |
 | `just dev-env` | Create or complete `.env` with random local credentials for the dev stack (never printed, never committed) |
