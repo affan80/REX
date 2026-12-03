@@ -49,7 +49,7 @@ Chosen stack, resolved against PyPI on 2026-12-03 for Python 3.15. The licences 
 | Telemetry | OpenTelemetry SDK, OTLP HTTP exporter; FastAPI, asyncpg and httpx instrumentation | 1.45.3; instrumentation 0.66b3 | Apache-2.0 |
 | Migrations | SQL files `database/migrations/<context>/NNNN_<name>.up.sql` and `.down.sql`, applied by a REX runner on asyncpg | n/a | n/a |
 | Migration lint | squawk | 2.74.0 | Apache-2.0 OR MIT |
-| Import boundaries (inputs now, enforcement in #26) | import-linter | 2.17 | BSD-2-Clause |
+| Import boundaries (#26 builds on it) | `scripts/workspace.py imports`: the standard library's `ast`, rules derived from the layout (#134). import-linter 2.17 was dropped: GitHub reports its engine grimp 3.20 as including BSD-2-Clause-Views, which is not on the allowlist | n/a | n/a |
 | Tests | pytest; in-process HTTP tests through httpx's ASGI transport; database tests on the real dev stack (`REX_STACK_TESTS=1`) | as in the lockfile | MIT / BSD |
 
 All compiled dependencies (asyncpg, pydantic-core, greenlet) resolve to binary wheels for Python 3.15 on `x86_64-manylinux_2_28`, `aarch64-manylinux_2_28` and `aarch64-apple-darwin` (`uv pip compile --only-binary :all:`), so neither CI nor the container image needs a compiler.
