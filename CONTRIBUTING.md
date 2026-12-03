@@ -98,7 +98,13 @@ REX is test-driven.
 
 Everyone, including AI agents and CI, uses the same tool versions. They are pinned in [`.tool-versions`](.tool-versions), the single source of truth: Python, Node.js, pnpm, uv and just. `.python-version`, `.node-version` and `package.json` repeat them for the tools that read those files, and a test keeps them in step. Change a version in all of them together.
 
-1. Install the pinned versions of **uv**, **Node.js**, **pnpm** and **just**. Any version manager that reads `.tool-versions` (such as [mise](https://mise.jdx.dev/) or asdf) will do; so will the official installers or Homebrew, if they offer that exact version. `just` is also on PyPI as `rust-just`; pin it to the version in `.tool-versions`. Python needs no separate install: uv fetches the pinned interpreter.
+1. Get the pinned **uv**, **Node.js**, **pnpm** and **just**. The one-line way, on any macOS or Linux machine (arm64 or x64) that has only Python 3.10 or newer, installs them into a per-user cache and runs the next step with them first on `PATH`:
+
+   ```bash
+   python3 scripts/bootstrap_tools.py run -- just setup
+   ```
+
+   `scripts/bootstrap_tools.py` needs no `sudo`, makes no system install and changes no shell profile. The cache is `~/.cache/rex-tools`, shared by every clone and git worktree (set `REX_TOOLS_DIR` to move it). Each download is checked against a SHA-256 pinned in the script before anything is unpacked, and a second run downloads nothing. Other sub-commands: `install` (just install), `env` (`eval "$(python3 scripts/bootstrap_tools.py env)"` puts the tools on `PATH` in your current shell), `where` (show where each tool is, without installing). Run `just tools` to install them when `just` is already available. If you prefer, any version manager that reads `.tool-versions` (such as [mise](https://mise.jdx.dev/) or asdf), the official installers or Homebrew will do, as long as the version is exact. Python needs no separate install: uv fetches the pinned interpreter. To change a pinned version, update `.tool-versions` and the checksums in the script together (a test fails if they disagree).
 2. Run `just setup`. It runs `just doctor` first, which lists every tool that is missing or has the wrong version, then installs from the lockfiles (`uv sync --locked`, `pnpm install --frozen-lockfile`). A stale lockfile fails the install; it is never rewritten silently.
 3. Copy `.env.example` to `.env` if you need local values. `.env.example` lists variable **names only**, with empty values; real values go in `.env`, which is git-ignored. Never put a secret in `.env.example` (§7).
 
@@ -106,6 +112,7 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
 |---|---|
 | `just` | List the recipes |
 | `just doctor` | Compare installed tools with `.tool-versions` |
+| `just tools` | Install the pinned uv, just, Node.js and pnpm into `~/.cache/rex-tools` (checksum-verified, no system changes) |
 | `just setup` | Check tools, then install from the lockfiles |
 | `just lint` | `ruff check` and `ruff format --check` for Python, each package's `lint` script for TypeScript (`just lint-py`, `just lint-ts` run one language; `just format` fixes Python formatting) |
 | `just typecheck` | `mypy` for Python, each package's `typecheck` script for TypeScript |

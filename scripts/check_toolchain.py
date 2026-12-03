@@ -9,6 +9,7 @@ people, agents and CI all run the same toolchain.
   TOOL-VERSION  a tool reports a different version, or no version at all
 
 Python is not checked here: uv installs the pinned interpreter from .python-version.
+scripts/bootstrap_tools.py installs the other four, so every message here points to it.
 Every problem is reported, not just the first. Output: '<tool>: <CODE> <detail>'
 per finding; exit 1 if any, else 0. Standard library only, so it runs before setup.
 Run: python3 scripts/check_toolchain.py [--root DIR]
@@ -31,7 +32,10 @@ CHECKED = {
     "just": ("just", "--version"),
 }
 VERSION = re.compile(r"\d+\.\d+\.\d+")
-HELP = "see 'Dev environment' in CONTRIBUTING.md for how to install the pinned versions"
+HELP = (
+    "fix it with one command, which installs the pinned tools into ~/.cache/rex-tools without touching the system: "
+    "python3 scripts/bootstrap_tools.py run -- just setup (see 'Dev environment' in CONTRIBUTING.md)"
+)
 
 
 def read_pins(root: Path) -> dict[str, str] | None:
