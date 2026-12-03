@@ -58,6 +58,14 @@ contracts:
 contracts-check:
     uv run python scripts/gen_contracts.py --check
 
+# Scan the git history for secrets with the pinned gitleaks (installs it, checksum-verified, on first use).
+secrets:
+    python3 scripts/gitleaks.py scan
+
+# Install the git hooks (a secret scan of staged changes runs before every commit).
+hooks:
+    uv run pre-commit install
+
 # Repository guards: docs, agent policy, licence policy, generated contracts and workflow policy.
 guards:
     uv run python scripts/check_docs.py
@@ -70,7 +78,7 @@ guards:
 dev-env:
     python3 scripts/dev_stack.py env
 
-# Start the local dev stack (Postgres + pgvector, Valkey, S3-compatible storage, OpenTelemetry collector) and wait until healthy.
+# Start the local dev stack (database, cache, object storage and telemetry collector) and wait until healthy.
 up:
     python3 scripts/dev_stack.py up
 
