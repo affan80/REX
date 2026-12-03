@@ -63,6 +63,7 @@ Full rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md). In short:
 - One issue, one branch (`<type>/<issue>-<slug>`, from the latest `origin/dev`), one pull request into `dev`, Conventional Commits, squash merge. Never push to `dev` or `main`. Never merge your own pull request.
 - Close an issue only when every acceptance criterion is met, with evidence. If work moves to a later issue, leave it open and say what moved.
 - Docs and ADRs change in the same pull request as the code.
+- **Engineering standards** ([`docs/architecture/engineering-standards.md`](docs/architecture/engineering-standards.md)) apply to all code: readable, scalable, measured performance, and the latest stable official docs and releases checked before use. The current build plan is [`docs/superpowers/plans/2026-12-03-build-plan.md`](docs/superpowers/plans/2026-12-03-build-plan.md).
 - Report at the end: what changed, which tests ran and their results, open risks. Say plainly when something failed or was skipped.
 
 ## Commands
