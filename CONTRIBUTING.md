@@ -121,10 +121,11 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
 | `just audit` | Check the locked Python and JavaScript dependencies for known vulnerabilities (osv-scanner; needs network). See [`docs/security/dependency-scanning.md`](docs/security/dependency-scanning.md) |
 | `just lockfiles` | Regenerate `uv.lock` and `pnpm-lock.yaml` from `origin/dev` with the pinned tools (`scripts/regen_lockfiles.py`) and stage them. **Never resolve a lockfile conflict by hand**: take no side, run this, then commit |
 | `just adr-index` | Regenerate the ADR index table in `docs/adr/README.md` from the ADR files (`scripts/update_adr_index.py`). The table is generated, never hand-edited; after a git conflict in it, re-run this and commit |
-| `just guards` | Tracked-file guard, workspace member list, docs, agent-policy, licence-policy and generated-contracts checkers |
+| `just guards` | Tracked-file guard, workspace member list, migration layout and lint, docs, agent-policy, licence-policy and generated-contracts checkers |
 | `just workspace` | Regenerate the uv workspace member list in `pyproject.toml` from the layout, then `uv.lock` (see "Adding a package, service or worker") |
 | `just contracts` / `just contracts-check` | Regenerate / check the Python and TypeScript code generated from `packages/contracts/schemas` |
 | `just dev-env` | Create or complete `.env` with random local credentials for the dev stack (never printed, never committed) |
+| `just migrate` / `just db-reset` | Apply the database migrations to the local dev stack (`just migrate status`, `just migrate down --context api --to 0`) / roll every context back to nothing and apply again (refuses any host but this machine). See [`database/README.md`](database/README.md) |
 | `just up` / `just down` / `just reset` | Start the local dev stack (database, cache, object storage and telemetry collector) and wait until healthy / stop it, keeping data / stop it and delete the data. See [`infrastructure/compose`](infrastructure/compose/README.md) |
 
 ### Adding a package, service or worker
