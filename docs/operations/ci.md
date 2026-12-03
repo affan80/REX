@@ -7,8 +7,10 @@ The baseline workflow is [`.github/workflows/ci.yml`](../../.github/workflows/ci
 | Job | When | What it does |
 |---|---|---|
 | `changes` | always | Reads which files changed (`scripts/ci_changes.py`) and publishes the areas as outputs |
-| `guards` | always | `just guards`: docs, agent policy, licence policy, generated contracts, workflow policy |
+| `guards` | always | `just guards`: docs, agent policy, licence policy, generated contracts, workflow and Dependabot policy |
 | `secrets` | always | [Secret scanning](../security/secret-scanning.md): gitleaks over the commits of the pull request, or the whole history on a push |
+| `dependencies` | always | Known vulnerabilities in the locked Python and JavaScript dependencies (osv-scanner, [dependency scanning](../security/dependency-scanning.md)) |
+| `dependency-review` | pull requests | The dependencies the pull request adds or changes, against the vulnerability and licence policy |
 | `python` | Python changed, or anything global changed | Python quality gate (#19): `just lint-py` (ruff check and `ruff format --check`), `just typecheck-py` (mypy), `just test-py` (pytest with a coverage report, kept as the `python-coverage` artifact). When the change can touch the database, cache or object store (`stack=true`), the tests that start the real dev stack run too |
 | `typescript` | TypeScript changed, or anything global changed | `just lint-ts`, `just typecheck-ts`, `just test-ts` (extended by #20) |
 | `ci-ok` | always | One required check for branch protection: fails if any job failed or was cancelled, passes if jobs were skipped |

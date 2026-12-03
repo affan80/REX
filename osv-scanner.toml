@@ -1,0 +1,8 @@
+# osv-scanner configuration for REX (issue #22). The scanner fails on ANY known vulnerability in a locked
+# dependency (docs/security/dependency-scanning.md). To accept a finding, add an entry below with an id, an
+# expiry (at most six months ahead) and the reason. tests/security/test_dependency_scanning.py enforces this.
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# ignoreUntil = 2027-03-01
+# reason = "Not reachable: we only use the parser, not the affected function. Tracked in #123."
