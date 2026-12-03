@@ -12,21 +12,24 @@ body and labels through environment variables (never through a script expression
   PR-ERROR           the check could not run (bad input, git or GitHub failed): the run fails, never passes
 
 Agent configuration is `.claude/`, `.mcp.json`, `CLAUDE.md`, `.github/workflows/`, `.github/actions/`, the
-repository-file allowlist and this script (CLAUDE.md: agent config needs the owner's approval of the plan).
+repository-file allowlist, this script and the two scripts that decide CI (`ci_changes.py`, `ci_passed.py`).
+CLAUDE.md: agent config needs the owner's approval of the plan. Such a change is flagged on the run page (job
+summary and annotation): the files, and whether the approval was verified. That flag replaces a label, which
+would need a write token (owner decision on #135).
 The approval is a comment on the linked issue that GitHub itself says the repository owner wrote: the script asks
 the read-only GitHub API, so a pasted URL or a comment by anyone else proves nothing. Findings name files and
 codes only; they never repeat the pull request text.
 
 Limit: the check runs from the pull request's own checkout, so a pull request that removes the guard also removes
-the check. This script is on the protected list so that edit needs the owner's comment, and branch protection
-(a required `CI passed` check and a review) is the real boundary.
+the check. This script is on the protected list so that edit needs the owner's comment; the `dev` ruleset requires
+`CI passed`, and review of protected-file changes is the real boundary.
 
 Dependabot's own pull requests may change workflow and action files (version pins) without an issue.
 
 Exit codes: 0 fine (or not a pull request), 1 findings, 2 the check could not run.
 Run (CI): python3 scripts/check_pr_policy.py --base <sha> --head <sha>
 Environment: EVENT_NAME, PR_BODY, PR_LABELS (JSON list of names), GITHUB_REPOSITORY, GITHUB_REPOSITORY_OWNER,
-PR_AUTHOR, GITHUB_TOKEN (read-only), GITHUB_API_URL (default https://api.github.com).
+PR_AUTHOR, GITHUB_TOKEN (read-only), GITHUB_API_URL (default https://api.github.com), GITHUB_STEP_SUMMARY (set by Actions).
 """
 
 from __future__ import annotations
@@ -42,17 +45,26 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from typing import Any
 
 PROTECTED_PREFIXES = (".claude/", ".github/workflows/", ".github/actions/")
 DEPENDABOT = "dependabot[bot]"
 DEPENDABOT_PREFIXES = (".github/workflows/", ".github/actions/")
-PROTECTED_FILES = {".mcp.json", "claude.md", ".github/repo-files-allowlist.txt", "scripts/check_pr_policy.py"}
+PROTECTED_FILES = {
+    ".mcp.json",
+    "claude.md",
+    ".github/repo-files-allowlist.txt",
+    "scripts/check_pr_policy.py",
+    "scripts/ci_changes.py",
+    "scripts/ci_passed.py",
+}
 SECURITY_TESTS = "tests/security/"
 LINKED_ISSUE = re.compile(r"(?<![\w/#])(?:close[sd]?|fix(?:e[sd]?)?|resolve[sd]?|refs?)\s+#(\d+)(?!\d)", re.IGNORECASE)
 SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 MAX_LINKS = 5
+MAX_LISTED = 200
 TIMEOUT_SECONDS = 20
 
 Finding = tuple[str, str, str]  # (path, code, detail)
@@ -119,45 +131,112 @@ def is_owners_approval(comment: dict[str, Any], slug: str, owner: str, issues: l
     )
 
 
-def check_agent_config(
+@dataclass
+class AgentReview:
+    files: list[str] = field(default_factory=list)  # protected files the pull request changes
+    findings: list[Finding] = field(default_factory=list)
+    approval: tuple[int, int] | None = None  # (issue, comment id) GitHub confirmed as the owner's
+    exempt: bool = False  # Dependabot's workflow-pin update
+
+
+def review_agent_config(
     files: list[str], body: str, slug: str, owner: str, fetch: Fetch, author: str = ""
-) -> list[Finding]:
+) -> AgentReview:
     protected = agent_config_files(files)
     if not protected:
-        return []
+        return AgentReview()
     # Dependabot bumps the pinned action versions; its login cannot be taken by a person (GitHub does not allow
     # brackets in logins). Anything beyond workflow and action files from it still needs the owner.
     if author == DEPENDABOT and all(path.lower().startswith(DEPENDABOT_PREFIXES) for path in protected):
-        return []
+        return AgentReview(protected, exempt=True)
     where = show(protected[0])
     changed = f"{len(protected)} agent configuration file(s) changed"
     issues = linked_issues(body)
     if not issues:
-        return [(where, "PR-AGENT-ISSUE", f"{changed}; link the issue with `Refs #N` in the pull request body")]
+        finding = (where, "PR-AGENT-ISSUE", f"{changed}; link the issue with `Refs #N` in the pull request body")
+        return AgentReview(protected, [finding])
     links = approval_links(body, slug)
     if not links:
-        return [
-            (
-                where,
-                "PR-AGENT-LINK",
-                f"{changed}; the body must link the owner's approval, a comment on the linked issue "
-                f"(https://github.com/{slug}/issues/N#issuecomment-ID)",
-            )
-        ]
+        detail = (
+            f"{changed}; the body must link the owner's approval, a comment on the linked issue "
+            f"(https://github.com/{slug}/issues/N#issuecomment-ID)"
+        )
+        return AgentReview(protected, [(where, "PR-AGENT-LINK", detail)])
     for linked_to, comment_id in links[:MAX_LINKS]:
         if linked_to not in issues:
             continue
         comment = fetch(comment_id)
         if comment is not None and is_owners_approval(comment, slug, owner, issues, linked_to):
-            return []
-    return [
-        (
-            where,
-            "PR-AGENT-APPROVAL",
-            f"{changed}; no linked comment is one the repository owner wrote on a linked issue "
-            "(the owner's login is read from GitHub, not from the pull request)",
+            return AgentReview(protected, approval=(linked_to, comment_id))
+    detail = (
+        f"{changed}; no linked comment is one the repository owner wrote on a linked issue "
+        "(the owner's login is read from GitHub, not from the pull request)"
+    )
+    return AgentReview(protected, [(where, "PR-AGENT-APPROVAL", detail)])
+
+
+def check_agent_config(
+    files: list[str], body: str, slug: str, owner: str, fetch: Fetch, author: str = ""
+) -> list[Finding]:
+    return review_agent_config(files, body, slug, owner, fetch, author).findings
+
+
+def summary_markdown(review: AgentReview, slug: str) -> str:
+    """The flag for the run page; empty when no agent configuration changed. File names go in a code block whose
+    fence is longer than any backtick run in them, so a name can never turn into links, images or HTML."""
+    if not review.files:
+        return ""
+    names = [show(path) for path in review.files[:MAX_LISTED]]
+    if len(review.files) > MAX_LISTED:
+        names.append(f"... and {len(review.files) - MAX_LISTED} more")
+    longest = max((len(run) for name in names for run in re.findall(r"`+", name)), default=0)
+    fence = "`" * max(4, longest + 1)
+    if review.exempt:
+        approval = "not needed (Dependabot updating pinned workflow actions)"
+    elif review.approval:
+        issue, comment_id = review.approval
+        approval = (
+            f"verified: [comment on #{issue}](https://github.com/{slug}/issues/{issue}#issuecomment-{comment_id})"
         )
+    else:
+        approval = "not verified, so this check fails (the log says why)"
+    lines = [
+        "### Agent configuration changed",
+        "",
+        f"{len(review.files)} file(s) that need the owner's approval. Owner approval: {approval}",
+        "",
+        "Files:",
+        fence,
+        *names,
+        fence,
+        "",
     ]
+    return "\n".join(lines)
+
+
+def annotation(review: AgentReview) -> str:
+    """One workflow-command line; fixed words and a count only, never a name from the pull request."""
+    if not review.files:
+        return ""
+    count = f"{len(review.files)} file(s)"
+    if review.exempt:
+        return (
+            f"::notice title=Agent configuration changed::{count}; Dependabot workflow-pin update, no approval needed"
+        )
+    if review.approval:
+        return f"::notice title=Agent configuration changed::{count}; owner approval verified"
+    return f"::error title=Agent configuration changed::{count}; no verified owner approval"
+
+
+def write_summary(text: str) -> None:
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not text or not path:
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(text)
+    except OSError as exc:
+        raise ValueError(f"cannot write the job summary: {type(exc).__name__}") from exc
 
 
 # --- security tests ---------------------------------------------------------------------------------
@@ -400,13 +479,16 @@ def main(argv: list[str] | None = None) -> int:
         labels = parse_labels(raw_labels)
         changes = changed_files(args.base, args.head)
         fetch = comment_fetcher(env.get("GITHUB_API_URL", "https://api.github.com"), slug, env.get("GITHUB_TOKEN", ""))
-        findings = check_agent_config(
+        agent = review_agent_config(
             [path for _, path in changes], env.get("PR_BODY", ""), slug, owner, fetch, env.get("PR_AUTHOR", "")
         )
-        findings += check_security_tests(labels, changes, file_at(args.base), file_at(args.head))
+        findings = agent.findings + check_security_tests(labels, changes, file_at(args.base), file_at(args.head))
+        write_summary(summary_markdown(agent, slug))
     except (ValueError, ApiError, GitError) as exc:
         print(f"PR-ERROR {exc}")
         return 2
+    if agent.files:
+        print(annotation(agent))
     if findings:
         print("\n".join(f"{path}: {code} {detail}" for path, code, detail in findings))
         return 1

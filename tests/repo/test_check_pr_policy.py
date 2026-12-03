@@ -75,6 +75,8 @@ def codes(findings: list) -> list[str]:
         ".github/actions/setup/action.yml",
         ".github/repo-files-allowlist.txt",
         "scripts/check_pr_policy.py",
+        "scripts/ci_passed.py",
+        "scripts/ci_changes.py",
         ".Claude/settings.json",
         "claude.md",
         ".GITHUB/Workflows/ci.yml",
@@ -431,6 +433,52 @@ def change(root: Path, files: dict[str, str | None]) -> tuple[str, str]:
     return base, git(root, "rev-parse", "HEAD")
 
 
+# --- the flag on the check (replaces a label: owner decision on #135) ---------------------------------
+
+
+def review(body: str, files: list[str], gh: FakeGitHub, author: str = "someone"):
+    return policy.review_agent_config(files, body, SLUG, OWNER, gh, author)
+
+
+def test_the_review_names_the_comment_that_approved() -> None:
+    result = review(f"Refs #135 {link(135, 777)}", [".mcp.json", "CLAUDE.md"], FakeGitHub({777: comment()}))
+    assert result.files == [".mcp.json", "CLAUDE.md"]
+    assert result.findings == []
+    assert result.approval == (135, 777)
+
+
+def test_the_summary_lists_the_files_and_links_the_verified_approval() -> None:
+    result = review(f"Refs #135 {link(135, 777)}", [".mcp.json", "CLAUDE.md"], FakeGitHub({777: comment()}))
+    text = policy.summary_markdown(result, SLUG)
+    assert "Agent configuration changed" in text
+    assert ".mcp.json\nCLAUDE.md" in text
+    assert f"verified: [comment on #135]({link(135, 777)})" in text
+
+
+def test_the_summary_says_when_the_approval_is_missing() -> None:
+    result = review("Refs #135", [".mcp.json"], FakeGitHub())
+    assert result.approval is None
+    assert "not verified" in policy.summary_markdown(result, SLUG)
+
+
+def test_the_summary_says_when_dependabot_needs_no_approval() -> None:
+    result = review("", [".github/workflows/ci.yml"], FakeGitHub(), author="dependabot[bot]")
+    assert "not needed" in policy.summary_markdown(result, SLUG)
+
+
+def test_nothing_is_flagged_when_no_agent_configuration_changed() -> None:
+    assert policy.summary_markdown(review("", ["docs/a.md"], FakeGitHub()), SLUG) == ""
+
+
+def test_file_names_in_the_summary_cannot_become_markup() -> None:
+    hostile = ".claude/```\n<img src=x onerror=alert(1)>[link](https://evil.example)"
+    text = policy.summary_markdown(review("Refs #135", [hostile], FakeGitHub()), SLUG)
+    fence = text.split("\n")[text.split("\n").index("Files:") + 1]
+    assert set(fence) == {"`"} and len(fence) > 3  # a fence longer than any backtick run in a name
+    body = text.split(fence)[1]
+    assert "<img" in body and "](https://evil.example)" in body  # inside the code block, shown as text
+
+
 def run_cli(root: Path, base: str, head: str, api_url: str, **env: str) -> subprocess.CompletedProcess:
     full = {
         "PATH": os.environ["PATH"],
@@ -481,6 +529,43 @@ def test_cli_passes_agent_configuration_with_the_owners_comment(repo: Path, api:
     result = run_cli(repo, base, head, api, PR_BODY=f"Refs #135\n{link()}")
     assert result.returncode == 0, result.stdout + result.stderr
     assert Api.seen == [("/repos/owner-login/REX/issues/comments/777", "Bearer test-token")]
+
+
+def test_cli_flags_agent_configuration_on_the_run_page(repo: Path, api: str, tmp_path: Path) -> None:
+    Api.comments = {777: comment()}
+    summary = tmp_path / "summary.md"
+    base, head = change(repo, {".mcp.json": "{}\n"})
+    result = run_cli(repo, base, head, api, PR_BODY=f"Refs #135\n{link()}", GITHUB_STEP_SUMMARY=str(summary))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "::notice title=Agent configuration changed::1 file(s); owner approval verified" in result.stdout
+    text = summary.read_text()
+    assert ".mcp.json" in text and "verified" in text
+
+
+def test_cli_flag_is_an_error_annotation_when_the_approval_is_missing(repo: Path, api: str, tmp_path: Path) -> None:
+    summary = tmp_path / "summary.md"
+    base, head = change(repo, {".mcp.json": "{}\n"})
+    result = run_cli(repo, base, head, api, PR_BODY="Refs #135", GITHUB_STEP_SUMMARY=str(summary))
+    assert result.returncode == 1
+    assert "::error title=Agent configuration changed::1 file(s); no verified owner approval" in result.stdout
+    assert "not verified" in summary.read_text()
+
+
+def test_cli_writes_no_flag_for_an_ordinary_change(repo: Path, api: str, tmp_path: Path) -> None:
+    summary = tmp_path / "summary.md"
+    base, head = change(repo, {"docs/a.md": "x\n"})
+    result = run_cli(repo, base, head, api, GITHUB_STEP_SUMMARY=str(summary))
+    assert result.returncode == 0
+    assert not summary.exists()
+    assert "::" not in result.stdout
+
+
+def test_cli_a_summary_that_cannot_be_written_fails_the_check(repo: Path, api: str, tmp_path: Path) -> None:
+    Api.comments = {777: comment()}
+    base, head = change(repo, {".mcp.json": "{}\n"})
+    result = run_cli(repo, base, head, api, PR_BODY=f"Refs #135\n{link()}", GITHUB_STEP_SUMMARY=str(tmp_path))
+    assert result.returncode == 2
+    assert "PR-ERROR" in result.stdout
 
 
 def test_cli_rejects_a_comment_from_someone_else(repo: Path, api: str) -> None:

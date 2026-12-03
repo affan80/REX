@@ -126,9 +126,29 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
 | `just dev-env` | Create or complete `.env` with random local credentials for the dev stack (never printed, never committed) |
 | `just up` / `just down` / `just reset` | Start the local dev stack (database, cache, object storage and telemetry collector) and wait until healthy / stop it, keeping data / stop it and delete the data. See [`infrastructure/compose`](infrastructure/compose/README.md) |
 
-**Repository file guard.** `scripts/check_repo_files.py` runs in `just guards`, in CI and in the pre-commit hook. It fails on a tracked file that is a private key or certificate (by name such as `*.pem`, `*.key`, `*.p12`, `*.pfx`, or by a PEM header inside), a binary (by magic bytes: executables, archives, disk images, PDF, OLE), a file over 512 KB (only the root `uv.lock` and `pnpm-lock.yaml` are exempt), a symlink, or an executable bit outside `scripts/` and `.claude/hooks/`. Build test fixtures that look like keys or binaries at test time in a temp directory; never commit them. The only exception mechanism is `.github/repo-files-allowlist.txt`, one line per file, `FILE-CODE exact/path -- reason`, no globs; a line that is no longer needed fails the guard, and every entry needs the owner's review.
+### Delivery guards
 
-**Pull request policy guard.** The `Pull request policy` CI job runs `scripts/check_pr_policy.py`. (1) A pull request that changes `.claude/`, `.mcp.json`, `CLAUDE.md`, `.github/workflows/`, `.github/actions/`, `.github/repo-files-allowlist.txt` or the guard itself must link an issue (`Refs #N`) and, in the body, a comment on that issue (`https://github.com/<owner>/REX/issues/N#issuecomment-ID`) that GitHub reports as written by the repository owner; the script asks the GitHub API, so a pasted URL or someone else's comment fails (Dependabot's own workflow-pin updates are exempt). (2) A pull request with the `security` label must add or change a `tests/security/test_*.py` file, and no changed security test may gain an unconditional skip (`@pytest.mark.skip`, `skipif(True)`, a top-level `pytest.skip()`). Editing the body or the labels re-runs the check. This runs from the pull request's own checkout, so it is a guard rail: the boundary is review plus a required `CI passed` check in branch protection.
+Agents and people make the same mistakes, so the process stops the likely and costly ones instead of trusting care (#135). Every guard has failing-first tests in `tests/repo/`.
+
+| Guard | Stops | Runs in | When it fails |
+|---|---|---|---|
+| Repository files (`scripts/check_repo_files.py`) | A private key or certificate (by name such as `*.pem`, `*.key`, `*.p12`, `*.pfx`, or a PEM header inside), a binary (by magic bytes: executables, archives, disk images, PDF, OLE), a file over 512 KB (only the root `uv.lock` and `pnpm-lock.yaml` are exempt), a symlink, an executable bit outside `scripts/` and `.claude/hooks/` | `just guards`, pre-commit hook, `Repository guards` job | Remove the file. Build key- or binary-like test fixtures at test time in a temp directory. The only exception is a line in `.github/repo-files-allowlist.txt` (`FILE-CODE exact/path -- reason`, no globs; a stale line fails), reviewed by the owner |
+| ADR index (`scripts/check_docs.py`) | A hand-edited or stale index table in `docs/adr/README.md` | `just guards`, `Repository guards` job | Run `just adr-index` and commit. After a conflict in the table, take either side and run it |
+| Lockfiles | Hand-resolved lockfile conflicts | `just lockfiles` (a helper, not a check) | Take no side, run `just lockfiles`, commit |
+| Agent configuration (`scripts/check_pr_policy.py`) | A change to `.claude/`, `.mcp.json`, `CLAUDE.md`, `.github/workflows/`, `.github/actions/`, `.github/repo-files-allowlist.txt`, or the scripts that decide CI (`check_pr_policy.py`, `ci_changes.py`, `ci_passed.py`) without the owner's approval | `Pull request policy` job | Link the issue (`Refs #N`) and, in the body, a comment on that issue (`https://github.com/<owner>/REX/issues/N#issuecomment-ID`) that GitHub reports as written by the repository owner. The script asks the GitHub API, so a pasted URL or someone else's comment fails. Dependabot's own workflow-pin updates are exempt. The change is flagged on the job's run page (summary and annotation): which files, and whether the approval was verified |
+| Security tests (`scripts/check_pr_policy.py`) | A `security`-labelled pull request with no security test, or a security test newly skipped for good | `Pull request policy` job | Add or change a `tests/security/test_*.py` file that fails without the change. Remove the unconditional skip (`@pytest.mark.skip`, `skipif(True)`, a top-level `pytest.skip()`); a skip that depends on a real condition is fine |
+| Secrets, dependencies, workflow policy | See [`docs/security/secret-scanning.md`](docs/security/secret-scanning.md), [`docs/security/dependency-scanning.md`](docs/security/dependency-scanning.md) and `scripts/check_workflows.py` | Their own CI jobs and `just guards` | As the tool says |
+
+**`CI passed`** is the one required check: the `dev` ruleset requires it, reported by GitHub Actions, with no bypass. `scripts/ci_passed.py` decides it from the result of every other job:
+- a failed or cancelled job fails it;
+- a guard job (change detection, repository guards, pull request policy, secret scanning, dependency vulnerabilities) that was skipped fails it, because a skipped guard is a failure, never a pass;
+- dependency review may be skipped only outside pull requests;
+- the Python and TypeScript gates may be skipped only when change detection says their area did not change;
+- a new job must succeed until `ci_passed.py` lists it.
+
+Editing a pull request's body or labels re-runs CI.
+
+These guards run from the pull request's own checkout, so they are guard rails, not a boundary. A pull request can rewrite a guard, but the rewrite is itself an agent-configuration change that needs the owner's comment. The boundary is the owner reviewing changes to protected files before merging.
 
 Add dev dependencies to the `dev` group in `pyproject.toml` or to a package's `package.json`, pin them exactly, and commit the updated lockfile. Every new dependency needs a licence check (§8).
 
@@ -148,7 +168,7 @@ A pull request:
   - **Risks and follow-ups.**
 
 **Merging**
-- All required checks are green. A pull request with a failing or skipped required check doesn't merge.
+- All required checks are green. The `dev` ruleset requires `CI passed` (see "Delivery guards" in §5), so a pull request with a failing guard cannot merge.
 - A reviewer who didn't write the change has read the diff. For AI-written changes, that's a fresh review pass plus the owner's oversight.
 - Merge into `dev` with **Squash and merge**. Delete the branch afterwards.
 - Release: open a PR from `dev` into `main` and merge it with a **merge commit**. Only the owner merges releases.
