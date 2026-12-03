@@ -10,10 +10,10 @@ The machine-readable policy is [`.github/dependency-review-config.yml`](../../.g
 - `allow-licenses` is the allowlist below;
 - `allow-dependencies-licenses` holds the per-package exceptions below, as package URLs.
 
-**Enforcement status:** nothing runs in CI yet.
-- GitHub's dependency review (`actions/dependency-review-action`, `config-file`) is wired in #22 and checks the dependencies each pull request adds.
-- osv-scanner is wired in #23 and checks the full lockfiles against the same list.
-- Dependency review **only warns** about dependencies whose licence it cannot detect, so unknown licences are caught by osv-scanner (#23) and in pull-request review, not by dependency review.
+**Enforcement status:**
+- GitHub's dependency review (`actions/dependency-review-action`, `config-file`) runs on every pull request (#22, `dependency-review` job in `ci.yml`) and checks the dependencies that pull request adds against this policy.
+- Dependency review **only warns** about dependencies whose licence it cannot detect, so unknown licences are caught by the full-lockfile licence check (#23) and in pull-request review, not by dependency review.
+- Known vulnerabilities in the locked dependencies are a separate check: see [dependency scanning](dependency-scanning.md).
 
 `scripts/license_policy.py check` keeps the policy itself honest. It fails when:
 - this page and the config disagree;
