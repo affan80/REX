@@ -74,8 +74,9 @@ audit:
 hooks:
     uv run pre-commit install
 
-# Repository guards: docs, agent policy, licence policy, generated contracts, workflow and Dependabot policy, and dependency licences.
+# Repository guards: tracked-file guard (keys, binaries, size, symlinks, executable bits), docs, agent policy, licence policy, generated contracts, workflow and Dependabot policy, and dependency licences.
 guards:
+    python3 scripts/check_repo_files.py
     uv run python scripts/check_docs.py
     uv run python scripts/check_agent_policy.py
     uv run python scripts/license_policy.py check

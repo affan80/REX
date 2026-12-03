@@ -47,7 +47,10 @@ def fake_secrets() -> dict[str, str]:
         "aws_access_key": "AKIA" + rand(16, string.ascii_uppercase + "234567"),
         "slack_bot_token": f"xoxb-{rand(12, string.digits)}-{rand(13, string.digits)}-{rand(24)}",
         "stripe_live_key": "sk_live_" + rand(24),
-        "private_key": f"-----BEGIN RSA PRIVATE KEY-----\n{pem_body}\n-----END RSA PRIVATE KEY-----",
+        # Assembled so this file holds no literal key header (scripts/check_repo_files.py scans it).
+        "private_key": f"{'-' * 5}BEGIN RSA "
+        + f"PRIVATE KEY{'-' * 5}\n{pem_body}\n{'-' * 5}END RSA "
+        + f"PRIVATE KEY{'-' * 5}",
     }
 
 
@@ -262,6 +265,8 @@ def hooked(workspace: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The throwaway repository with REX's real pre-commit configuration installed as a git hook."""
     (workspace / "scripts").mkdir()
     (workspace / "scripts" / "gitleaks.py").write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+    guard = REPO / "scripts" / "check_repo_files.py"  # the other hook in .pre-commit-config.yaml
+    (workspace / "scripts" / "check_repo_files.py").write_text(guard.read_text(encoding="utf-8"), encoding="utf-8")
     (workspace / ".pre-commit-config.yaml").write_text(
         (REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"), encoding="utf-8"
     )
