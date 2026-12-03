@@ -110,10 +110,11 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
 | `just lint` | `ruff check` and `ruff format --check` for Python, each package's `lint` script for TypeScript (`just lint-py`, `just lint-ts` run one language; `just format` fixes Python formatting) |
 | `just typecheck` | `mypy` for Python, each package's `typecheck` script for TypeScript |
 | `just test` | `pytest` with a coverage report for Python, each package's `test` script for TypeScript (`just test-py`, `just test-ts`; add `REX_STACK_TESTS=1` to include the tests that start the real dev stack) |
+| `just secrets` / `just hooks` | Scan the git history for secrets with the pinned gitleaks / install the git hooks (a secret scan of staged changes runs before every commit). See [`docs/security/secret-scanning.md`](docs/security/secret-scanning.md) |
 | `just guards` | Docs, agent-policy, licence-policy and generated-contracts checkers |
 | `just contracts` / `just contracts-check` | Regenerate / check the Python and TypeScript code generated from `packages/contracts/schemas` |
 | `just dev-env` | Create or complete `.env` with random local credentials for the dev stack (never printed, never committed) |
-| `just up` / `just down` / `just reset` | Start the local dev stack (Postgres + pgvector, Valkey, S3-compatible storage, OpenTelemetry collector) and wait until healthy / stop it, keeping data / stop it and delete the data. See [`infrastructure/compose`](infrastructure/compose/README.md) |
+| `just up` / `just down` / `just reset` | Start the local dev stack (database, cache, object storage and telemetry collector) and wait until healthy / stop it, keeping data / stop it and delete the data. See [`infrastructure/compose`](infrastructure/compose/README.md) |
 
 Add dev dependencies to the `dev` group in `pyproject.toml` or to a package's `package.json`, pin them exactly, and commit the updated lockfile. Every new dependency needs a licence check (§8).
 
@@ -147,6 +148,7 @@ The repository is public. Anything committed can be copied before it is deleted.
 - **Never run or unpack an unknown sample on your own machine.** Analysis runs only inside the REX sandboxes. Keep `~/.rex-samples/` out of cloud sync and backups.
 - **No secrets anywhere:** not in code, tests, docs, issues, commit messages or logs. Local secrets go in `.env` / `.env.local`, which must never be committed (the repository `.gitignore` that ignores them lands with #37; until then, check `git status` before every commit). `.env.example` holds names only.
 - **No Git LFS.** LFS objects are public too and hard to purge.
+- Secret scanning runs in three places: GitHub push protection, gitleaks in CI, and a pre-commit hook (`just hooks`). See [`docs/security/secret-scanning.md`](docs/security/secret-scanning.md).
 - If you commit a secret by mistake, **rotate it first**, then tell the owner privately (see §10). Removing it from history isn't enough.
 
 ## 8. Dependencies and licences

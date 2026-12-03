@@ -19,6 +19,9 @@ __pycache__/
 .mypy_cache/
 *.egg-info/
 
+# Tools downloaded by scripts (checksum-verified)
+.tools/
+
 # Test and coverage output
 .coverage
 .coverage.*

@@ -1,0 +1,10 @@
+# gitleaks configuration for REX (issue #21, hard rule 9).
+#
+# The default rules, and on purpose NO allowlist: not for a path, not for a regex, not for a commit.
+# An allowlist is how a leaked secret gets hidden from the scan. tests/security/test_secret_scanning.py
+# plants a generated secret at several paths and fails if any of them is not found, and fails if this file
+# gains an allowlist. If a finding is a false positive, change the code, not the scanner.
+title = "REX gitleaks configuration"
+
+[extend]
+useDefault = true

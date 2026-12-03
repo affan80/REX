@@ -1,0 +1,11 @@
+# Git hooks for REX. Install with `just hooks`.
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (secrets in staged changes)
+        # The same pinned, checksum-verified scanner that CI runs (scripts/gitleaks.py).
+        entry: python3 scripts/gitleaks.py staged
+        language: system
+        pass_filenames: false
+        always_run: true

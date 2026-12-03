@@ -20,13 +20,23 @@ BARE_PYTHON = re.compile(r"\bpython3\s+(scripts/[A-Za-z0-9_]+\.py)")
 
 
 def bare_python_scripts() -> list[str]:
-    sources = [REPO / "justfile", *(REPO / ".github").rglob("*.yml"), *(REPO / ".github").rglob("*.yaml")]
+    sources = [
+        REPO / "justfile",
+        REPO / ".pre-commit-config.yaml",
+        *(REPO / ".github").rglob("*.yml"),
+        *(REPO / ".github").rglob("*.yaml"),
+    ]
     found = {m for path in sources for m in BARE_PYTHON.findall(path.read_text(encoding="utf-8"))}
     return sorted(found)
 
 
 def test_some_scripts_run_with_the_system_python() -> None:
-    assert {"scripts/check_toolchain.py", "scripts/ci_changes.py", "scripts/dev_stack.py"} <= set(bare_python_scripts())
+    assert {
+        "scripts/check_toolchain.py",
+        "scripts/ci_changes.py",
+        "scripts/dev_stack.py",
+        "scripts/gitleaks.py",
+    } <= set(bare_python_scripts())
 
 
 @pytest.mark.parametrize("script", bare_python_scripts())
