@@ -22,7 +22,9 @@ updates:
   - package-ecosystem: "npm"
     directories:
       - "/"
-      - "/packages/contracts"
+      # Globs, so a new app or package needs no edit here (#134). Each * matches one folder level.
+      - "/apps/*"
+      - "/packages/*"
     schedule:
       interval: "weekly"
       day: "monday"
