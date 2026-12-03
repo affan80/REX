@@ -22,5 +22,7 @@ allow-licenses:
   - MPL-2.0
 
 # Per-package exceptions (package URLs), each documented in the policy doc with a
-# reason and an issue. None yet.
-allow-dependencies-licenses: []
+# reason and an issue.
+allow-dependencies-licenses:
+  - pkg:docker/pgvector/pgvector@0.8.7-pg18
+  - pkg:npm/argparse@2.0.1

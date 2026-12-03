@@ -1,0 +1,22 @@
+# Licence of every container image in compose.yaml, read from the project's own licence and recorded for the
+# exact version in use (issue #23, hard rule 14). scripts/check_licenses.py compares this with compose.yaml:
+# an image with no entry, an entry for another version, or an entry nobody uses fails the check, so updating an
+# image forces its licence to be read again. The licence must be allowed by the policy
+# (.github/dependency-review-config.yml) or covered by a documented exception.
+images:
+  - image: pgvector/pgvector
+    version: 0.8.7-pg18
+    license: PostgreSQL  # PostgreSQL itself and the pgvector extension both use the PostgreSQL Licence
+    source: https://github.com/pgvector/pgvector/blob/master/LICENSE and https://www.postgresql.org/about/licence/
+  - image: valkey/valkey
+    version: 9.2.1-alpine
+    license: BSD-3-Clause
+    source: https://github.com/valkey-io/valkey/blob/unstable/COPYING
+  - image: chrislusf/seaweedfs
+    version: "4.56"
+    license: Apache-2.0
+    source: https://github.com/seaweedfs/seaweedfs/blob/master/LICENSE
+  - image: otel/opentelemetry-collector
+    version: 0.166.0
+    license: Apache-2.0
+    source: https://github.com/open-telemetry/opentelemetry-collector-releases/blob/main/LICENSE

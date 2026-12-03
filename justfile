@@ -70,7 +70,7 @@ audit:
 hooks:
     uv run pre-commit install
 
-# Repository guards: docs, agent policy, licence policy, generated contracts, workflow and Dependabot policy.
+# Repository guards: docs, agent policy, licence policy, generated contracts, workflow and Dependabot policy, and dependency licences.
 guards:
     uv run python scripts/check_docs.py
     uv run python scripts/check_agent_policy.py
@@ -78,6 +78,7 @@ guards:
     uv run python scripts/gen_contracts.py --check
     uv run python scripts/check_workflows.py
     uv run python scripts/check_dependabot.py
+    uv run python scripts/check_licenses.py
 
 # Create or complete .env with random local credentials for the dev stack (never printed, never committed).
 dev-env:
