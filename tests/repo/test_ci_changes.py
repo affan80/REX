@@ -241,6 +241,9 @@ def test_running_outside_a_git_repository_runs_everything(tmp_path: Path) -> Non
     [
         "services/api/src/rex_api/main.py",
         "workers/analysis/src/x.py",
+        # Python packages (the migration runner, the service kit) have database tests too (#134).
+        "packages/shared-config/src/x.py",
+        "packages/contracts/schemas/a.schema.json",
         "database/migrations/001_init.sql",
         "infrastructure/compose/compose.yaml",
         "infrastructure/compose/otel/config.yaml",
@@ -260,9 +263,6 @@ def test_changes_that_can_touch_the_database_or_cache_start_the_dev_stack(path: 
         "docs/adr/0004-x.md",
         "README.md",
         "apps/web/src/page.tsx",
-        "packages/contracts/schemas/a.schema.json",
-        "packages/shared-config/src/x.py",
-        "packages/typescript-sdk/src/index.ts",
         "tests/security/test_logging.py",
         "infrastructure/k3s/x.yaml",
     ],

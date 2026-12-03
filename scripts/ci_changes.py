@@ -10,7 +10,8 @@ CI jobs use the answer as path filters. Outputs are `key=value` lines, written t
   infrastructure  deployment code changed
   docs            documentation changed
   stack           the change can touch the database, cache or object store, so the Python tests that need
-                  the dev stack (Postgres, Valkey, S3 storage) should run against it
+                  the dev stack (Postgres, Valkey, S3 storage) should run against it: services, workers,
+                  Python packages, database/, the compose stack and its integration tests
   areas           JSON list of changed apps, services, workers and packages, e.g. ["packages/contracts","services/api"]
 
 The rule when in doubt is to run everything: a skipped check is worse than a wasted one.
@@ -131,8 +132,12 @@ def classify(paths: list[str], root: Path = REPO) -> Result:
             result.languages.add("python")
             result.stack = True
         elif top in MEMBER_DEFAULTS and len(parts) >= 2:
-            result.languages |= member_languages(root, top, parts[1])
-            result.stack = result.stack or top in {"services", "workers"}
+            languages = member_languages(root, top, parts[1])
+            result.languages |= languages
+            # Services, workers and Python packages (the migration runner, the service kit) test against the stack.
+            result.stack = (
+                result.stack or top in {"services", "workers"} or (top == "packages" and "python" in languages)
+            )
             result.areas.add("/".join(parts[:2]))
         elif top == "tests" and len(parts) >= 2 and parts[1] in TEST_LANGUAGES:
             result.languages |= TEST_LANGUAGES[parts[1]]

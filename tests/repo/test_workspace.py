@@ -306,3 +306,10 @@ def test_a_new_services_tests_run_and_are_measured_with_the_real_config(tmp_path
     assert any(name.endswith("rex_alpha/__init__.py") for name in measured), measured
     assert any(name.endswith("rex_beta/__init__.py") for name in measured), measured
     assert not any("/tests/" in f"/{name}" for name in measured), measured
+
+
+def test_a_python_package_starts_the_dev_stack_and_a_typescript_only_one_does_not(tmp_path: Path) -> None:
+    root = layout(tmp_path)
+    assert classify(root, "packages/shared-config/src/rex_shared_config/x.py")["stack"] == "true"
+    assert classify(root, "packages/typescript-sdk/src/x.ts")["stack"] == "false"
+    assert classify(root, "apps/web/src/x.ts")["stack"] == "false"
