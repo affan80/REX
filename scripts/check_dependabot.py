@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import posixpath
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -55,8 +56,32 @@ class Report:
         self.lines.append(f"{CONFIG}: {code} {detail}")
 
 
+def git_ignored(root: Path, paths: list[Path]) -> set[Path]:
+    """The paths git ignores (for example a Claude Code worktree under .claude/worktrees/, issue #143).
+
+    Untracked files that are not ignored still count, so a new manifest is reported before it is staged.
+    Outside a git repository, or without git, nothing is treated as ignored.
+    """
+    if not paths:
+        return set()
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "check-ignore", "--stdin", "-z"],
+            input=b"\0".join(str(p.relative_to(root)).encode() for p in paths) + b"\0",
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return set()
+    if result.returncode not in (0, 1):  # 1: nothing ignored; 128: not a git repository
+        return set()
+    return {root / name.decode() for name in result.stdout.split(b"\0") if name}
+
+
 def find(root: Path, pattern: str) -> list[Path]:
-    return sorted(p for p in root.rglob(pattern) if p.is_file() and not IGNORED_PARTS & set(p.relative_to(root).parts))
+    found = [p for p in root.rglob(pattern) if p.is_file() and not IGNORED_PARTS & set(p.relative_to(root).parts)]
+    ignored = git_ignored(root, found)
+    return sorted(p for p in found if p not in ignored)
 
 
 def directory_of(root: Path, path: Path) -> str:

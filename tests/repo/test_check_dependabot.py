@@ -172,3 +172,29 @@ def test_the_real_configuration_is_valid_against_githubs_schema() -> None:
         f"{'/'.join(map(str, e.absolute_path))}: {e.message}" for e in Draft7Validator(schema).iter_errors(config)
     ]
     assert not errors, errors
+
+
+# --- git-ignored folders (issue #143) ---------------------------------------------------------------
+
+
+def git_repo(root: Path) -> Path:
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    (root / ".gitignore").write_text(".claude/worktrees/\n", encoding="utf-8")
+    return root
+
+
+def test_files_in_a_git_ignored_folder_are_not_part_of_the_repository(tmp_path: Path) -> None:
+    # A Claude Code worktree is a full copy of the repository in a git-ignored folder.
+    worktree = {
+        ".claude/worktrees/wt/package.json": "{}",
+        ".claude/worktrees/wt/packages/contracts/package.json": "{}",
+        ".claude/worktrees/wt/infrastructure/compose/compose.yaml": "services: {}\n",
+    }
+    result = run(build(git_repo(tmp_path), extra=worktree))
+    assert result.returncode == 0, result.stdout
+
+
+def test_a_new_unstaged_manifest_is_still_reported_in_a_git_repository(tmp_path: Path) -> None:
+    result = run(build(git_repo(tmp_path), extra={"apps/web/package.json": "{}"}))
+    assert result.returncode == 1
+    assert "/apps/web" in result.stdout
