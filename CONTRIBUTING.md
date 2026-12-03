@@ -114,7 +114,7 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
 | `just doctor` | Compare installed tools with `.tool-versions` |
 | `just tools` | Install the pinned uv, just, Node.js and pnpm into `~/.cache/rex-tools` (checksum-verified, no system changes) |
 | `just setup` | Check tools, then install from the lockfiles |
-| `just lint` | `ruff check`, `ruff format --check` and the import contracts (`scripts/workspace.py lint-imports`) for Python, each package's `lint` script for TypeScript (`just lint-py`, `just lint-ts` run one language; `just format` fixes Python formatting) |
+| `just lint` | `ruff check`, `ruff format --check` and the import boundaries (`scripts/workspace.py imports`) for Python, each package's `lint` script for TypeScript (`just lint-py`, `just lint-ts` run one language; `just format` fixes Python formatting) |
 | `just typecheck` | `mypy` for Python (`scripts/` and every Python member's `src/`, from the layout), each package's `typecheck` script for TypeScript |
 | `just test` | `pytest` with a coverage report for Python, each package's `test` script for TypeScript (`just test-py`, `just test-ts`; add `REX_STACK_TESTS=1` to include the tests that start the real dev stack) |
 | `just secrets` / `just hooks` | Scan the git history for secrets with the pinned gitleaks / install the git hooks (a secret scan of staged changes runs before every commit). See [`docs/security/secret-scanning.md`](docs/security/secret-scanning.md) |
@@ -132,7 +132,7 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
 The layout is the configuration (#134). A folder in `apps/`, `packages/`, `services/` or `workers/` becomes a member when it gets a manifest: `pyproject.toml` (Python, code in `src/<module>/`, tests in `tests/`) or `package.json` (TypeScript). Then run `just workspace`. Nothing else is edited by hand; `scripts/workspace.py` derives the rest from the folders:
 
 - the uv workspace member list, one generated line in `pyproject.toml` (uv rejects a `services/*` glob while a placeholder folder has no `pyproject.toml`, so the line is generated; `just guards` fails if it is stale);
-- the `mypy` targets, and the import contracts checked by `just lint`: generated packages import no other workspace module, services and workers never import each other, and shared packages never import a service or worker;
+- the `mypy` targets, and the import boundaries checked by `just lint`: generated packages import no other workspace module, services and workers never import each other, and shared packages never import a service or worker (direct imports are read with the standard library's `ast`; a dynamic `importlib` import is not seen);
 - the CI path filters (`scripts/ci_changes.py` reads the manifests: a change to a Python-only package does not run the TypeScript jobs);
 - the pytest and coverage paths (every member's `tests/` and code; two members may both have `tests/test_x.py`);
 - Dependabot (`/apps/*` and `/packages/*` cover every `package.json` one folder level down).

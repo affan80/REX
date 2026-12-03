@@ -31,7 +31,7 @@ lint: lint-py lint-ts
 lint-py:
     uv run ruff check .
     uv run ruff format --check .
-    uv run python scripts/workspace.py lint-imports
+    uv run python scripts/workspace.py imports
 
 lint-ts:
     pnpm -r --if-present run lint
