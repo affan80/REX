@@ -47,11 +47,13 @@ def areas(files: list[str]) -> list[str]:
     [
         (["services/api/src/rex_api/main.py"], True, False),
         (["workers/analysis/src/x.py"], True, False),
-        (["packages/python-sdk/src/x.py"], True, False),
+        # A package's languages come from its manifests (pyproject.toml, package.json). These three are still
+        # empty placeholders with neither, so a change to them runs both languages (#134).
+        (["packages/python-sdk/src/x.py"], True, True),
         (["packages/shared-config/src/x.py"], True, False),
         (["packages/contracts/schemas/a.schema.json"], True, True),
-        (["packages/typescript-sdk/src/index.ts"], False, True),
-        (["packages/cli/src/x.py"], True, False),
+        (["packages/typescript-sdk/src/index.ts"], True, True),
+        (["packages/cli/src/x.py"], True, True),
         (["apps/web/src/page.tsx"], False, True),
         (["database/migrations/001_init.sql"], True, False),
         (["tests/security/test_logging.py"], True, False),
@@ -239,6 +241,9 @@ def test_running_outside_a_git_repository_runs_everything(tmp_path: Path) -> Non
     [
         "services/api/src/rex_api/main.py",
         "workers/analysis/src/x.py",
+        # Python packages (the migration runner, the service kit) have database tests too (#134).
+        "packages/shared-config/src/x.py",
+        "packages/contracts/schemas/a.schema.json",
         "database/migrations/001_init.sql",
         "infrastructure/compose/compose.yaml",
         "infrastructure/compose/otel/config.yaml",
@@ -258,9 +263,6 @@ def test_changes_that_can_touch_the_database_or_cache_start_the_dev_stack(path: 
         "docs/adr/0004-x.md",
         "README.md",
         "apps/web/src/page.tsx",
-        "packages/contracts/schemas/a.schema.json",
-        "packages/shared-config/src/x.py",
-        "packages/typescript-sdk/src/index.ts",
         "tests/security/test_logging.py",
         "infrastructure/k3s/x.yaml",
     ],

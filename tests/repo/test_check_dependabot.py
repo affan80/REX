@@ -28,6 +28,7 @@ def build(root: Path, mutate: Callable[[str], str] | None = None, extra: dict[st
         "pnpm-lock.yaml": "",
         "package.json": "{}",
         "packages/contracts/package.json": "{}",
+        "apps/web/.gitkeep": "",
         "infrastructure/compose/compose.yaml": "services: {}\n",
         ".github/workflows/ci.yml": "name: x\n",
         ".github/actions/setup/action.yml": "name: x\n",
@@ -81,7 +82,8 @@ BREAKS: list[tuple[str, str, Callable[[str], str]]] = [
     ("no_npm", "DB-ECOSYSTEM", drop_ecosystem("npm")),
     ("no_docker_compose", "DB-ECOSYSTEM", drop_ecosystem("docker-compose")),
     ("no_github_actions", "DB-ECOSYSTEM", drop_ecosystem("github-actions")),
-    ("package_directory_not_covered", "DB-DIRECTORY", lambda t: t.replace('      - "/packages/contracts"\n', "")),
+    ("package_directory_not_covered", "DB-DIRECTORY", lambda t: t.replace('      - "/packages/*"\n', "")),
+    ("glob_that_matches_nothing", "DB-DIRECTORY", lambda t: t.replace('      - "/apps/*"\n', '      - "/nothing/*"\n')),
     ("composite_action_not_covered", "DB-DIRECTORY", lambda t: t.replace('      - "/.github/actions/setup"\n', "")),
     (
         "directory_that_does_not_exist",
@@ -118,10 +120,23 @@ def test_each_gap_is_reported(tmp_path: Path, name: str, code: str, mutate: Call
 
 
 def test_a_new_package_json_must_be_covered(tmp_path: Path) -> None:
-    result = run(build(tmp_path, extra={"apps/web/package.json": "{}"}))
+    result = run(build(tmp_path, extra={"tools/thing/package.json": "{}"}))
     assert result.returncode == 1
     assert "DB-DIRECTORY" in codes(result)
-    assert "apps/web" in result.stdout
+    assert "tools/thing" in result.stdout
+
+
+def test_a_new_workspace_package_is_covered_by_the_glob_without_editing_the_config(tmp_path: Path) -> None:
+    """#134: adding an app or a package must not need a hand edit of dependabot.yml."""
+    extra = {"apps/web/package.json": "{}", "packages/web-kit/package.json": "{}"}
+    result = run(build(tmp_path, extra=extra))
+    assert result.returncode == 0, result.stdout
+
+
+def test_a_glob_covers_one_folder_level_only(tmp_path: Path) -> None:
+    result = run(build(tmp_path, extra={"packages/contracts/nested/package.json": "{}"}))
+    assert "DB-DIRECTORY" in codes(result)
+    assert "/packages/contracts/nested" in result.stdout
 
 
 def test_a_new_composite_action_must_be_covered(tmp_path: Path) -> None:
@@ -195,6 +210,7 @@ def test_files_in_a_git_ignored_folder_are_not_part_of_the_repository(tmp_path: 
 
 
 def test_a_new_unstaged_manifest_is_still_reported_in_a_git_repository(tmp_path: Path) -> None:
-    result = run(build(git_repo(tmp_path), extra={"apps/web/package.json": "{}"}))
+    # A folder no /apps/* or /packages/* glob covers, so only the unstaged file itself can make it a finding.
+    result = run(build(git_repo(tmp_path), extra={"tools/thing/package.json": "{}"}))
     assert result.returncode == 1
-    assert "/apps/web" in result.stdout
+    assert "/tools/thing" in result.stdout

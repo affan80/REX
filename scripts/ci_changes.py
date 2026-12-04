@@ -10,13 +10,18 @@ CI jobs use the answer as path filters. Outputs are `key=value` lines, written t
   infrastructure  deployment code changed
   docs            documentation changed
   stack           the change can touch the database, cache or object store, so the Python tests that need
-                  the dev stack (Postgres, Valkey, S3 storage) should run against it
+                  the dev stack (Postgres, Valkey, S3 storage) should run against it: services, workers,
+                  Python packages, database/, the compose stack and its integration tests
   areas           JSON list of changed apps, services, workers and packages, e.g. ["packages/contracts","services/api"]
 
 The rule when in doubt is to run everything: a skipped check is worse than a wasted one.
 
-Run: python3 scripts/ci_changes.py --base <sha> --head <sha> --event <name>
-     python3 scripts/ci_changes.py --files-from-stdin
+The languages of an app, service, worker or package come from its manifests in the checked-out tree (#134): a
+pyproject.toml means Python, a package.json TypeScript. A package with neither counts as both; an app with
+neither as TypeScript, a service or worker with neither as Python. Nothing here lists packages by name.
+
+Run: python3 scripts/ci_changes.py --base <sha> --head <sha> --event <name> [--root DIR]
+     python3 scripts/ci_changes.py --files-from-stdin [--root DIR]
 """
 
 from __future__ import annotations
@@ -26,7 +31,9 @@ import json
 import posixpath
 import subprocess
 import sys
+from pathlib import Path
 
+REPO = Path(__file__).resolve().parents[1]
 ZERO_SHA = "0" * 40
 DIFF_EVENTS = {"pull_request", "push"}
 
@@ -49,15 +56,12 @@ GLOBAL_FILES = {
     "NOTICE",
 }
 GLOBAL_PREFIXES = (".github/", ".claude/", "scripts/", "tests/repo/")
-# Package name -> languages. A package that is not listed here counts as both.
-PACKAGE_LANGUAGES = {
-    "contracts": {"python", "typescript"},
-    "typescript-sdk": {"typescript"},
-    "python-sdk": {"python"},
-    "shared-config": {"python"},
-    "cli": {"python"},
-    "plugin-sdk": {"python"},
-    "tool-adapters": {"python"},
+# Languages for a member folder that has no manifest yet.
+MEMBER_DEFAULTS = {
+    "apps": {"typescript"},
+    "services": {"python"},
+    "workers": {"python"},
+    "packages": {"python", "typescript"},
 }
 TEST_LANGUAGES = {
     "contract": {"python"},
@@ -92,7 +96,17 @@ class Result:
         return "\n".join(lines)
 
 
-def classify(paths: list[str]) -> Result:
+def member_languages(root: Path, top: str, name: str) -> set[str]:
+    folder = root / top / name
+    found = set()
+    if (folder / "pyproject.toml").is_file():
+        found.add("python")
+    if (folder / "package.json").is_file():
+        found.add("typescript")
+    return found or set(MEMBER_DEFAULTS[top])
+
+
+def classify(paths: list[str], root: Path = REPO) -> Result:
     result = Result()
     for raw in paths:
         path = posixpath.normpath(raw.strip().replace("\\", "/"))
@@ -117,15 +131,13 @@ def classify(paths: list[str]) -> Result:
         elif top == "database":
             result.languages.add("python")
             result.stack = True
-        elif top == "apps":
-            result.languages.add("typescript")
-            result.areas.add("/".join(parts[:2]))
-        elif top in {"services", "workers"}:
-            result.languages.add("python")
-            result.stack = True
-            result.areas.add("/".join(parts[:2]))
-        elif top == "packages" and len(parts) >= 2:
-            result.languages |= PACKAGE_LANGUAGES.get(parts[1], {"python", "typescript"})
+        elif top in MEMBER_DEFAULTS and len(parts) >= 2:
+            languages = member_languages(root, top, parts[1])
+            result.languages |= languages
+            # Services, workers and Python packages (the migration runner, the service kit) test against the stack.
+            result.stack = (
+                result.stack or top in {"services", "workers"} or (top == "packages" and "python" in languages)
+            )
             result.areas.add("/".join(parts[:2]))
         elif top == "tests" and len(parts) >= 2 and parts[1] in TEST_LANGUAGES:
             result.languages |= TEST_LANGUAGES[parts[1]]
@@ -161,6 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--files-from-stdin", action="store_true", help="read the changed paths, one per line, instead of asking git"
     )
+    parser.add_argument("--root", type=Path, default=REPO, help="the checked-out tree")
     args = parser.parse_args(argv)
 
     if args.files_from_stdin:
@@ -174,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
         result = Result()
         result.everything = True
     else:
-        result = classify(files)
+        result = classify(files, args.root)
     print(result.render())
     return 0
 
