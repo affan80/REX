@@ -45,12 +45,13 @@ typecheck-py:
 typecheck-ts:
     pnpm -r --if-present run typecheck
 
-# Run the test suites. Python runs with a coverage report (terminal and coverage.xml).
+# Run the test suites. Python runs on every CPU core (pytest-xdist; one test file per worker, so a file's
+# fixtures are shared) with a coverage report (terminal and coverage.xml).
 # REX_STACK_TESTS=1 also runs the tests that start the real dev stack (they pull images and bind local ports).
 test: test-py test-ts
 
 test-py:
-    uv run pytest -rs --cov --cov-report=term --cov-report=xml:coverage.xml
+    uv run pytest -rs -n auto --dist loadfile --cov --cov-report=term --cov-report=xml:coverage.xml
 
 test-ts:
     pnpm -r --if-present run test

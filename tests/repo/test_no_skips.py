@@ -77,3 +77,25 @@ def test_ci_runs_every_python_test_and_forbids_skips() -> None:
     assert env.get("REX_FAIL_ON_SKIP") == "1"
     assert env.get("REX_NETWORK_TESTS") == "1"
     assert env.get("REX_STACK_TESTS") == "1"  # always: a skipped stack test is a skipped test
+
+
+def test_a_skip_still_fails_the_run_when_tests_run_in_parallel(tmp_path: Path) -> None:
+    """`just test-py` runs the suite on several workers (pytest-xdist); the skip guard must see their skips."""
+    shutil.copy(REPO / "conftest.py", tmp_path / "conftest.py")
+    (tmp_path / "test_example.py").write_text(SKIPPING, encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-n", "2", str(tmp_path)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={"PATH": str(Path(sys.executable).parent), "HOME": str(tmp_path), "REX_FAIL_ON_SKIP": "1"},
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "REX-SKIP test_example.py::test_skipped" in result.stdout
+
+
+def test_the_python_suite_runs_in_parallel() -> None:
+    recipe = (REPO / "justfile").read_text(encoding="utf-8").split("test-py:", 1)[1].split("\n\n", 1)[0]
+    assert "-n auto" in recipe and "--dist loadfile" in recipe
