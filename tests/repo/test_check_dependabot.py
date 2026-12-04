@@ -210,6 +210,7 @@ def test_files_in_a_git_ignored_folder_are_not_part_of_the_repository(tmp_path: 
 
 
 def test_a_new_unstaged_manifest_is_still_reported_in_a_git_repository(tmp_path: Path) -> None:
-    result = run(build(git_repo(tmp_path), extra={"apps/web/package.json": "{}"}))
+    # A folder no /apps/* or /packages/* glob covers, so only the unstaged file itself can make it a finding.
+    result = run(build(git_repo(tmp_path), extra={"tools/thing/package.json": "{}"}))
     assert result.returncode == 1
-    assert "/apps/web" in result.stdout
+    assert "/tools/thing" in result.stdout

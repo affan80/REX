@@ -50,7 +50,7 @@ typecheck-ts:
 test: test-py test-ts
 
 test-py:
-    uv run pytest --cov --cov-report=term --cov-report=xml:coverage.xml
+    uv run pytest -rs --cov --cov-report=term --cov-report=xml:coverage.xml
 
 test-ts:
     pnpm -r --if-present run test

@@ -175,11 +175,14 @@ jobs:
         run: just lint-py
       - name: Type-check
         run: just typecheck-py
-      # When the change can touch the database, cache or object store, the tests that start the real dev
-      # stack (Postgres + pgvector, Valkey, S3 storage) run too. They bring up their own throwaway stack.
+      # Every Python test runs, every time: the tests that start a throwaway dev stack (Postgres + pgvector,
+      # Valkey, S3 storage) and the ones that download the real pinned tools. A skipped test fails the run
+      # (REX_FAIL_ON_SKIP, root conftest.py): a check that silently did not run is worse than a failure.
       - name: Test with coverage
         env:
-          REX_STACK_TESTS: ${{ needs.changes.outputs.stack == 'true' && '1' || '0' }}
+          REX_STACK_TESTS: "1"
+          REX_NETWORK_TESTS: "1"
+          REX_FAIL_ON_SKIP: "1"
         run: just test-py
       - name: Keep the coverage report
         if: ${{ !cancelled() }}
