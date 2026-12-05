@@ -11,6 +11,11 @@ from rex_api.authorization import DenyAll, ProjectAuthorizer
 from rex_api.notes import notes_router
 from rex_api.settings import ApiSettings
 
+# The version of the public API document (docs/api/openapi.json), not of this package: SemVer, major = the /v1 path.
+# Breaking changes need a new major and additive ones a new minor (scripts/check_api_breaking.py).
+API_TITLE = "REX API"
+API_VERSION = "1.0.0"
+
 
 def create_api(settings: ApiSettings, authorizer: ProjectAuthorizer | None = None) -> FastAPI:
     engine = create_async_engine(settings.database_url, pool_size=5, max_overflow=5, pool_pre_ping=True)
@@ -20,8 +25,8 @@ def create_api(settings: ApiSettings, authorizer: ProjectAuthorizer | None = Non
             await connection.execute(text("SELECT 1"))
 
     app = create_app(
-        settings.service_name,
-        "0.1.0",
+        API_TITLE,
+        API_VERSION,
         readiness_checks={"database": database_ready},
         on_shutdown=[engine.dispose],
     )

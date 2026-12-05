@@ -13,6 +13,7 @@ from rex_shared_config import get_logger
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from rex_service_kit.errors import ApiException, error_response, install_error_handlers, request_id_of
+from rex_service_kit.openapi import error_responses, install_openapi
 
 ReadinessCheck = Callable[[], Awaitable[None]]
 DEFAULT_MAX_BODY_BYTES = 1024 * 1024
@@ -146,7 +147,9 @@ def create_app(
             for close in on_shutdown:
                 await close()
 
-    app = FastAPI(title=title, version=version, lifespan=lifespan)
+    # 403 (deny by default), 500 and 504 can happen on any operation, so they are documented on all of them.
+    app = FastAPI(title=title, version=version, lifespan=lifespan, responses=error_responses(403, 500, 504))
+    install_openapi(app)
     app.state.shutting_down = False
     install_error_handlers(app)
     # Last added is outermost: the request id exists before any limit can reject a request.

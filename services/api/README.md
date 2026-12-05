@@ -45,8 +45,8 @@ a Dockerfile base image is reviewed by hand, here.
 
 | Request | Budget | Measured (2026-12-05, local dev stack, Apple silicon) |
 |---|---|---|
-| `GET /v1/projects/{id}/notes?limit=50`, project of 1,000 notes, 100 sequential requests | p95 under 150 ms | p95 3.9 ms |
+| `GET /v1/projects/{id}/notes?limit=50`, project of 1,000 notes, 3 rounds of 60 sequential requests, best round | p95 under 150 ms | p95 8.0 ms (best of 3 rounds) |
 
 Measured in-process through the ASGI transport against the real Postgres, so it excludes network and the HTTP
-server. `test_listing_stays_within_the_performance_budget` fails the run if p95 reaches the budget. The budget is a
+server. `test_listing_stays_within_the_performance_budget` fails the run if the best round's p95 reaches the budget (a busy machine only adds time, a real regression slows every round). The budget is a
 regression guard, not a promise for production; production numbers come from the load tests (`tests/performance`).

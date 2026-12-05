@@ -10,3 +10,4 @@ The rules for working here are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 `check_pr_policy.py` runs in CI only: agent configuration needs a link to the owner's comment on the linked issue, and a `security` pull request needs a security test (issue #135).
 `check_repo_files.py` fails on tracked keys, binaries, big files, symlinks and stray executable bits (issue #135); see "Dev environment" in CONTRIBUTING.md.
 `new_service.py` creates a service, worker or package from the reference template, regenerates the workspace member line and `uv.lock`, and never overwrites a folder (issue #134); see docs/architecture/service-conventions.md.
+`gen_openapi.py` writes `docs/api/openapi.json` from the reference service and checks it is current; `check_api_breaking.py` fails a breaking API change without a new major (issue #86); see docs/api/README.md.

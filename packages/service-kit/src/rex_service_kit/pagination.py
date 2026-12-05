@@ -7,12 +7,21 @@ import binascii
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Annotated
+
+from fastapi import Query
 
 from rex_service_kit.errors import ApiException
 
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
 _MAX_CURSOR_CHARS = 512
+
+# One definition of the list parameters, so every paginated endpoint documents and validates them the same way.
+LimitQuery = Annotated[int, Query(ge=1, le=MAX_LIMIT, description="Page size, 1 to 100 (default 50).")]
+CursorQuery = Annotated[
+    str | None, Query(max_length=_MAX_CURSOR_CHARS, description="Opaque cursor from a previous page.")
+]
 _MAX_KEY_PARTS = 8
 
 
