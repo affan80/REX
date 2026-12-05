@@ -179,6 +179,21 @@ def test_s3_stores_and_returns_an_object_with_the_generated_credentials(stack: S
     assert (status, body) == (200, b"hello rex")
 
 
+def test_s3_port_serves_s3_only_and_the_admin_api_is_on_a_socket(stack: Stack) -> None:
+    """ADR-0007: without --admin-port the gateway serves its admin API on the S3 port ("Admin/S3 service")."""
+    base = ["docker", "compose", "--env-file", str(stack.root / ".env"), "-f"]
+    logs = subprocess.run(
+        [*base, str(stack.root / "infrastructure/compose/compose.yaml"), "logs", "--no-color", "versitygw"],
+        capture_output=True,
+        text=True,
+        env=stack.env,
+        check=False,
+    ).stdout
+    assert "S3 service listening on" in logs
+    assert "Admin/S3 service" not in logs
+    assert stack.exec("versitygw", "test", "-S", "/tmp/vgw-admin.sock").returncode == 0
+
+
 def test_the_collector_is_healthy_and_accepts_otlp(stack: Stack) -> None:
     with urllib.request.urlopen(f"http://127.0.0.1:{stack.ports['REX_OTEL_HEALTH_PORT']}/", timeout=5) as health:
         assert health.status == 200
@@ -228,9 +243,14 @@ def test_credentials_are_only_in_the_git_ignored_env_file(stack: Stack) -> None:
 def test_data_survives_down_and_up_but_not_reset(stack: Stack) -> None:
     sql = "create table if not exists persist_check(v int); insert into persist_check values (42);"
     assert stack.exec("postgres", "sh", "-c", f'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "{sql}"').returncode == 0
+    creds = stack.credentials()
+    access, secret = creds["REX_S3_ACCESS_KEY"], creds["REX_S3_SECRET_KEY"]
+    assert s3_request(stack, "PUT", "/rex-persist", access=access, secret=secret)[0] == 200
+    assert s3_request(stack, "PUT", "/rex-persist/kept.txt", b"kept", access, secret)[0] == 200
     assert stack.script("down").returncode == 0
     assert stack.script("up").returncode == 0
     out = stack.exec(
         "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select v from persist_check"'
     )
     assert out.stdout.strip() == "42"
+    assert s3_request(stack, "GET", "/rex-persist/kept.txt", access=access, secret=secret) == (200, b"kept")

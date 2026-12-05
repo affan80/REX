@@ -32,7 +32,7 @@ just reset   # stop and delete the data
 | Versity S3 Gateway v1.11.0 | Apache-2.0 | The object storage product chosen in [ADR-0007](../../docs/adr/0007-object-storage-product.md) (#4), so the dev stack runs what production runs. MinIO was ruled out (AGPL-3.0, community repository archived) and SeaweedFS, the earlier stand-in, was replaced because of its 2026 advisory record |
 | OpenTelemetry Collector 0.166.0 | Apache-2.0 | |
 
-Valkey is a stand-in: the issue asked for "Redis", and the message broker (#5) is still open. The object store is the product decided in ADR-0007, run here with no capabilities, a read-only root filesystem and its optional admin and web servers off; production adds the remaining conditions of that ADR (#49).
+Valkey is a stand-in: the issue asked for "Redis", and the message broker (#5) is still open. The object store is the product decided in ADR-0007, run here with no capabilities, a read-only root filesystem, its admin API on a Unix socket inside the container (by default the gateway serves it on the S3 port) and its web servers off; production adds the remaining conditions of that ADR (#49, #54, #96, #97).
 
 ## Verifying it
 

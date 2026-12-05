@@ -330,8 +330,14 @@ def test_object_store_is_the_adr_0007_product_hardened_and_without_optional_serv
     assert store.get("read_only") is True, "the object store's root filesystem must be read-only"
     command = " ".join([*store.get("entrypoint", []), *store.get("command", [])])
     assert "--iam-dir" in command, "file-based IAM (ADR-0007 condition 2)"
-    for flag in ("--admin-port", "--webui", "--website", "--pprof", "--event-", "ldap"):
+    # Without --admin-port the gateway serves its admin API on the S3 port; a Unix socket keeps it off the network.
+    assert re.search(r"--admin-port[ =]/tmp/\S+\.sock\b", command), "the admin API must be on a Unix socket only"
+    for flag in ("--admin-path-prefix", "--webui", "--website", "--pprof", "--event-", "ldap", "unsafe"):
         assert flag not in command, f"{flag} must stay off (ADR-0007 conditions 2 and 3)"
+    environment = store.get("environment") or {}
+    assert sorted(environment) == ["ROOT_ACCESS_KEY_ID", "ROOT_SECRET_ACCESS_KEY"], (
+        "settings must be visible in the command, not hidden in VGW_* variables"
+    )
     assert len(store["ports"]) == 1, "only the S3 port is published"
 
 

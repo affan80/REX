@@ -51,9 +51,11 @@ services:
       start_period: 3s
 
   # S3-compatible object store: Versity S3 Gateway on its POSIX backend, the product chosen in
-  # docs/adr/0007-object-storage-product.md (#4), so the dev stack runs what production runs. Optional
-  # servers (admin, web UI, website, pprof, event sinks) stay off. The image runs as root; here it has
-  # no capabilities and a read-only root filesystem, and the k3s manifests (#49) add a non-root user.
+  # docs/adr/0007-object-storage-product.md (#4), so the dev stack runs what production runs. Without
+  # --admin-port the gateway would serve its admin API on the S3 port, so it is put on a Unix socket inside
+  # the container (`docker compose exec`, never the network). Web UI, website, pprof and event sinks stay
+  # off. The image runs as root; here it has no capabilities and a read-only root filesystem, and the k3s
+  # manifests (#97) add a non-root user.
   versitygw:
     <<: *service
     image: versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
@@ -61,7 +63,7 @@ services:
     command:
       - >-
         mkdir -p /data/objects /data/versions /data/iam &&
-        exec versitygw --port :7070 --iam-dir /data/iam --health /health
+        exec versitygw --port :7070 --admin-port /tmp/vgw-admin.sock --iam-dir /data/iam --health /health
         posix --versioning-dir /data/versions /data/objects
     environment:
       ROOT_ACCESS_KEY_ID: ${REX_S3_ACCESS_KEY:?run `just dev-env` to generate local credentials}
@@ -69,6 +71,8 @@ services:
     cap_drop:
       - ALL
     read_only: true
+    tmpfs:
+      - /tmp
     ports:
       - "127.0.0.1:${REX_S3_PORT:-18333}:7070"
     volumes:

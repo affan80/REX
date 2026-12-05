@@ -49,16 +49,17 @@ usual default, is AGPL-3.0 and its community repository has been archived. Which
 
 Chosen option: **"Versity S3 Gateway"**, run as one stateless binary that serves S3 over a directory on an encrypted
 volume on PC 1. It scored highest overall (security 4, operability 4, scalability 3; total 11, against 10 for
-SeaweedFS and 8 for Ceph). REX needs only a small S3 subset (put, multipart, get, head, delete, list, SigV4 pre-signed
+SeaweedFS, 10 for AWS S3, which is ruled out by the trust boundary, and 8 for Ceph). REX needs only a small S3 subset (put, multipart, get, head, delete, list, SigV4 pre-signed
 GET and PUT, bucket policies) plus REX's own SHA-256 re-check. Versity gives exactly that with the least code and the
 cleanest fix record: 9 advisories, all patched. SeaweedFS had 57 in 2026, five with ranges that still include its
 latest release.
 
-The decision holds only with the **conditions** below. #49 (and #54 for the worker path) meet them in the same pull
-requests as the code they concern.
+The decision holds only with the **conditions** below. Each is met in the same pull request as the code it concerns:
+the storage integration (#49), the worker runtime (#54), the k3s deployment (#97) and the observability stack (#96),
+as listed under "Confirmation".
 
 1. **Version and image.** `versity/versitygw` **v1.11.0 or later** (the release that fixes pre-signed SigV4 requests
-   being retargeted to another bucket), pinned by digest in compose and in the k3s manifests; licence recorded in
+   being retargeted to another bucket), pinned by digest in compose and in the k3s manifests (#97); licence recorded in
    `infrastructure/compose/image-licenses.yaml`. Its security advisories are watched and an advisory is patched within
    7 days (critical) or 30 days (others).
 2. **Identity.** File-based IAM (`--iam-dir`) with one credential per REX service (API, evidence service), each scoped
@@ -66,8 +67,10 @@ requests as the code they concern.
    that leaked secret keys). The root credential is used only to provision accounts.
 3. **Workers never reach the storage port.** PC 2 reaches objects only through a path on PC 1 that accepts nothing but
    a query-signed GET or PUT of a single key (a filtering proxy, or the API streaming the object). The gateway listens
-   on PC 1's internal network only. Its optional servers (`--admin-port`, `--webui`, `--website`, `--pprof`, event
-   sinks) stay off.
+   on PC 1's internal network only. **The admin API is on a Unix socket only** (`--admin-port` set to a socket path):
+   without that flag the gateway serves its admin API on the S3 port itself. `--admin-path-prefix`, `--webui`,
+   `--website`, `--pprof`, event sinks and `--log-level unsafe` (which logs secrets) stay off. The health path
+   (`--health /health`) shadows a bucket named `health`, so no bucket is given that name.
 4. **Pre-signing.** Only the API signs, with a least-privilege identity for the project; one object, one method,
    minutes of expiry; URLs are built from the configured endpoint, never from request headers. Regression tests prove
    that a pre-signed URL cannot be moved to another key, bucket or project, and that it expires.
@@ -75,8 +78,10 @@ requests as the code they concern.
    `projects/<project-id>/sha256/<digest>`, with **no deduplication across projects** (it would reveal that another
    project holds the same file). A contract test proves that project A's credentials and links cannot read project B.
    The SHA-256 re-check before each job stays the integrity control; Object Lock is not relied on alone.
-6. **Encryption at rest is volume encryption.** Versity has no server-side encryption (SSE-S3 and SSE-KMS return
-   NotImplemented), so the data, versioning and IAM directories sit on a **LUKS2** volume. This protects a stolen,
+6. **Encryption at rest is volume encryption.** Versity has no SSE-S3 or SSE-KMS (both return NotImplemented). It
+   does support SSE-C, but SSE-C means REX would hold a key per object and send it on every request, including in
+   what workers fetch: that is key custody REX has not decided (#8), so SSE-C is not used. The data, versioning and
+   IAM directories sit on a **LUKS2** volume instead. This protects a stolen,
    repaired or discarded disk and offline copies of it. It does not protect against an attacker who controls the
    running host or the gateway; conditions 2 to 5 and the hardening in condition 7 address those. The unlock method
    for an unattended reboot (TPM2-bound key, or a passphrase at boot) and where the recovery key is kept offline are
@@ -97,12 +102,12 @@ requests as the code they concern.
 
 ### Consequences
 
-* Good, because the attack surface is the smallest of the options: one binary, no cluster, no admin service unless
-  turned on, and objects are plain files.
+* Good, because the attack surface is the smallest of the options: one binary, no cluster, the admin API movable
+  off the network to a Unix socket, and objects are plain files.
 * Good, because backup, restore and recovery are ordinary filesystem operations a sole maintainer already knows; moving
   away later is an S3-to-S3 copy.
 * Good, because the dev stack and production run the same product, so the integration tests exercise the real thing.
-* Bad, because there is no server-side encryption: encryption at rest depends on the volume (condition 6), and
+* Bad, because there is no SSE-S3 or SSE-KMS: encryption at rest depends on the volume (condition 6), and
   per-project cryptographic separation, if wanted later, is REX's own work.
 * Bad, because growth is bounded by one filesystem on one node; more capacity means growing the volume, and more
   nodes means a shared filesystem or migrating to a clustered product.
@@ -114,16 +119,22 @@ requests as the code they concern.
 ### Confirmation
 
 * **Now (this pull request):** the local dev stack runs `versity/versitygw` v1.11.0 pinned by digest, with all
-  capabilities dropped, `no-new-privileges`, a read-only root filesystem, file-based IAM and no optional servers;
+  capabilities dropped, `no-new-privileges`, a read-only root filesystem, file-based IAM, the admin API on a Unix
+  socket and no other optional servers;
   `tests/repo/test_dev_stack.py::test_object_store_is_the_adr_0007_product_hardened_and_without_optional_servers`
-  fails if any of that changes. Its licence is recorded, and the existing stack tests pass against it: localhost-only
-  ports, healthcheck, credentials only in `.env`, unauthenticated and wrongly signed requests refused, a signed round
-  trip, and data surviving `just down`. The image runs as root and a Docker named volume is created owned by root,
+  (run in CI) fails if any of that changes. Its licence is recorded. The real-stack tests in
+  `tests/integration/test_compose_stack.py` pass against it when run locally with `REX_STACK_TESTS=1` (CI runs them
+  from #29): localhost-only ports, healthcheck, credentials only in `.env`, unauthenticated and wrongly signed
+  requests refused, a signed round trip, an object surviving `just down` and `just up`, and the start-up banner
+  showing the S3 port serves S3 only while the admin socket exists. The image runs as root and a Docker named volume is created owned by root,
   so the dev stack keeps the image's user (with no capabilities); the non-root user of condition 7 is set in the k3s
   manifests, where the volume's ownership comes from the pod's `fsGroup`.
-* **#49:** encryption at rest on the volume, the bucket layout and key scheme, the per-service identities, the
-  non-root user, the cross-project and pre-signed-URL regression tests (threat model B2-2 to B2-4), the restore drill.
-* **#54:** the worker path to storage meets condition 3.
+* **#49 (storage integration):** conditions 2, 4, 5 and 10: per-service identities, pre-signing, the bucket layout and
+  key scheme, the cross-project and pre-signed-URL regression tests (threat model B2-2 to B2-4).
+* **#54 (worker runtime):** condition 3, the worker path to storage.
+* **#97 (k3s deployment):** conditions 1, 6, 7 and 8 in production: digest pin, LUKS2 volume and unlock method,
+  non-root user, filesystem, backup and the restore drill.
+* **#96 (observability):** condition 9, the StatsD receiver and access-log collection.
 * `just guards` stays green.
 
 ### Revisit
@@ -141,12 +152,13 @@ official documentation and GitHub security advisories (sources under "More Infor
 
 ### Versity S3 Gateway (S 4, O 4, Sc 3), chosen
 
-* Good, because it is one stateless Go binary over a POSIX directory; optional servers (admin, web UI, website, pprof,
-  event sinks) are off unless configured; health endpoint, access log and StatsD metrics.
+* Good, because it is one stateless Go binary over a POSIX directory; web UI, website, pprof and event sinks are off
+  unless configured, and the admin API can be moved to a Unix socket (by default it shares the S3 port); health
+  endpoint, access log and StatsD metrics.
 * Good, because it implements SigV4 and pre-signed URLs, multipart, bucket and IAM policies, versioning (with
   `--versioning-dir`) and Object Lock on the POSIX backend.
 * Good, because its 9 advisories are all patched, and releases come every 2 to 4 weeks (v1.11.0, 2026-11-06).
-* Bad, because it has no SSE (condition 6), the LDAP IAM backend had a critical pre-auth bug (condition 2), and it has
+* Bad, because it has no SSE-S3 or SSE-KMS, only SSE-C (condition 6), the LDAP IAM backend had a critical pre-auth bug (condition 2), and it has
   had a CopyObject path traversal and pre-signed retargeting (conditions 1, 3, 7).
 * Bad, because one filesystem is the growth ceiling, and object metadata depends on extended attributes (condition 8).
 * Licence: `Apache-2.0` (unchanged since 2023), allowed. Image `versity/versitygw` (Alpine base).
@@ -243,7 +255,7 @@ refused):
 
 * Versity: `versity/versitygw` releases (v1.11.0, 2026-11-06), `LICENSE`, security advisories, README,
   `cmd/versitygw/main.go` at v1.11.0 (flags `--health`, `--iam-dir`, `--admin-port`, `--webui`, StatsD metrics),
-  `Dockerfile` and `docker-entrypoint.sh` at v1.11.0, `s3api/utils/ssec.go` (SSE not implemented), the wiki page
+  `Dockerfile` and `docker-entrypoint.sh` at v1.11.0, `s3api/utils/ssec.go` (SSE-S3 and SSE-KMS not implemented, SSE-C validated), the wiki page
   "Incompatibilities With AWS S3"; image digest from `docker buildx imagetools inspect versity/versitygw:v1.11.0`.
 * SeaweedFS: `seaweedfs/seaweedfs` releases (4.49 to 4.56), `LICENSE`, the 57 security advisories published in 2026
   and their vulnerable ranges, wiki pages "Amazon-S3-API" and "Server-Side-Encryption".
@@ -256,5 +268,5 @@ refused):
 * MinIO: `minio/minio` repository metadata (archived), README and security advisories.
 * AWS: the acceptable use policy at `aws.amazon.com/aup/` (the customer agreement was not read).
 
-Follow-ups: #49 (integration, conditions 1 to 9), #54 (worker path, condition 3), #50 (upload streaming into the quarantine bucket), #96 (StatsD receiver in the
-collector), #59 (gate). Revisit as described above.
+Follow-ups: #49 (storage integration), #54 (worker path), #97 (k3s deployment), #96 (StatsD receiver and access
+logs), #50 (upload streaming into the quarantine bucket), #59 (gate). Revisit as described above.
