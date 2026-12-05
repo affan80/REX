@@ -26,5 +26,6 @@ uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
 | [0002](0002-monorepo-workspace-tooling.md) | Use uv workspaces, pnpm workspaces and a justfile for the REX monorepo | accepted | #1 |
 | [0003](0003-contracts-schema-source-of-truth.md) | Use JSON Schema as the source of truth for contracts, with generated Python and TypeScript | accepted | #41 |
 | [0004](0004-service-stack-baseline.md) | Build Python services on FastAPI, uvicorn, asyncpg with SQLAlchemy Core, and plain-SQL migrations per bounded context | accepted | #134 |
+| [0005](0005-typescript-lint-with-oxlint.md) | Lint TypeScript with oxlint, because typescript-eslint does not support the pinned TypeScript 7 | accepted | #20 |
 
 <!-- adr-index:end -->

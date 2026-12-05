@@ -41,6 +41,12 @@ function client(options: Partial<ConstructorParameters<typeof RexClient>[0]> = {
 const PROJECT = "00000000-0000-4000-8000-000000000001";
 const NOTE = { id: "n1", project_id: PROJECT, body: "hello", created_at: "2026-12-05T00:00:00Z" };
 
+async function drainNotes(): Promise<void> {
+  for await (const _ of paginate((cursor) => client().notesList({ project_id: PROJECT }, { cursor }))) {
+    // only walking the pages
+  }
+}
+
 before(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -159,12 +165,7 @@ describe("pagination", () => {
 
   it("stops when a server repeats a cursor instead of looping forever", async () => {
     handler = (_s, res) => json(res, 200, { items: [NOTE], next_cursor: "same" });
-    const walk = async () => {
-      for await (const _ of paginate((cursor) => client().notesList({ project_id: PROJECT }, { cursor }))) {
-        // drain
-      }
-    };
-    await assert.rejects(walk(), /did not advance/);
+    await assert.rejects(drainNotes(), /did not advance/);
   });
 });
 
