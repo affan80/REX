@@ -1,0 +1,13 @@
+{
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "rules": {
+    "no-debugger": "error",
+    "eqeqeq": "error",
+    "no-console": "off"
+  },
+  "ignorePatterns": ["**/node_modules/**"]
+}

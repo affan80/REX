@@ -11,11 +11,13 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "lint": "oxlint -c ../../.oxlintrc.json --deny-warnings .",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-reporter=spec \"test/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "26.6.11",
+    "oxlint": "1.96.0",
     "typescript": "7.0.2"
   }
 }
