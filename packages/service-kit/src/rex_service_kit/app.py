@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
@@ -132,6 +132,7 @@ def create_app(
     readiness_checks: Mapping[str, ReadinessCheck] | None = None,
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
     request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
+    on_shutdown: Sequence[Callable[[], Awaitable[None]]] = (),
 ) -> FastAPI:
     checks = dict(readiness_checks or {})
 
@@ -142,6 +143,8 @@ def create_app(
             yield
         finally:
             app.state.shutting_down = True  # /readyz fails first, so a load balancer stops sending traffic
+            for close in on_shutdown:
+                await close()
 
     app = FastAPI(title=title, version=version, lifespan=lifespan)
     app.state.shutting_down = False

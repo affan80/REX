@@ -1,0 +1,29 @@
+"""The API app: the service kit's app factory, a database engine, and the notes resource."""
+
+from __future__ import annotations
+
+from fastapi import FastAPI
+from rex_service_kit import create_app
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from rex_api.authorization import DenyAll, ProjectAuthorizer
+from rex_api.notes import notes_router
+from rex_api.settings import ApiSettings
+
+
+def create_api(settings: ApiSettings, authorizer: ProjectAuthorizer | None = None) -> FastAPI:
+    engine = create_async_engine(settings.database_url, pool_size=5, max_overflow=5, pool_pre_ping=True)
+
+    async def database_ready() -> None:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+
+    app = create_app(
+        settings.service_name,
+        "0.1.0",
+        readiness_checks={"database": database_ready},
+        on_shutdown=[engine.dispose],
+    )
+    app.include_router(notes_router(engine, authorizer or DenyAll()))
+    return app

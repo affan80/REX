@@ -1,0 +1,19 @@
+# The image build context is the repository root; keep it small and keep local secrets and sample folders out of it.
+.git
+.github
+.claude
+.env*
+**/.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+coverage.xml
+.coverage*
+docs
+tests
+infrastructure
+quarantine
+samples
+.rex-samples

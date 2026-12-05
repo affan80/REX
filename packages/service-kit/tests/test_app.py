@@ -125,6 +125,21 @@ def test_readyz_fails_once_shutdown_starts() -> None:
     assert asyncio.run(go()) == 503
 
 
+def test_shutdown_callbacks_run_when_the_app_stops() -> None:
+    closed: list[str] = []
+
+    async def close() -> None:
+        closed.append("pool")
+
+    async def go() -> None:
+        app = build(on_shutdown=[close])
+        async with app.router.lifespan_context(app):
+            assert closed == []
+
+    asyncio.run(go())
+    assert closed == ["pool"]
+
+
 def test_the_openapi_document_is_served() -> None:
     assert call(build(), "GET", "/openapi.json").json()["info"]["title"] == "test-service"
 
