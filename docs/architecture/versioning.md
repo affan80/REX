@@ -39,6 +39,7 @@ The `contracts` package version is the highest level of any change in a release.
 * **Breaking change:** a new `/v2` served beside `/v1`.
 * **Deprecation:** a deprecated endpoint or version is marked in the OpenAPI document and answers with `Deprecation` and `Sunset` headers ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745) and [RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)). Default window: the previous major is served for at least 6 months after the next major is released.
 * **Reference spec:** [OpenAPI 3.2.0](https://spec.openapis.org/oas/v3.2).
+* **Enforced in CI:** `docs/api/openapi.json` is generated from the service (`just openapi`) and `scripts/check_api_breaking.py` compares it with the base branch inside `just guards`: a breaking change without a new major, or any contract change without a higher `info.version`, fails. Details: [docs/api](../api/README.md). FastAPI emits OpenAPI 3.1 today; the document moves to 3.2 when the framework does.
 
 ### Events
 

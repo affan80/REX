@@ -6,10 +6,10 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
-from rex_service_kit import ApiException, project_scope
-from rex_service_kit.pagination import decode_cursor, page_of, parse_limit
+from rex_service_kit import ApiException, error_responses, project_scope
+from rex_service_kit.pagination import DEFAULT_LIMIT, CursorQuery, LimitQuery, decode_cursor, page_of
 from sqlalchemy import Column, DateTime, MetaData, Table, Text, and_, func, insert, select, text, tuple_
 from sqlalchemy import Uuid as SaUuid
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -60,14 +60,14 @@ def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRoute
         )
         return Note.model_validate(result.one()._asdict())
 
-    @router.get("", response_model=NotePage)
+    @router.get("", response_model=NotePage, responses=error_responses(400))
     async def list_notes(
         project_id: UUID,
         connection: Scoped,
-        limit: Annotated[int | None, Query(description="Page size, 1 to 100 (default 50).")] = None,
-        cursor: Annotated[str | None, Query(description="Opaque cursor from a previous page.")] = None,
+        limit: LimitQuery = DEFAULT_LIMIT,
+        cursor: CursorQuery = None,
     ) -> NotePage:
-        size = parse_limit(limit)
+        size = limit
         query = select(*notes.c).where(notes.c.project_id == project_id)
         if cursor is not None:
             try:
@@ -80,7 +80,7 @@ def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRoute
         page = page_of(rows, size, key=lambda row: [row.created_at.isoformat(), str(row.id)])
         return NotePage(items=[Note.model_validate(row._asdict()) for row in page.items], next_cursor=page.next_cursor)
 
-    @router.get("/{note_id}", response_model=Note)
+    @router.get("/{note_id}", response_model=Note, responses=error_responses(404))
     async def read(project_id: UUID, note_id: UUID, connection: Scoped) -> Note:
         row = (
             await connection.execute(select(*notes.c).where(notes.c.project_id == project_id, notes.c.id == note_id))

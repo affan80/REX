@@ -3,5 +3,6 @@
 from rex_service_kit.app import create_app
 from rex_service_kit.db import project_scope
 from rex_service_kit.errors import ApiException
+from rex_service_kit.openapi import error_responses
 
-__all__ = ["ApiException", "create_app", "project_scope"]
+__all__ = ["ApiException", "create_app", "error_responses", "project_scope"]

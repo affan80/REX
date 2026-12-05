@@ -1,6 +1,6 @@
 [project]
 name = "rex-service-kit"
-version = "0.1.0"
+version = "0.2.0"
 description = "REX service kit: app factory, error contract, pagination, idempotency interface and project-scoped database sessions."
 license = "Apache-2.0"
 requires-python = "==3.15.*"
