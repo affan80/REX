@@ -50,7 +50,7 @@ flowchart LR
         aigw["<b>AI gateway</b><br/>[Python]<br/>services/ai-gateway<br/>Redaction, budgets, Council"]
         integ["<b>Integration service</b><br/>[Python]<br/>services/integration-service"]
         db[("<b>Database</b><br/>[PostgreSQL + pgvector]<br/>Projects, evidence index,<br/>findings, search")]
-        obj[("<b>Object storage</b><br/>[S3-compatible, ADR #4]<br/>Quarantined artifacts,<br/>derived outputs")]
+        obj[("<b>Object storage</b><br/>[Versity S3 Gateway, ADR-0007]<br/>Quarantined artifacts,<br/>derived outputs")]
         queue[("<b>Queue / broker</b><br/>[ADR #5]")]
         policy["<b>Policy engine</b><br/>[ADR #7]"]
         evidence["<b>Evidence service</b><br/>[Python, #57]<br/>Hashes, signs (vetted crypto)<br/>and records results.<br/>Signing keys never leave PC 1"]
@@ -86,7 +86,7 @@ flowchart LR
     sandbox --- wre
     sandbox --- wdyn
     sandbox --- wval
-    obj -- "One artifact per job<br/>(pre-signed, short-lived URL)" --> sandbox
+    obj -- "One artifact per job<br/>(pre-signed, short-lived URL,<br/>pre-signed-only path)" --> sandbox
     sandbox -- "Raw results (untrusted)" --> evidence
     evidence -- "Signed evidence records" --> db
     evidence -- "Derived outputs" --> obj
@@ -99,10 +99,10 @@ flowchart LR
     classDef gateway fill:#8a6d1d,stroke:#5c4913,color:#fff
     classDef open fill:#6b6b6b,stroke:#4d4d4d,color:#fff,stroke-dasharray: 4 3
     class web,api,sched,aigw,integ,evidence trusted
-    class db store
+    class db,obj store
     class wa,wre,wdyn,wval untrusted
     class gw gateway
-    class obj,queue,policy,sandbox open
+    class queue,policy,sandbox open
 ```
 
 ## Trust boundaries and the rules they enforce
@@ -138,7 +138,6 @@ Service boundaries: no service imports another service's private code; shared ty
 | Element | Decision issue |
 |---|---|
 | Identity provider | #3 |
-| Object storage product | #4 |
 | Message broker | #5 |
 | Sandbox technology | #6 |
 | Policy engine | #7 |
