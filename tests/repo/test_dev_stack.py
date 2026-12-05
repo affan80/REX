@@ -25,7 +25,13 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "dev_stack.py"
 COMPOSE = REPO / "infrastructure" / "compose" / "compose.yaml"
-SECRET_KEYS = ["REX_POSTGRES_PASSWORD", "REX_VALKEY_PASSWORD", "REX_S3_ACCESS_KEY", "REX_S3_SECRET_KEY"]
+SECRET_KEYS = [
+    "REX_POSTGRES_PASSWORD",
+    "REX_VALKEY_PASSWORD",
+    "REX_S3_ACCESS_KEY",
+    "REX_S3_SECRET_KEY",
+    "REX_NATS_PASSWORD",
+]
 HAS_DOCKER = shutil.which("docker") is not None
 needs_docker = pytest.mark.skipif(
     not HAS_DOCKER and not os.environ.get("CI"), reason="docker CLI is not installed (CI requires it)"
@@ -313,7 +319,7 @@ def test_every_image_is_pinned_by_digest() -> None:
 @needs_docker
 def test_every_service_that_can_have_a_healthcheck_has_one() -> None:
     services = rendered()["services"]
-    for name in ("postgres", "valkey", "versitygw"):
+    for name in ("postgres", "valkey", "versitygw", "nats"):
         assert services[name].get("healthcheck", {}).get("test"), f"{name} has no healthcheck"
     # The collector image has no shell, so it is probed from the host by `just up`; that is tested above.
     assert "otel-collector" in services
@@ -339,6 +345,26 @@ def test_object_store_is_the_adr_0007_product_hardened_and_without_optional_serv
         "settings must be visible in the command, not hidden in VGW_* variables"
     )
     assert len(store["ports"]) == 1, "only the S3 port is published"
+
+
+@needs_docker
+def test_broker_is_the_adr_0008_product_on_its_own_config_with_only_the_client_port() -> None:
+    """ADR-0008 (#5): NATS >= 2.15.3 with JetStream, REX's own config (the image's default config enables a
+    cluster port with a fixed route password), no capabilities, read-only root, only the client port published."""
+    broker = rendered()["services"]["nats"]
+    image = re.fullmatch(r"nats:(\d+)\.(\d+)\.(\d+)-alpine@sha256:[0-9a-f]{64}", broker["image"])
+    assert image, f"broker image is {broker['image']!r}, not a digest-pinned nats release"
+    assert tuple(int(part) for part in image.groups()) >= (2, 15, 3), "2.15.3 fixes every advisory of the past year"
+    assert broker.get("cap_drop") == ["ALL"], "the broker must drop every capability"
+    assert broker.get("read_only") is True, "the broker's root filesystem must be read-only"
+    assert broker.get("command") == ["nats-server", "--config", "/etc/rex/nats.conf"], "REX's config, never the default"
+    assert [p["target"] for p in broker["ports"]] == [4222], "only the client port; monitoring stays inside"
+    config = (REPO / "infrastructure" / "compose" / "nats" / "nats.conf").read_text(encoding="utf-8")
+    assert re.search(r"(?m)^jetstream\s*\{", config), "JetStream must be on"
+    assert re.search(r"(?m)^http:\s*127\.0\.0\.1:8222\s*$", config), "monitoring listens inside the container only"
+    for listener in ("cluster", "gateway", "leafnodes", "mqtt", "websocket", "no_auth_user", "auth_callout"):
+        assert not re.search(rf"(?m)^\s*{listener}\b", config), f"{listener} must stay off (ADR-0008)"
+    assert "password: $NATS_PASSWORD" in config, "the password comes from the environment, never the file"
 
 
 @needs_docker

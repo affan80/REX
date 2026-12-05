@@ -38,11 +38,13 @@ SECRETS: dict[str, Callable[[], str]] = {
     "REX_VALKEY_PASSWORD": lambda: secrets.token_urlsafe(24),
     "REX_S3_ACCESS_KEY": lambda: secrets.token_hex(10),
     "REX_S3_SECRET_KEY": lambda: secrets.token_urlsafe(30),
+    "REX_NATS_PASSWORD": lambda: "n" + secrets.token_hex(24),  # starts with a letter: NATS config reads $VARs as values
 }
 DEFAULT_PORTS = {
     "REX_POSTGRES_PORT": "15432",
     "REX_VALKEY_PORT": "16379",
     "REX_S3_PORT": "18333",
+    "REX_NATS_PORT": "14222",
     "REX_OTLP_GRPC_PORT": "4317",
     "REX_OTLP_HTTP_PORT": "4318",
     "REX_OTEL_HEALTH_PORT": "13133",
@@ -164,6 +166,7 @@ def endpoints(root: Path) -> str:
             f"  postgres (pgvector)  127.0.0.1:{port['REX_POSTGRES_PORT']}  database {db}, user {user}",
             f"  valkey               127.0.0.1:{port['REX_VALKEY_PORT']}",
             f"  s3 (versitygw)       http://127.0.0.1:{port['REX_S3_PORT']}",
+            f"  nats (jetstream)     nats://127.0.0.1:{port['REX_NATS_PORT']}  user rex",
             f"  otlp                 grpc 127.0.0.1:{port['REX_OTLP_GRPC_PORT']}, http 127.0.0.1:{port['REX_OTLP_HTTP_PORT']}",
             "Credentials are in .env (git-ignored). Stop with `just down`; delete the data with `just reset`.",
         ]

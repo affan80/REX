@@ -84,6 +84,30 @@ services:
       retries: 12
       start_period: 5s
 
+  # Message broker: NATS with JetStream, the product chosen in docs/adr/0008-message-broker.md (#5). It runs
+  # REX's own config (nats/nats.conf), never the image default, which opens a cluster port with a fixed
+  # route password. Only the client port is published; monitoring answers inside the container.
+  nats:
+    <<: *service
+    image: nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+    command: ["nats-server", "--config", "/etc/rex/nats.conf"]
+    environment:
+      NATS_PASSWORD: ${REX_NATS_PASSWORD:?run `just dev-env` to generate local credentials}
+    cap_drop:
+      - ALL
+    read_only: true
+    ports:
+      - "127.0.0.1:${REX_NATS_PORT:-14222}:4222"
+    volumes:
+      - ./nats/nats.conf:/etc/rex/nats.conf:ro
+      - nats-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- 'http://127.0.0.1:8222/healthz?js-enabled-only=true' > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
   # The collector image contains no shell, so Compose cannot run a healthcheck command inside it.
   # `just up` probes its health_check endpoint from the host instead (scripts/dev_stack.py).
   otel-collector:
@@ -101,3 +125,4 @@ volumes:
   postgres-data:
   valkey-data:
   versitygw-data:
+  nats-data:
