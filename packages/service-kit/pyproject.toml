@@ -1,0 +1,22 @@
+[project]
+name = "rex-service-kit"
+version = "0.1.0"
+description = "REX service kit: app factory, error contract, pagination, idempotency interface and project-scoped database sessions."
+license = "Apache-2.0"
+requires-python = "==3.15.*"
+dependencies = [
+    "asyncpg==0.32.0",
+    "fastapi==0.165.1",
+    "httpx==0.29.0",
+    "rex-contracts",
+    "rex-shared-config",
+    "sqlalchemy[asyncio]==2.1.9",
+]
+
+[tool.uv.sources]
+rex-contracts = { workspace = true }
+rex-shared-config = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14"]
+build-backend = "uv_build"
