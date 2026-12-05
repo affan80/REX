@@ -110,6 +110,11 @@ dev-env:
 up:
     python3 scripts/dev_stack.py up
 
+# Create a service, worker or package from the reference template: `just new service scheduler`.
+# Writes the folder, regenerates the workspace member line and uv.lock. See docs/architecture/service-conventions.md.
+new kind name:
+    uv run python scripts/new_service.py {{kind}} {{name}}
+
 # Apply the database migrations to the local dev stack (reads .env). Other commands: `just migrate status`,
 # `just migrate down --context api --to 0`, `just migrate check`. See database/README.md.
 migrate *args="up":
