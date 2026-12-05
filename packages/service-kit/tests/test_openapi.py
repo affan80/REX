@@ -64,3 +64,23 @@ def test_an_operation_with_a_body_documents_413() -> None:
 def test_the_error_schema_is_the_contracts_schema() -> None:
     schema = document()["components"]["schemas"]["ApiError"]
     assert schema["required"] == ["code", "message"] and schema["additionalProperties"] is False
+
+
+def test_operation_ids_are_tag_and_route_name_so_sdk_methods_read_well() -> None:
+    from fastapi import APIRouter
+
+    app = create_app("t", "1.0.0")
+    router = APIRouter(tags=["things"])
+
+    @router.get("/things", name="list")
+    async def list_things() -> list[int]:
+        return []
+
+    @app.get("/plain", name="plain")
+    async def plain() -> dict[str, str]:
+        return {}
+
+    app.include_router(router)
+    paths = app.openapi()["paths"]
+    assert paths["/things"]["get"]["operationId"] == "things_list"
+    assert paths["/plain"]["get"]["operationId"] == "plain"

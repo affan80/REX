@@ -14,7 +14,7 @@ from rex_api.settings import ApiSettings
 # The version of the public API document (docs/api/openapi.json), not of this package: SemVer, major = the /v1 path.
 # Breaking changes need a new major and additive ones a new minor (scripts/check_api_breaking.py).
 API_TITLE = "REX API"
-API_VERSION = "1.0.0"
+API_VERSION = "1.0.1"  # 1.0.1: readable operationIds and summaries; no change on the wire
 
 
 def create_api(settings: ApiSettings, authorizer: ProjectAuthorizer | None = None) -> FastAPI:

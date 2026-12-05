@@ -89,7 +89,7 @@ lockfiles:
 adr-index:
     python3 scripts/update_adr_index.py
 
-# Repository guards: tracked-file guard (keys, binaries, size, symlinks, executable bits), workspace members generated from the layout, migration layout and lint (squawk), docs, agent policy, licence policy, generated contracts, the OpenAPI document and its breaking-change policy, workflow and Dependabot policy, and dependency licences.
+# Repository guards: tracked-file guard (keys, binaries, size, symlinks, executable bits), workspace members generated from the layout, migration layout and lint (squawk), docs, agent policy, licence policy, generated contracts, the OpenAPI document and its breaking-change policy, the generated TypeScript SDK, workflow and Dependabot policy, and dependency licences.
 guards:
     python3 scripts/check_repo_files.py
     uv run python scripts/workspace.py check
@@ -100,6 +100,7 @@ guards:
     uv run python scripts/gen_contracts.py --check
     uv run python scripts/gen_openapi.py --check
     uv run python scripts/check_api_breaking.py
+    python3 scripts/gen_ts_sdk.py --check
     uv run python scripts/check_workflows.py
     uv run python scripts/check_dependabot.py
     uv run python scripts/check_licenses.py
@@ -108,6 +109,10 @@ guards:
 # services/api/src/rex_api/app.py when the contract changes: minor if additive, major if breaking.
 openapi:
     uv run python scripts/gen_openapi.py
+
+# Regenerate the TypeScript SDK's types and methods from docs/api/openapi.json (after `just openapi`).
+sdk:
+    python3 scripts/gen_ts_sdk.py
 
 # Create or complete .env with random local credentials for the dev stack (never printed, never committed).
 dev-env:

@@ -52,7 +52,8 @@ def areas(files: list[str]) -> list[str]:
         (["packages/python-sdk/src/x.py"], True, True),
         (["packages/shared-config/src/x.py"], True, False),
         (["packages/contracts/schemas/a.schema.json"], True, True),
-        (["packages/typescript-sdk/src/index.ts"], True, True),
+        # A real TypeScript-only package now (#88): its generated code is checked in `just guards`, which always runs.
+        (["packages/typescript-sdk/src/index.ts"], False, True),
         (["packages/cli/src/x.py"], True, True),
         (["apps/web/src/page.tsx"], False, True),
         (["database/migrations/001_init.sql"], True, False),
