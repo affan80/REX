@@ -118,13 +118,13 @@
   },
   "info": {
     "title": "REX API",
-    "version": "1.0.0"
+    "version": "1.0.1"
   },
   "openapi": "3.1.0",
   "paths": {
     "/v1/projects/{project_id}/notes": {
       "get": {
-        "operationId": "list_notes_v1_projects__project_id__notes_get",
+        "operationId": "notes_list",
         "parameters": [
           {
             "in": "path",
@@ -232,13 +232,13 @@
             "description": "Gateway Timeout"
           }
         },
-        "summary": "List Notes",
+        "summary": "List notes, oldest first",
         "tags": [
           "notes"
         ]
       },
       "post": {
-        "operationId": "create_v1_projects__project_id__notes_post",
+        "operationId": "notes_create",
         "parameters": [
           {
             "in": "path",
@@ -323,7 +323,7 @@
             "description": "Gateway Timeout"
           }
         },
-        "summary": "Create",
+        "summary": "Create a note",
         "tags": [
           "notes"
         ]
@@ -331,7 +331,7 @@
     },
     "/v1/projects/{project_id}/notes/{note_id}": {
       "get": {
-        "operationId": "read_v1_projects__project_id__notes__note_id__get",
+        "operationId": "notes_read",
         "parameters": [
           {
             "in": "path",
@@ -416,7 +416,7 @@
             "description": "Gateway Timeout"
           }
         },
-        "summary": "Read",
+        "summary": "Read one note",
         "tags": [
           "notes"
         ]

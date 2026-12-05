@@ -53,14 +53,16 @@ def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRoute
 
     Scoped = Annotated[AsyncConnection, Depends(scoped)]  # noqa: N806
 
-    @router.post("", status_code=201, response_model=Note)
+    @router.post("", status_code=201, response_model=Note, name="create", summary="Create a note")
     async def create(project_id: UUID, body: NoteIn, connection: Scoped) -> Note:
         result = await connection.execute(
             insert(notes).values(project_id=project_id, body=body.body).returning(*notes.c)
         )
         return Note.model_validate(result.one()._asdict())
 
-    @router.get("", response_model=NotePage, responses=error_responses(400))
+    @router.get(
+        "", response_model=NotePage, responses=error_responses(400), name="list", summary="List notes, oldest first"
+    )
     async def list_notes(
         project_id: UUID,
         connection: Scoped,
@@ -80,7 +82,7 @@ def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRoute
         page = page_of(rows, size, key=lambda row: [row.created_at.isoformat(), str(row.id)])
         return NotePage(items=[Note.model_validate(row._asdict()) for row in page.items], next_cursor=page.next_cursor)
 
-    @router.get("/{note_id}", response_model=Note, responses=error_responses(404))
+    @router.get("/{note_id}", response_model=Note, responses=error_responses(404), name="read", summary="Read one note")
     async def read(project_id: UUID, note_id: UUID, connection: Scoped) -> Note:
         row = (
             await connection.execute(select(*notes.c).where(notes.c.project_id == project_id, notes.c.id == note_id))

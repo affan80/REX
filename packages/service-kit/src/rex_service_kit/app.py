@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from rex_shared_config import get_logger
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -126,6 +127,11 @@ class TimeoutMiddleware:
                 await error_response(504, "request_timeout", "The request took too long.", rid)(scope, receive, send)
 
 
+def operation_id(route: APIRoute) -> str:
+    """`<tag>_<route name>`: stable, readable names for generated SDK methods (`notes_list` becomes `notesList`)."""
+    return f"{route.tags[0]}_{route.name}" if route.tags else route.name
+
+
 def create_app(
     title: str,
     version: str,
@@ -148,7 +154,13 @@ def create_app(
                 await close()
 
     # 403 (deny by default), 500 and 504 can happen on any operation, so they are documented on all of them.
-    app = FastAPI(title=title, version=version, lifespan=lifespan, responses=error_responses(403, 500, 504))
+    app = FastAPI(
+        title=title,
+        version=version,
+        lifespan=lifespan,
+        responses=error_responses(403, 500, 504),
+        generate_unique_id_function=operation_id,
+    )
     install_openapi(app)
     app.state.shutting_down = False
     install_error_handlers(app)

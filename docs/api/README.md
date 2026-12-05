@@ -16,6 +16,10 @@
 | Unknown fields | Requests are closed: unknown fields are rejected with `422`. Clients must ignore unknown fields in responses. |
 | Projects | Every resource lives under `/v1/projects/{project_id}/...`; a project cannot see another project's data (row-level security). |
 
+## Clients
+
+The TypeScript SDK ([`packages/typescript-sdk`](../../packages/typescript-sdk/README.md)) is generated from this document (`just sdk`); its major version equals the API major.
+
 ## Breaking changes
 
 `scripts/check_api_breaking.py` (in `just guards`) compares `openapi.json` with the copy on the base branch.
