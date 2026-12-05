@@ -67,6 +67,8 @@ Refs #<issue>
 
 `<type>` is one of `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert`. Dependency updates use `chore(deps): …`.
 
+The `commit-msg` hook (`just hooks`, [`scripts/check_commit_msg.py`](scripts/check_commit_msg.py)) checks every commit: a known type, an optional `(scope)` and `!`, one space after the colon, no full stop at the end, at most 100 characters, and a blank line before the body. Messages git writes itself (`Merge …`, `Revert "…"`) and `fixup!`/`squash!`/`amend!` commits are accepted.
+
 - Keep commits small and about one thing.
 - Reference the issue in the body (`Refs #21`). Use `Closes #21` only in the PR that completes every acceptance criterion.
 - Never commit secrets, credentials, `.env` files, samples or binaries (§7).
@@ -117,7 +119,8 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
 | `just lint` | `ruff check`, `ruff format --check` and the import boundaries (`scripts/workspace.py imports`) for Python, each package's `lint` script for TypeScript (`just lint-py`, `just lint-ts` run one language; `just format` fixes Python formatting) |
 | `just typecheck` | `mypy` for Python (`scripts/` and every Python member's `src/`, from the layout), each package's `typecheck` script for TypeScript |
 | `just test` | `pytest` with a coverage report for Python, each package's `test` script for TypeScript (`just test-py`, `just test-ts`; add `REX_STACK_TESTS=1` to include the tests that start the real dev stack) |
-| `just secrets` / `just hooks` | Scan the git history for secrets with the pinned gitleaks / install the git hooks (a secret scan of staged changes runs before every commit). See [`docs/security/secret-scanning.md`](docs/security/secret-scanning.md) |
+| `just secrets` / `just hooks` | Scan the git history for secrets with the pinned gitleaks / install the git hooks (see "Git hooks" below). See [`docs/security/secret-scanning.md`](docs/security/secret-scanning.md) |
+| `just hooks-run` | Run every pre-commit hook on every file, as a whole-repository check |
 | `just audit` | Check the locked Python and JavaScript dependencies for known vulnerabilities (osv-scanner; needs network). See [`docs/security/dependency-scanning.md`](docs/security/dependency-scanning.md) |
 | `just lockfiles` | Regenerate `uv.lock` and `pnpm-lock.yaml` from `origin/dev` with the pinned tools (`scripts/regen_lockfiles.py`) and stage them. **Never resolve a lockfile conflict by hand**: take no side, run this, then commit |
 | `just adr-index` | Regenerate the ADR index table in `docs/adr/README.md` from the ADR files (`scripts/update_adr_index.py`). The table is generated, never hand-edited; after a git conflict in it, re-run this and commit |
@@ -127,6 +130,21 @@ Everyone, including AI agents and CI, uses the same tool versions. They are pinn
 | `just dev-env` | Create or complete `.env` with random local credentials for the dev stack (never printed, never committed) |
 | `just migrate` / `just db-reset` | Apply the database migrations to the local dev stack (`just migrate status`, `just migrate down --context api --to 0`) / roll every context back to nothing and apply again (refuses any host but this machine). See [`database/README.md`](database/README.md) |
 | `just up` / `just down` / `just reset` | Start the local dev stack (database, cache, object storage and telemetry collector) and wait until healthy / stop it, keeping data / stop it and delete the data. See [`infrastructure/compose`](infrastructure/compose/README.md) |
+
+### Git hooks
+
+Run `just hooks` once per clone. It installs three git hooks from [`.pre-commit-config.yaml`](.pre-commit-config.yaml) ([pre-commit](https://pre-commit.com/), pinned in `pyproject.toml`). They run the same commands as CI with the same pinned tools (`scripts/bootstrap_tools.py`), so a failure appears on your machine before you push:
+
+| Git hook | Checks | Same as CI |
+|---|---|---|
+| `pre-commit` | gitleaks on the staged changes, the tracked-file guard, and, for the files you changed: `ruff check`, `ruff format --check` and the import boundaries (Python), each package's oxlint `lint` script (TypeScript) | Secret scanning, Repository guards, Python and TypeScript quality gates (lint part) |
+| `commit-msg` | Conventional Commits subject (§4) | Pull-request title rule |
+| `pre-push` | `just guards` | Repository guards |
+
+- Fix Python formatting with `just format`. The hooks only check; they never rewrite your files.
+- Type-checks and tests take longer, so they are not hooks. Run `just typecheck test` before you open a pull request; CI runs them anyway.
+- `just hooks-run` runs the `pre-commit` hooks on every file.
+- Do not skip hooks with `--no-verify`. CI runs the same checks and fails the pull request.
 
 ### Adding a package, service or worker
 

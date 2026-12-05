@@ -1,4 +1,8 @@
-# Git hooks for REX. Install with `just hooks`.
+# Git hooks for REX (issues #21 and #33). Install with `just hooks`; run every check by hand with `just hooks-run`.
+# They mirror CI with the same pinned tools (scripts/bootstrap_tools.py), so a commit that passes them passes CI's
+# lint, format, secret and guard checks. Type-checks and tests stay in `just typecheck test` and CI.
+minimum_pre_commit_version: "4.7.0"
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
 repos:
   - repo: local
     hooks:
@@ -6,13 +10,47 @@ repos:
         name: gitleaks (secrets in staged changes)
         # The same pinned, checksum-verified scanner that CI runs (scripts/gitleaks.py).
         entry: python3 scripts/gitleaks.py staged
-        language: system
+        language: unsupported
         pass_filenames: false
         always_run: true
       - id: repo-files
         name: repo files (keys, binaries, big files, symlinks, executable bits)
         # What git tracks must not contain a key, a binary, a big file, a symlink or a stray executable bit.
         entry: python3 scripts/check_repo_files.py
-        language: system
+        language: unsupported
         pass_filenames: false
         always_run: true
+      - id: ruff-check
+        name: ruff check (Python lint)
+        entry: python3 scripts/bootstrap_tools.py run -- uv run ruff check --force-exclude
+        language: unsupported
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format --check (Python format; fix with `just format`)
+        entry: python3 scripts/bootstrap_tools.py run -- uv run ruff format --check --force-exclude
+        language: unsupported
+        types_or: [python, pyi]
+      - id: workspace-imports
+        name: workspace imports (no service imports another's private code)
+        entry: python3 scripts/bootstrap_tools.py run -- uv run python scripts/workspace.py imports
+        language: unsupported
+        types_or: [python, pyi]
+        pass_filenames: false
+      - id: oxlint
+        name: oxlint (TypeScript lint, every package)
+        entry: python3 scripts/bootstrap_tools.py run -- pnpm -r --if-present run lint
+        language: unsupported
+        types_or: [ts, tsx, javascript, jsx, json]
+        pass_filenames: false
+      - id: conventional-commit
+        name: conventional commit message
+        entry: python3 scripts/check_commit_msg.py
+        language: unsupported
+        stages: [commit-msg]
+      - id: guards
+        name: repository guards (just guards)
+        entry: python3 scripts/bootstrap_tools.py run -- just guards
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
