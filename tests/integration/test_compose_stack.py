@@ -183,7 +183,8 @@ def test_nats_refuses_anonymous_and_wrong_credentials(stack: Stack) -> None:
         client.close()
 
 
-def test_nats_has_jetstream_on_file_storage(stack: Stack) -> None:
+def test_nats_has_jetstream_enabled_for_the_rex_account(stack: Stack) -> None:
+    """File storage itself is proven by the persistence test below, which stores and re-reads a message."""
     client = nats_as_rex(stack)
     info = client.request("$JS.API.INFO")
     client.close()
@@ -307,7 +308,7 @@ def test_credentials_are_only_in_the_git_ignored_env_file(stack: Stack) -> None:
     secrets_in_env = [
         v
         for k, v in stack.credentials().items()
-        if k in {"REX_POSTGRES_PASSWORD", "REX_VALKEY_PASSWORD", "REX_S3_SECRET_KEY"}
+        if k in {"REX_POSTGRES_PASSWORD", "REX_VALKEY_PASSWORD", "REX_S3_SECRET_KEY", "REX_NATS_PASSWORD"}
     ]
     for path in (REPO / "infrastructure" / "compose").rglob("*"):
         if path.is_file():

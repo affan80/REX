@@ -362,7 +362,18 @@ def test_broker_is_the_adr_0008_product_on_its_own_config_with_only_the_client_p
     config = (REPO / "infrastructure" / "compose" / "nats" / "nats.conf").read_text(encoding="utf-8")
     assert re.search(r"(?m)^jetstream\s*\{", config), "JetStream must be on"
     assert re.search(r"(?m)^http:\s*127\.0\.0\.1:8222\s*$", config), "monitoring listens inside the container only"
-    for listener in ("cluster", "gateway", "leafnodes", "mqtt", "websocket", "no_auth_user", "auth_callout"):
+    for listener in (  # with the parser's aliases (leaf, ws, auth_hook) and include, which could pull any of them in
+        "cluster",
+        "gateway",
+        "leaf",
+        "mqtt",
+        "websocket",
+        "ws",
+        "no_auth_user",
+        "auth_callout",
+        "auth_hook",
+        "include",
+    ):
         assert not re.search(rf"(?m)^\s*{listener}\b", config), f"{listener} must stay off (ADR-0008)"
     assert "password: $NATS_PASSWORD" in config, "the password comes from the environment, never the file"
 

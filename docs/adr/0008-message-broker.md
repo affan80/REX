@@ -47,7 +47,9 @@ scored highest (security 4, operability 4, scalability 5; total 13, against 10 f
 queue). It is the only option that does each of REX's hard requirements natively: the client certificate is the
 identity (`verify_and_map`); per-identity publish and subscribe allow lists let a worker do nothing but pull and
 acknowledge its own pre-created consumer; `MaxDeliver=1` gives at most one delivery; `Nats-Msg-Id` deduplicates
-publishes; accounts and stream limits give per-project budgets that refuse new messages instead of dropping old ones.
+publishes; accounts keep workers apart from PC 1 services, and per-subject stream limits
+(`max_msgs_per_subject` with `discard_new_per_subject`) give per-project caps that refuse new messages instead of
+dropping old ones.
 
 **PostgreSQL stays the source of truth.** NATS carries jobs to workers and events between services; it never holds
 the only copy of anything that matters.
@@ -55,22 +57,25 @@ the only copy of anything that matters.
 The decision holds only with the **conditions** below, met in the same pull request as the code they concern
 (mapped under "Confirmation").
 
-1. **Server configuration.** nats-server **2.15.3 or later** (every advisory of the past twelve months is fixed
-   there), pinned by digest. REX's own configuration file, **never the image's default**, which opens a cluster port
+1. **Server configuration.** nats-server **2.15.3 or later** (it includes the fix for every advisory of the past
+   twelve months), pinned by digest. REX's own configuration file, **never the image's default**, which opens a cluster port
    with a fixed route password. One client listener, **mTLS only** with `verify_and_map`; no password, token or
    `no_auth_user` identities in production. Cluster, gateway, leafnode, MQTT and WebSocket listeners and auth callout
    stay off. The monitoring port (`/healthz`, `/jsz`) is reachable from PC 1 only. Advisories are watched and patched
    within 7 days (critical or high) or 30 days (others).
-2. **Consume-only worker identities.** Workers are in their own account. A worker identity may publish only to
+2. **Consume-only worker identities.** Workers are in their own account. The job streams live in a jobs account that
+   exports to the worker account only the consumer-API and ack subjects of the workers' own consumers, and the worker
+   account imports those and nothing else. A worker identity may publish only to
    `$JS.API.CONSUMER.MSG.NEXT.<stream>.<consumer>` and `$JS.ACK.<stream>.<consumer>.>` for its own consumer, and
    subscribe only to its own inbox; it cannot publish jobs or events, create or change streams or consumers, or read
    another stream. Regression tests show each of these is refused, that a certificate identity cannot log in by
-   password on any listener, and that deny rules hold (the two advisory classes that touched exactly this, fixed in
-   2.15.3). The suite runs on every NATS upgrade.
+   password on any listener, and that deny rules hold: the two advisory classes that touched exactly this, fixed from
+   2.15.0 (and 2.14.4, 2.12.14). The suite runs on every NATS upgrade.
 3. **Streams and consumers as code.** Streams, consumers and accounts are declared in the repository and applied by a
    PC 1 admin identity, never created by clients. One stream per job kind, with the project in the subject
    (`jobs.<kind>.<project>`); durable pull consumers with explicit ack, `MaxDeliver=1`, a bounded `MaxAckPending`
-   and `AckWait` equal to the job's deadline plus a margin. Per-project stream limits use discard-new.
+   and an `AckWait` (set per consumer, so per job kind) longer than that kind's longest job deadline. Per-project caps
+   use `max_msgs_per_subject` with `discard_new_per_subject`; they count messages, not bytes.
 4. **At most once, owned by PostgreSQL.** Each job row in PostgreSQL has a deadline. A reaper in the scheduler marks
    an overdue job `lost` and records it as dead-lettered; the max-deliveries advisory is only a hint, because it is
    not stored. **A lost job is never redelivered**: running it again is a deliberate action that creates a new job,
@@ -80,7 +85,7 @@ The decision holds only with the **conditions** below, met in the same pull requ
    Idempotency keys are a unique index in PostgreSQL. The `Nats-Msg-Id` window (2 minutes by default) is a
    convenience, not the guarantee: a regression test shows that a duplicate publish after the window still yields
    only one signed result, because permits are single use (nonce and expiry) and the evidence service checks them
-   against PostgreSQL (B3-3, ADR #8).
+   against PostgreSQL (B3-3; the permit protocol is decided in issue #8).
 6. **Budgets before the broker.** The scheduler enforces each project's queue budget before publishing (B3-6); stream
    limits are the backstop.
 7. **Events stay on PC 1.** Events are published and consumed by PC 1 services in their own account; the worker
@@ -118,9 +123,14 @@ The decision holds only with the **conditions** below, met in the same pull requ
   when run locally with `REX_STACK_TESTS=1` (CI runs them from #29). They check that anonymous and wrong-password
   clients are refused, that JetStream answers, that the broker is healthy, and that a stored message survives
   `just down` and `just up`.
-* **#53 (job queue and event bus):** conditions 2 to 7 and 9, including the worker-permission and duplicate-publish
-  regression tests, and mTLS in the dev stack with a throwaway certificate authority generated at setup (the
-  certificate-authority choice is made in #53's plan, as the build plan requires).
+* **#53 (job queue and event bus):** conditions 2, 3, 4, 5 (outbox, `Nats-Msg-Id`, the idempotency-key unique
+  index), 7 and 9, including the worker-permission regression tests, and mTLS in the dev stack with a throwaway
+  certificate authority generated at setup (the certificate-authority choice is made in #53's plan, as the build plan
+  requires).
+* **#76 (scheduler):** condition 6, budgets enforced before publishing.
+* **#55 (execution permits) and #57 (evidence core):** the end of condition 5, the test that a duplicate publish
+  after the deduplication window still yields one signed result, which needs single-use permits and the evidence
+  service.
 * **#54 (worker runtime):** workers use only their consume-only identity (condition 2).
 * **#97 (k3s deployment):** conditions 1 and 8 in production: digest pin, mTLS listener, monitoring reachable from
   PC 1 only, network policy so PC 2 reaches only the client port, and the recovery drill.
@@ -128,8 +138,10 @@ The decision holds only with the **conditions** below, met in the same pull requ
 
 ### Revisit
 
-Supersede this ADR in favour of the PostgreSQL queue behind an mTLS dispatch API if a second advisory in NATS's
-authentication or authorization path is critical, or if an advisory stays unpatched past condition 1's deadline.
+Supersede this ADR in favour of the PostgreSQL queue behind an mTLS dispatch API if a new critical advisory in NATS's
+authentication or authorization path is published after 2026-12-05 and affects a configuration that meets condition
+1, or if an advisory stays unpatched past condition 1's deadline. (The three critical advisories of the past twelve
+months, all fixed, are the baseline this ADR was decided on.)
 Revisit RabbitMQ only if a need appears that NATS cannot meet.
 
 ## Pros and Cons of the Options
@@ -142,7 +154,7 @@ Versions, licences, semantics and advisories were read on 2026-12-05 (sources un
 * Good, because the certificate is the identity, permissions are per identity and per subject, accounts isolate
   tenants, and `MaxDeliver=1`, `Nats-Msg-Id` deduplication, stream limits with discard-new and `/healthz` are native.
 * Good, because pull consumers let workers on any machine share work, and a cluster can be added later.
-* Bad, because 57 advisories in twelve months (3 critical, 30 high), all fixed in 2.15.3. Most were in MQTT,
+* Bad, because 57 advisories in twelve months (3 critical, 30 high), all fixed by 2.15.3. Most were in MQTT,
   leafnodes and auth callout, which stay off. Two touched REX's own controls: a certificate-mapped identity could log
   in by password on another listener, and queue-scoped deny rules were inconsistently enforced (condition 2).
 * Bad, because the image's default configuration opens a cluster port with a fixed route password (condition 1).
@@ -239,5 +251,6 @@ Sources, read 2026-12-05 (GitHub data through the authenticated GitHub API):
 * Redis: `LICENSE.txt` of 8.12.1. Redpanda: `licenses/` at v26.2.2.
 * Python clients from PyPI: nats-py 2.17.0, aio-pika 10.2.3, valkey 6.2.0, aiokafka 0.15.0, pgmq 1.1.5.
 
-Follow-ups: #53 (job queue and event bus), #54 (worker runtime), #97 (k3s deployment), #96 (observability), #59
+Follow-ups: #53 (job queue and event bus), #54 (worker runtime), #76 (scheduler), #55 and #57 (permits and evidence),
+#97 (k3s deployment), #96 (observability), #59
 (gate). Revisit as described above.
