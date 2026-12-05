@@ -265,8 +265,10 @@ def hooked(workspace: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The throwaway repository with REX's real pre-commit configuration installed as a git hook."""
     (workspace / "scripts").mkdir()
     (workspace / "scripts" / "gitleaks.py").write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
-    guard = REPO / "scripts" / "check_repo_files.py"  # the other hook in .pre-commit-config.yaml
-    (workspace / "scripts" / "check_repo_files.py").write_text(guard.read_text(encoding="utf-8"), encoding="utf-8")
+    # The other hooks in .pre-commit-config.yaml that run on these commits (the lint hooks see no Python or TS files).
+    for name in ("check_repo_files.py", "check_commit_msg.py"):
+        own = REPO / "scripts" / name
+        (workspace / "scripts" / name).write_text(own.read_text(encoding="utf-8"), encoding="utf-8")
     (workspace / ".pre-commit-config.yaml").write_text(
         (REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"), encoding="utf-8"
     )
@@ -287,9 +289,9 @@ def hooked(workspace: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
 workspace_env: dict[str, dict[str, str]] = {}
 
 
-def git_commit(root: Path) -> subprocess.CompletedProcess[str]:
+def git_commit(root: Path, message: str = "docs: change") -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", "change"],
+        ["git", "-C", str(root), "commit", "-m", message],
         capture_output=True,
         text=True,
         env=workspace_env[str(root)],
@@ -311,3 +313,15 @@ def test_git_accepts_a_clean_commit(hooked: Path) -> None:
     stage(hooked, "docs/a.md", "nothing secret\n")
     result = git_commit(hooked)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_git_refuses_a_commit_whose_message_is_not_conventional(hooked: Path) -> None:
+    """Issue #33: `pre-commit install` also installs the commit-msg hook, and it stops a non-conventional subject."""
+    stage(hooked, "docs/a.md", "nothing secret\n")
+    result = git_commit(hooked, "change")
+    assert result.returncode != 0, "the commit went through"
+    assert "COMMIT-MSG" in result.stdout + result.stderr
+    head = subprocess.run(
+        ["git", "-C", str(hooked), "rev-parse", "--verify", "HEAD"], capture_output=True, text=True, check=False
+    )
+    assert head.returncode != 0, "a commit was created despite the message"

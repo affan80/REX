@@ -81,9 +81,13 @@ secrets:
 audit:
     python3 scripts/osv_scanner.py scan
 
-# Install the git hooks (a secret scan of staged changes runs before every commit).
+# Install the git hooks: pre-commit (secrets, tracked files, ruff, import boundaries, oxlint), commit-msg (Conventional Commits) and pre-push (just guards).
 hooks:
     uv run pre-commit install
+
+# Run every pre-commit hook on every file.
+hooks-run:
+    uv run pre-commit run --all-files
 
 # Regenerate uv.lock and pnpm-lock.yaml from origin/dev with the pinned tools (the only way to fix a lockfile conflict).
 lockfiles:
