@@ -313,10 +313,26 @@ def test_every_image_is_pinned_by_digest() -> None:
 @needs_docker
 def test_every_service_that_can_have_a_healthcheck_has_one() -> None:
     services = rendered()["services"]
-    for name in ("postgres", "valkey", "seaweedfs"):
+    for name in ("postgres", "valkey", "versitygw"):
         assert services[name].get("healthcheck", {}).get("test"), f"{name} has no healthcheck"
     # The collector image has no shell, so it is probed from the host by `just up`; that is tested above.
     assert "otel-collector" in services
+
+
+@needs_docker
+def test_object_store_is_the_adr_0007_product_hardened_and_without_optional_servers() -> None:
+    """ADR-0007 (#4): Versity S3 Gateway >= v1.11.0, no capabilities, read-only root, no admin or web servers."""
+    store = rendered()["services"]["versitygw"]
+    image = re.fullmatch(r"versity/versitygw:v(\d+)\.(\d+)\.(\d+)@sha256:[0-9a-f]{64}", store["image"])
+    assert image, f"object store image is {store['image']!r}, not a digest-pinned versity/versitygw release"
+    assert tuple(int(part) for part in image.groups()) >= (1, 11, 0), "v1.11.0 fixes pre-signed URL retargeting"
+    assert store.get("cap_drop") == ["ALL"], "the object store must drop every capability"
+    assert store.get("read_only") is True, "the object store's root filesystem must be read-only"
+    command = " ".join([*store.get("entrypoint", []), *store.get("command", [])])
+    assert "--iam-dir" in command, "file-based IAM (ADR-0007 condition 2)"
+    for flag in ("--admin-port", "--webui", "--website", "--pprof", "--event-", "ldap"):
+        assert flag not in command, f"{flag} must stay off (ADR-0007 conditions 2 and 3)"
+    assert len(store["ports"]) == 1, "only the S3 port is published"
 
 
 @needs_docker

@@ -50,25 +50,35 @@ services:
       retries: 12
       start_period: 3s
 
-  # S3-compatible object store for local development. It is a stand-in, not the decision of the
-  # object-storage ADR (#4): production storage is still open.
-  seaweedfs:
+  # S3-compatible object store: Versity S3 Gateway on its POSIX backend, the product chosen in
+  # docs/adr/0007-object-storage-product.md (#4), so the dev stack runs what production runs. Optional
+  # servers (admin, web UI, website, pprof, event sinks) stay off. The image runs as root; here it has
+  # no capabilities and a read-only root filesystem, and the k3s manifests (#49) add a non-root user.
+  versitygw:
     <<: *service
-    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
-    command: ["server", "-s3", "-dir=/data", "-ip.bind=0.0.0.0", "-master.volumeSizeLimitMB=256"]
+    image: versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mkdir -p /data/objects /data/versions /data/iam &&
+        exec versitygw --port :7070 --iam-dir /data/iam --health /health
+        posix --versioning-dir /data/versions /data/objects
     environment:
-      AWS_ACCESS_KEY_ID: ${REX_S3_ACCESS_KEY:?run `just dev-env` to generate local credentials}
-      AWS_SECRET_ACCESS_KEY: ${REX_S3_SECRET_KEY:?run `just dev-env` to generate local credentials}
+      ROOT_ACCESS_KEY_ID: ${REX_S3_ACCESS_KEY:?run `just dev-env` to generate local credentials}
+      ROOT_SECRET_ACCESS_KEY: ${REX_S3_SECRET_KEY:?run `just dev-env` to generate local credentials}
+    cap_drop:
+      - ALL
+    read_only: true
     ports:
-      - "127.0.0.1:${REX_S3_PORT:-18333}:8333"
+      - "127.0.0.1:${REX_S3_PORT:-18333}:7070"
     volumes:
-      - seaweedfs-data:/data
+      - versitygw-data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9333/cluster/status > /dev/null"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7070/health > /dev/null"]
       interval: 5s
       timeout: 3s
       retries: 12
-      start_period: 10s
+      start_period: 5s
 
   # The collector image contains no shell, so Compose cannot run a healthcheck command inside it.
   # `just up` probes its health_check endpoint from the host instead (scripts/dev_stack.py).
@@ -86,4 +96,4 @@ services:
 volumes:
   postgres-data:
   valkey-data:
-  seaweedfs-data:
+  versitygw-data:

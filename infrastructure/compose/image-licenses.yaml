@@ -12,10 +12,10 @@ images:
     version: 9.2.1-alpine
     license: BSD-3-Clause
     source: https://github.com/valkey-io/valkey/blob/unstable/COPYING
-  - image: chrislusf/seaweedfs
-    version: "4.56"
-    license: Apache-2.0
-    source: https://github.com/seaweedfs/seaweedfs/blob/master/LICENSE
+  - image: versity/versitygw
+    version: v1.11.0
+    license: Apache-2.0  # the gateway; the image is built on Alpine Linux (BusyBox, musl), as a separate base layer
+    source: https://github.com/versity/versitygw/blob/v1.11.0/LICENSE
   - image: otel/opentelemetry-collector
     version: 0.166.0
     license: Apache-2.0

@@ -163,7 +163,7 @@ def endpoints(root: Path) -> str:
             "REX dev stack is up. Everything listens on 127.0.0.1 only.",
             f"  postgres (pgvector)  127.0.0.1:{port['REX_POSTGRES_PORT']}  database {db}, user {user}",
             f"  valkey               127.0.0.1:{port['REX_VALKEY_PORT']}",
-            f"  s3 (seaweedfs)       http://127.0.0.1:{port['REX_S3_PORT']}",
+            f"  s3 (versitygw)       http://127.0.0.1:{port['REX_S3_PORT']}",
             f"  otlp                 grpc 127.0.0.1:{port['REX_OTLP_GRPC_PORT']}, http 127.0.0.1:{port['REX_OTLP_HTTP_PORT']}",
             "Credentials are in .env (git-ignored). Stop with `just down`; delete the data with `just reset`.",
         ]
