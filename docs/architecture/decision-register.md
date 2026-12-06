@@ -1,0 +1,16 @@
+# Decision register: security-critical (Tier B) decisions
+
+The [build plan](../superpowers/plans/2026-12-03-build-plan.md) decides ADRs in two tiers. A **Tier B** decision is
+security or privacy critical. If it was recorded under the owner's standing instruction, it carries a visible
+*ratification pending* banner. This register lists every Tier B decision so the owner can confirm or supersede each
+one. A decision the owner took in person needs no ratification.
+
+| Issue | Decision | ADR | Status | Ratification |
+|---|---|---|---|---|
+| #3 | Identity provider (OIDC) | - | open | - |
+| #7 | Policy engine | [ADR-0009](../adr/0009-policy-engine.md) | accepted | Not needed: the owner decided in person on 2026-12-06 |
+| #8 | Execution-permit signing and revocation | - | open | - |
+| #12 | AI data classification and redaction | - | open | - |
+
+When a Tier B ADR is accepted, the same pull request updates its row. When the owner ratifies or supersedes a decision,
+the pull request that records it updates the row too.

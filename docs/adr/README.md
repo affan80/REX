@@ -30,5 +30,6 @@ uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
 | [0006](0006-cli-language.md) | Write the REX CLI in Go, as one signed static binary, with its API client generated from the OpenAPI document | accepted | #2 |
 | [0007](0007-object-storage-product.md) | Store artifacts in Versity S3 Gateway on its POSIX backend, on an encrypted volume on PC 1, behind a pre-signed-only path for workers | accepted | #4 |
 | [0008](0008-message-broker.md) | Carry jobs and events on NATS JetStream, with PostgreSQL as the source of truth and consume-only worker identities | accepted | #5 |
+| [0009](0009-policy-engine.md) | Authorize with a typed, deny-by-default decision table in Python behind one decide() interface, with Cedar as the named upgrade | accepted | #7 |
 
 <!-- adr-index:end -->

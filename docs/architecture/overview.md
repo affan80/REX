@@ -52,7 +52,7 @@ flowchart LR
         db[("<b>Database</b><br/>[PostgreSQL + pgvector]<br/>Projects, evidence index,<br/>findings, search")]
         obj[("<b>Object storage</b><br/>[Versity S3 Gateway, ADR-0007]<br/>Quarantined artifacts,<br/>derived outputs")]
         queue[("<b>Queue / broker</b><br/>[NATS JetStream, ADR-0008]<br/>Jobs and events;<br/>PostgreSQL is the source of truth")]
-        policy["<b>Policy engine</b><br/>[ADR #7]"]
+        policy["<b>Authorization</b><br/>[Python decision table, ADR-0009]<br/>Deny by default,<br/>per project and operation"]
         evidence["<b>Evidence service</b><br/>[Python, #57]<br/>Hashes, signs (vetted crypto)<br/>and records results.<br/>Signing keys never leave PC 1"]
     end
 
@@ -98,11 +98,11 @@ flowchart LR
     classDef untrusted fill:#a33b2b,stroke:#6e271d,color:#fff
     classDef gateway fill:#8a6d1d,stroke:#5c4913,color:#fff
     classDef open fill:#6b6b6b,stroke:#4d4d4d,color:#fff,stroke-dasharray: 4 3
-    class web,api,sched,aigw,integ,evidence trusted
+    class web,api,sched,aigw,integ,evidence,policy trusted
     class db,obj,queue store
     class wa,wre,wdyn,wval untrusted
     class gw gateway
-    class policy,sandbox open
+    class sandbox open
 ```
 
 ## Trust boundaries and the rules they enforce
@@ -139,7 +139,6 @@ Service boundaries: no service imports another service's private code; shared ty
 |---|---|
 | Identity provider | #3 |
 | Sandbox technology | #6 |
-| Policy engine | #7 |
 | Execution-permit signing and revocation | #8 |
 | PC 3 VPN role | #9 |
 | AI data classification and redaction | #12 |
