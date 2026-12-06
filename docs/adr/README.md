@@ -29,5 +29,6 @@ uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
 | [0005](0005-typescript-lint-with-oxlint.md) | Lint TypeScript with oxlint, because typescript-eslint does not support the pinned TypeScript 7 | accepted | #20 |
 | [0006](0006-cli-language.md) | Write the REX CLI in Go, as one signed static binary, with its API client generated from the OpenAPI document | accepted | #2 |
 | [0007](0007-object-storage-product.md) | Store artifacts in Versity S3 Gateway on its POSIX backend, on an encrypted volume on PC 1, behind a pre-signed-only path for workers | accepted | #4 |
+| [0008](0008-message-broker.md) | Carry jobs and events on NATS JetStream, with PostgreSQL as the source of truth and consume-only worker identities | accepted | #5 |
 
 <!-- adr-index:end -->

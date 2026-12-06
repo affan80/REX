@@ -51,7 +51,7 @@ flowchart LR
         integ["<b>Integration service</b><br/>[Python]<br/>services/integration-service"]
         db[("<b>Database</b><br/>[PostgreSQL + pgvector]<br/>Projects, evidence index,<br/>findings, search")]
         obj[("<b>Object storage</b><br/>[Versity S3 Gateway, ADR-0007]<br/>Quarantined artifacts,<br/>derived outputs")]
-        queue[("<b>Queue / broker</b><br/>[ADR #5]")]
+        queue[("<b>Queue / broker</b><br/>[NATS JetStream, ADR-0008]<br/>Jobs and events;<br/>PostgreSQL is the source of truth")]
         policy["<b>Policy engine</b><br/>[ADR #7]"]
         evidence["<b>Evidence service</b><br/>[Python, #57]<br/>Hashes, signs (vetted crypto)<br/>and records results.<br/>Signing keys never leave PC 1"]
     end
@@ -99,10 +99,10 @@ flowchart LR
     classDef gateway fill:#8a6d1d,stroke:#5c4913,color:#fff
     classDef open fill:#6b6b6b,stroke:#4d4d4d,color:#fff,stroke-dasharray: 4 3
     class web,api,sched,aigw,integ,evidence trusted
-    class db,obj store
+    class db,obj,queue store
     class wa,wre,wdyn,wval untrusted
     class gw gateway
-    class queue,policy,sandbox open
+    class policy,sandbox open
 ```
 
 ## Trust boundaries and the rules they enforce
@@ -138,7 +138,6 @@ Service boundaries: no service imports another service's private code; shared ty
 | Element | Decision issue |
 |---|---|
 | Identity provider | #3 |
-| Message broker | #5 |
 | Sandbox technology | #6 |
 | Policy engine | #7 |
 | Execution-permit signing and revocation | #8 |

@@ -16,6 +16,10 @@ images:
     version: v1.11.0
     license: Apache-2.0  # the gateway; the image is built on Alpine Linux (BusyBox, musl), as a separate base layer
     source: https://github.com/versity/versitygw/blob/v1.11.0/LICENSE
+  - image: nats
+    version: 2.15.3-alpine
+    license: Apache-2.0  # NATS Server; the image is built on Alpine Linux (BusyBox, musl), as a separate base layer
+    source: https://github.com/nats-io/nats-server/blob/v2.15.3/LICENSE
   - image: otel/opentelemetry-collector
     version: 0.166.0
     license: Apache-2.0

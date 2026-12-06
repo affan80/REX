@@ -35,6 +35,7 @@ PORT_NAMES = [
     "REX_POSTGRES_PORT",
     "REX_VALKEY_PORT",
     "REX_S3_PORT",
+    "REX_NATS_PORT",
     "REX_OTLP_GRPC_PORT",
     "REX_OTLP_HTTP_PORT",
     "REX_OTEL_HEALTH_PORT",
@@ -120,6 +121,82 @@ def test_postgres_requires_the_password_from_other_containers_and_the_host(stack
         'PGPASSWORD="$POSTGRES_PASSWORD" psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select 1"',
     )
     assert right.stdout.strip() == "1"
+
+
+# --- NATS JetStream over its text protocol, from the standard library ---------------------------------------
+
+
+class Nats:
+    """A minimal NATS client: CONNECT, PING, and request/reply on one inbox."""
+
+    def __init__(self, stack: Stack, user: str | None = None, password: str | None = None) -> None:
+        self.sock = socket.create_connection(("127.0.0.1", stack.ports["REX_NATS_PORT"]), timeout=10)
+        self.buffer = b""
+        assert self.line().startswith(b"INFO "), "a NATS server greets with INFO"
+        options: dict[str, object] = {"verbose": False, "pedantic": False, "protocol": 1, "headers": True}
+        if user is not None:
+            options |= {"user": user, "pass": password}
+        self.sock.sendall(b"CONNECT " + json.dumps(options).encode() + b"\r\nPING\r\n")
+        self.reply = self.line()  # PONG, or -ERR 'Authorization Violation'
+
+    def line(self) -> bytes:
+        while b"\r\n" not in self.buffer:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                return b""
+            self.buffer += chunk
+        line, self.buffer = self.buffer.split(b"\r\n", 1)
+        return line
+
+    def request(self, subject: str, payload: bytes = b"") -> dict:
+        self.sock.sendall(
+            b"SUB _INBOX.rex 1\r\nPUB " + subject.encode() + b" _INBOX.rex %d\r\n" % len(payload) + payload + b"\r\n"
+        )
+        while True:
+            line = self.line()
+            if line.startswith(b"MSG ") or line.startswith(b"HMSG "):
+                size = int(line.split()[-1])
+                while len(self.buffer) < size + 2:
+                    self.buffer += self.sock.recv(65536)
+                body, self.buffer = self.buffer[:size], self.buffer[size + 2 :]
+                self.sock.sendall(b"UNSUB 1\r\n")
+                return json.loads(body.split(b"\r\n\r\n", 1)[-1])  # HMSG carries headers before the body
+            # The server may send INFO again at any time (for example after authentication); it is not a reply.
+            assert line in (b"PING", b"PONG", b"+OK") or line.startswith(b"INFO "), line
+            if line == b"PING":
+                self.sock.sendall(b"PONG\r\n")
+
+    def close(self) -> None:
+        self.sock.close()
+
+
+def nats_as_rex(stack: Stack) -> Nats:
+    client = Nats(stack, "rex", stack.credentials()["REX_NATS_PASSWORD"])
+    assert client.reply == b"PONG", client.reply
+    return client
+
+
+def test_nats_refuses_anonymous_and_wrong_credentials(stack: Stack) -> None:
+    for user, password in ((None, None), ("rex", "not-the-password")):
+        client = Nats(stack, user, password)
+        assert b"Authorization Violation" in client.reply, client.reply
+        client.close()
+
+
+def test_nats_has_jetstream_enabled_for_the_rex_account(stack: Stack) -> None:
+    """File storage itself is proven by the persistence test below, which stores and re-reads a message."""
+    client = nats_as_rex(stack)
+    info = client.request("$JS.API.INFO")
+    client.close()
+    assert "error" not in info, info
+    # -1 is "no account limit" (bounded by the server's max_file_store); 0 would mean no file storage at all.
+    assert info["limits"]["max_storage"] != 0, "JetStream must have file storage"
+
+
+def test_nats_reports_healthy_with_jetstream_from_inside_the_container(stack: Stack) -> None:
+    """Monitoring listens on 127.0.0.1 inside the container only; its port is not published (unit-tested)."""
+    health = stack.exec("nats", "wget", "-qO-", "http://127.0.0.1:8222/healthz?js-enabled-only=true")
+    assert health.returncode == 0 and '"ok"' in health.stdout, health.stdout + health.stderr
 
 
 def test_valkey_requires_its_password(stack: Stack) -> None:
@@ -231,7 +308,7 @@ def test_credentials_are_only_in_the_git_ignored_env_file(stack: Stack) -> None:
     secrets_in_env = [
         v
         for k, v in stack.credentials().items()
-        if k in {"REX_POSTGRES_PASSWORD", "REX_VALKEY_PASSWORD", "REX_S3_SECRET_KEY"}
+        if k in {"REX_POSTGRES_PASSWORD", "REX_VALKEY_PASSWORD", "REX_S3_SECRET_KEY", "REX_NATS_PASSWORD"}
     ]
     for path in (REPO / "infrastructure" / "compose").rglob("*"):
         if path.is_file():
@@ -247,6 +324,11 @@ def test_data_survives_down_and_up_but_not_reset(stack: Stack) -> None:
     access, secret = creds["REX_S3_ACCESS_KEY"], creds["REX_S3_SECRET_KEY"]
     assert s3_request(stack, "PUT", "/rex-persist", access=access, secret=secret)[0] == 200
     assert s3_request(stack, "PUT", "/rex-persist/kept.txt", b"kept", access, secret)[0] == 200
+    broker = nats_as_rex(stack)
+    stream = json.dumps({"name": "REX_PERSIST", "subjects": ["rex.persist.>"], "storage": "file"}).encode()
+    assert "error" not in broker.request("$JS.API.STREAM.CREATE.REX_PERSIST", stream)
+    assert broker.request("rex.persist.kept", b"kept").get("seq") == 1, "JetStream acknowledges the stored message"
+    broker.close()
     assert stack.script("down").returncode == 0
     assert stack.script("up").returncode == 0
     out = stack.exec(
@@ -254,3 +336,6 @@ def test_data_survives_down_and_up_but_not_reset(stack: Stack) -> None:
     )
     assert out.stdout.strip() == "42"
     assert s3_request(stack, "GET", "/rex-persist/kept.txt", access=access, secret=secret) == (200, b"kept")
+    broker = nats_as_rex(stack)
+    assert broker.request("$JS.API.STREAM.INFO.REX_PERSIST")["state"]["messages"] == 1
+    broker.close()
