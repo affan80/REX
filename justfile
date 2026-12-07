@@ -81,6 +81,11 @@ secrets:
 audit:
     python3 scripts/osv_scanner.py scan
 
+# Generate a CycloneDX SBOM for the repository's packages (issue #24). Installs Syft if needed, then scans.
+sbom:
+    python3 scripts/syft.py install
+    python3 scripts/syft.py scan
+
 # Install the git hooks: pre-commit (secrets, tracked files, ruff, import boundaries, oxlint), commit-msg (Conventional Commits) and pre-push (just guards).
 hooks:
     uv run pre-commit install
