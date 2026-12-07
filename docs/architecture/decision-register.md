@@ -10,7 +10,7 @@ one. A decision the owner took in person needs no ratification.
 | #3 | Identity provider (OIDC) | - | open | - |
 | #7 | Policy engine | [ADR-0009](../adr/0009-policy-engine.md) | accepted | Not needed: the owner decided in person on 2026-12-06 |
 | #8 | Execution-permit signing and revocation | [ADR-0010](../adr/0010-execution-permits.md) | accepted | Not needed: the owner decided in person on 2026-12-07 |
-| #12 | AI data classification and redaction | - | open | - |
+| #12 | AI data classification and redaction | [ADR-0012](../adr/0012-ai-data-classification-redaction.md) | accepted | Ratification pending: Tier B decision recorded under the owner's standing instruction on 2026-12-08; the owner can confirm or supersede it |
 
 When a Tier B ADR is accepted, the same pull request updates its row. When the owner ratifies or supersedes a decision,
 the pull request that records it updates the row too.
