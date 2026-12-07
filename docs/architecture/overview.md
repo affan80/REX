@@ -77,7 +77,7 @@ flowchart LR
     api --> policy
     api --> queue
     sched --> queue
-    sched -- "Signs execution permits (ADR #8)" --> queue
+    sched -- "Signs execution permits (PASETO v4.public, ADR-0010)" --> queue
     aigw -- "Official provider APIs only" --> gw
     integ -- "Outbound only" --> gw
 
@@ -135,11 +135,11 @@ Service boundaries: no service imports another service's private code; shared ty
 
 ## Open decisions shown on these diagrams
 
-| Element | Decision issue |
-|---|---|
-| Identity provider | #3 |
-| Sandbox technology | #6 |
-| Execution-permit signing and revocation | #8 |
-| PC 3 VPN role | #9 |
-| AI data classification and redaction | #12 |
-| External-target authorization proof | #13 |
+| Element | Decision issue | Status |
+|---|---|---|
+| Identity provider | #3 | open |
+| Sandbox technology | #6 | open |
+| Execution-permit signing and revocation | #8 | decided in [ADR-0010](../adr/0010-execution-permits.md): PASETO v4.public over Ed25519, single-use `jti` and key-epoch revocation |
+| PC 3 VPN role | #9 | open |
+| AI data classification and redaction | #12 | open |
+| External-target authorization proof | #13 | open |
