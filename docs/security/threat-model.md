@@ -1,6 +1,16 @@
 # REX threat model and security test plan
 
-Status: v1, issue #40. This is a design document. The tests it names are **planned**: each one is implemented by the issue that builds the code it protects, and none exists yet in `tests/security/`.
+Status: v1 (originally issue #40), reviewed for issue #99 on 2026-12-08. This is a **target-design threat model**, not a deployment attestation or proof that a mitigation is implemented. The matrix below preserves the original planned-coverage map; each named test and mitigation must be checked against the current source before being treated as implemented.
+
+## 0. Current implementation inventory
+
+The repository now contains security-related tests and CI controls. The blanket statement that no security tests exist is obsolete.
+
+- **Runtime/security behaviour with source-level evidence:** `tests/security/test_logging.py` exercises secret redaction through the logging pipeline; `tests/security/test_project_isolation.py` exercises PostgreSQL row-level security with a real database when `REX_STACK_TESTS=1`.
+- **Repository and supply-chain guardrails:** CI runs secret scanning, dependency vulnerability scanning, dependency review, repository/documentation guards and pull-request policy checks. These protect the repository and build pipeline; they do not provide runtime isolation for artifacts or workers.
+- **Test-reference traceability:** an exact path-and-function-name comparison of the distinct test references in the original matrix found **2 exact matches among 52 references**. This is a documentation traceability result, not a coverage percentage: tests may exist under different names, and a matching name alone does not prove the claimed mitigation.
+- **Not established by this inventory:** a deployed worker sandbox, PC 3 egress gateway, execution-permit enforcement, evidence-signing lifecycle, or production AI gateway. The README and the security review record these as unimplemented architectural controls.
+
 
 REX stores, analyses and reports on **hostile** artifacts (malware, firmware, exploits) and sends redacted context to AI providers, in a **public** repository with a sole maintainer. The threat model asks one question per boundary: *what can an attacker who controls the content on this side do to the other side?*
 
@@ -11,7 +21,7 @@ REX stores, analyses and reports on **hostile** artifacts (malware, firmware, ex
 - **Scope:** the target architecture in [`overview.md`](../architecture/overview.md) (PC 1, PC 2, PC 3), the AI path, and the repository and CI that build it. Technology is not assumed where the choice is still open (ADR issues #3 to #13): mitigations name a *role* (for example "sandbox", "policy engine"), never a product.
 - **Method:** [STRIDE](https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats) (spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege) applied to each trust boundary.
 - **AI-specific threats** are cross-checked against the OWASP GenAI Security Project's [Top 10 for LLM Applications (2026 edition)](https://genai.owasp.org/announcement/owasp-genai-security-project-unveils-2026-top-10-for-llm-applications-new-agent-control-standard-and-sponsors-as-community-tops-30000-members/) and [Top 10 for Agentic Applications (2026)](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications/), and against [MITRE ATLAS](https://atlas.mitre.org/), which now releases monthly (version `YYYY.MM`). Re-check them at each review (§8), because all three change quickly.
-- **Hard rules:** numbered 1 to 14 as the repository already cites them (see [`overview.md`](../architecture/overview.md), [ADR-0001](../adr/0001-record-architecture-decisions.md) and [ADR-0002](../adr/0002-monorepo-workspace-tooling.md)). The authoritative text will be `CLAUDE.md` (#35). Until it lands, the one-line summaries in §6 are reconstructed from those references and **the owner should confirm their wording**.
+- **Hard rules:** numbered 1 to 14 and summarized in [`CLAUDE.md`](../../CLAUDE.md). That file itself says its wording is reconstructed and awaiting owner review (#35); the matrix summaries are aligned to it for consistency, not treated as owner-ratified policy. If the owner supplies different wording, the owner's wording wins.
 
 ## 2. Assets and attackers
 
@@ -58,7 +68,7 @@ Trust flows one way. PC 2 returns raw results; the evidence service on PC 1 hash
 
 ## 5. Threats per boundary
 
-Columns: **T** = threat id, **S** = STRIDE category, **Rules** = hard rules (§6) that the mitigation enforces. Test ids are `tests/security/<file>.py::<test>`; all are planned.
+Columns: **T** = threat id, **S** = STRIDE category, **Rules** = hard rules (§6) that the target mitigation is intended to enforce. The mitigation column describes a design requirement, not a verified deployed control. Test identifiers are references from the original coverage plan; consult §0 and the issue #99 review register before treating any reference as implemented.
 
 ### B1: User ↔ API
 
@@ -138,7 +148,7 @@ The evidence service (PC 1) sits behind B3 and B5:
 
 ## 6. Rule-to-test matrix
 
-Every hard rule maps to at least one planned test below. `scripts/check_docs.py` fails if a rule 1 to 14 has no row here, or a row names no test as `` `tests/security/<file>.py::<test>` ``.
+Every hard rule maps to at least one test reference in this planned-coverage matrix. `scripts/check_docs.py` validates matrix structure and the presence of syntactically valid test references; it does **not** verify that the referenced file/function exists or that the test proves the mitigation. See §0 for the current exact-reference audit.
 
 | Rule | Summary | Threats | Planned tests |
 |---|---|---|---|
@@ -159,7 +169,7 @@ Every hard rule maps to at least one planned test below. `scripts/check_docs.py`
 
 ## 7. Security test plan
 
-- **Location:** `tests/security/`, one file per area named in §5. Nothing is created there until the owning issue is built.
+- **Location:** `tests/security/` contains a mix of implemented security regression tests and planned test areas. A file or function named in this document must be checked against the current tree and its behaviour before being marked implemented.
 - **Rule for every test:** it must fail without the mitigation (CONTRIBUTING §5) and exercise real behaviour with controlled inputs. No mocks standing in for the control under test.
 - **Fixtures:** hostile-looking inputs (archive bombs, secret-shaped tokens, traversal paths) are **generated at test time** in a temporary directory. Nothing hostile is committed, and no real malware is ever used, not even the EICAR test file, which trips antivirus on developer machines.
 - **Where each test runs:**
@@ -172,11 +182,11 @@ Every hard rule maps to at least one planned test below. `scripts/check_docs.py`
 | AI-gateway injection suites | A stub provider with scripted hostile replies | Every pull request; live-provider runs only manually |
 
 - **Ownership:** each planned test is a task on the issue that builds its control. When that issue merges, the matching row in §5 and §6 gets its test path confirmed or corrected in the same pull request.
-- **Gate:** #44 must not close while any rule in §6 has a planned test that was neither implemented nor deliberately deferred in writing on its issue. #99 (security review of REX itself) re-reads this model and tries to break it.
+- **Gate:** #44 must not close while any rule in §6 has a planned test that was neither implemented nor deliberately deferred in writing on its issue. #99 (security review of REX itself) re-reads this model and tries to break it. A green repository CI run does not clear runtime controls that have not been built or exercised in the lab.
 
 ## 8. Assumptions, gaps and review
 
-- The wording of hard rules 1 to 14 is reconstructed (§1). Rule 9 is read as covering secrets in prompts, code and logs, and rule 13 as per-package contract versioning; the owner should correct these if `CLAUDE.md` says otherwise.
+- The wording of hard rules 1 to 14 follows `CLAUDE.md` (§1). `CLAUDE.md` remains explicitly reconstructed and awaiting owner review; rule summaries here are not a substitute for owner ratification.
 - Technology-specific mitigations (sandbox, identity provider, VPN role) are deliberately open and land with ADRs #3 to #13. Each such ADR must update the threats it affects. Object storage ([ADR-0007](../adr/0007-object-storage-product.md)), the message broker ([ADR-0008](../adr/0008-message-broker.md)), authorization ([ADR-0009](../adr/0009-policy-engine.md)), execution permits ([ADR-0010](../adr/0010-execution-permits.md)), the risk/severity matrix ([ADR-0011](../adr/0011-risk-severity-matrix.md)) and AI data classification/redaction ([ADR-0012](../adr/0012-ai-data-classification-redaction.md)) are decided. ADRs 0007 to 0010 affect threat rows B1-1, B1-3, B2-2, B2-4, B3-2, B3-3, B3-6, B4-2 and B4-4; ADR-0011 enforces rule 1 and rule 8 on the severity path (condition 8); ADR-0012 affects B5-2, B5-3 and B5-6 (a four-level classification scheme, first-party redaction on PC 1, fail-closed, per-project context, and redacted-prompt-hash recording).
 - Known residual risk: a zero-day in an analysis tool plus a sandbox escape gives A3 a foothold in PC 2. The design limits the damage (no credentials, no keys, no egress except PC 3, one project per job) but does not claim to prevent the escape.
 - **Review:** revisit this document when a trust boundary changes, when an ADR changes a mitigation, after any security incident, and at least once per phase. At each review, re-check OWASP LLM and Agentic Top 10 and the current MITRE ATLAS release for new techniques.

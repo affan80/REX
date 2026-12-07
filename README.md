@@ -527,18 +527,25 @@ REX is intended to handle potentially hostile files. Until the isolated worker a
 - Do not send sensitive or unclassified artifacts to AI providers.
 - Do not point tools at external systems unless you have explicit authorization and the relevant REX safeguards are implemented.
 
+### Current security posture
+
+The security review in [docs/security/security-review.md](docs/security/security-review.md) records the source-level findings, verified repository controls, open architectural blockers and development-stage risk disposition. The review does not certify REX as production-ready.
+
+The repository has implemented security tests and CI guardrails, but these do not provide the missing runtime trust boundaries. In particular, the worker sandbox, PC 3 network gateway, execution-permit enforcement, authoritative evidence-signing lifecycle and AI gateway remain unimplemented. Do not use REX as a production malware-analysis environment or process hostile artifacts, customer data or external targets until the relevant controls are implemented and independently validated.
+
+A green `CI passed` result verifies the configured repository checks for that commit. It does **not** validate an unimplemented sandbox, worker isolation, network gateway, permit protocol, evidence-signing workflow or AI boundary. The threat model's rule-to-test matrix is a planned coverage map; the docs guard checks its structure and references, not whether every referenced test exists or proves the intended mitigation.
+
 ### Security reporting
 
 Please do not disclose vulnerabilities in public issues. Follow [SECURITY.md](SECURITY.md) for private vulnerability reporting.
 
 Relevant security documentation:
 
+- [Security review and triage register](docs/security/security-review.md)
 - [Threat model](docs/security/threat-model.md)
 - [Dependency licence policy](docs/security/dependency-licenses.md)
 - [Dependency scanning](docs/security/dependency-scanning.md)
 - [Secret scanning](docs/security/secret-scanning.md)
-
-The threat model includes planned mitigations and planned tests for controls that have not yet been implemented. A test name appearing in that document is not evidence that the corresponding control is already present.
 
 ---
 
@@ -586,6 +593,7 @@ Examples of unresolved decisions include the identity provider, sandbox technolo
 | [Architecture decisions](docs/adr/README.md) | ADR index, status and decision process |
 | [Decision register](docs/architecture/decision-register.md) | Security/privacy decisions awaiting owner ratification |
 | [Threat model](docs/security/threat-model.md) | Trust-boundary threats, hard rules, mitigations and test plan |
+| [Security review](docs/security/security-review.md) | Current source-level findings, verified controls, open blockers and risk disposition |
 | [API documentation](docs/api/README.md) | OpenAPI contract, errors, pagination and compatibility |
 | [Database guide](database/README.md) | Migration ownership, checksums, timeouts and expand/contract changes |
 | [Infrastructure guide](infrastructure/README.md) | Deployment and operations layout |
