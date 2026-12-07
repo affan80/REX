@@ -24,7 +24,7 @@ def test_accepted_risks_are_development_only() -> None:
 
 def test_review_separates_verified_controls_from_unimplemented_controls() -> None:
     review = SECURITY_REVIEW.read_text(encoding="utf-8")
-    assert "## Verified repository controls" in review
+    assert "## 3. Verified repository controls" in review
     assert "## Unimplemented architectural controls" in review
     assert "## 7. Review limitations" in review
     assert "Daybreak" in review
