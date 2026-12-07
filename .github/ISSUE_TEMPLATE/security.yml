@@ -1,0 +1,25 @@
+name: Security report
+description: Request a private channel for reporting a vulnerability. Do not publish exploit details here.
+title: "security: private disclosure channel request"
+labels: ["security"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not disclose the vulnerability, affected secrets, exploit steps, payloads or proof-of-concept here.**
+        Use the repository's Security tab and private vulnerability reporting instead. This public template is only
+        for requesting a private disclosure channel when that feature is unavailable.
+  - type: textarea
+    id: contact
+    attributes:
+      label: Safe contact request
+      description: Provide only a non-sensitive way for the maintainer to contact you. Do not include vulnerability details.
+    validations:
+      required: true
+  - type: checkboxes
+    id: acknowledgement
+    attributes:
+      label: Disclosure safety
+      options:
+        - label: I have not included vulnerability details, secrets, payloads or exploit instructions.
+          required: true
