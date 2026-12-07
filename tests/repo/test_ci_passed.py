@@ -108,9 +108,7 @@ def test_a_new_job_must_succeed_until_the_script_says_it_may_be_skipped() -> Non
 
 def test_the_issue_19_crash_fails_the_gate() -> None:
     # ci_changes.py crashed: change detection failed with no outputs, so every area job was skipped.
-    context = needs(
-        {"changes": "failure", "guards": "skipped", "python": "skipped", "typescript": "skipped"}
-    )
+    context = needs({"changes": "failure", "guards": "skipped", "python": "skipped", "typescript": "skipped"})
     context["changes"]["outputs"] = {}
     found = codes(ci.problems(context, "pull_request"))
     assert ("changes", "CI-FAILED") in found
