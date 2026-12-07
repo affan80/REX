@@ -4,7 +4,7 @@ REX is an AI-assisted reverse-engineering and security-research platform. Users 
 
 > **AI is a helper, never proof. Evidence is proof.** A finding must link to evidence; AI claims or Council agreement alone are never enough.
 
-This page shows the target architecture as [C4](https://c4model.com/) diagrams (level 1: context, level 2: containers). Diagrams use Mermaid `flowchart` with C4 notation because Mermaid's dedicated C4 diagram type is still experimental. Boxes marked **ADR #N** are deliberately open decisions: they are drawn by role only, and the technology is chosen in that ADR, never assumed here.
+This page shows the target architecture as [C4](https://c4model.com/) diagrams (level 1: context, level 2: containers). Diagrams use Mermaid `flowchart` with C4 notation because Mermaid's dedicated C4 diagram type is still experimental. Boxes marked with an ADR identify decisions recorded in the corresponding architecture decision record.
 
 ## Level 1 — System context
 
@@ -15,7 +15,7 @@ flowchart TB
 
     rex["<b>REX</b><br/>[Software system]<br/>Stores and identifies artifacts, runs isolated analysis,<br/>records signed evidence, produces findings and reports"]
 
-    idp["<b>Identity provider</b><br/>[External system, OIDC]<br/>ADR #3"]
+    idp["<b>Identity provider</b><br/>[Keycloak, OIDC provider]<br/>ADR-0013"]
     ai["<b>AI model providers</b><br/>[External systems]<br/>Official APIs only"]
     feeds["<b>Vulnerability and rule feeds</b><br/>[External systems]<br/>e.g. vulnerability databases"]
     targets["<b>Authorized external targets</b><br/>[External systems]<br/>Only with verified authorization, ADR #13"]
@@ -137,7 +137,7 @@ Service boundaries: no service imports another service's private code; shared ty
 
 | Element | Decision issue | Status |
 |---|---|---|
-| Identity provider | #3 | open |
+| Identity provider | #3 | decided: Keycloak (ADR-0013) |
 | Sandbox technology | #6 | open |
 | Execution-permit signing and revocation | #8 | decided in [ADR-0010](../adr/0010-execution-permits.md): PASETO v4.public over Ed25519, single-use `jti` and key-epoch revocation |
 | PC 3 VPN role | #9 | open |
