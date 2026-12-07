@@ -33,6 +33,6 @@ uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
 | [0009](0009-policy-engine.md) | Authorize with a typed, deny-by-default decision table in Python behind one decide() interface, with Cedar as the named upgrade | accepted | #7 |
 | [0010](0010-execution-permits.md) | Sign single-use execution permits as PASETO v4.public over Ed25519, verify them outside the worker, and revoke by key epoch | accepted | #8 |
 | [0011](0011-risk-severity-matrix.md) | Score findings on a REX five-level severity scale, derived from CVSS v4.0 for vulnerabilities and an analyst rubric otherwise, with EPSS as a CVE-only prioritization overlay | accepted | #11 |
-| [0012](0012-ai-data-classification-redaction.md) | Classify AI-bound context with a REX four-level scheme and redact with extended first-party patterns, fail closed, with Presidio as the named upgrade once it supports Python 3.15 | accepted | #12 |
+| [0012](0012-ai-data-classification-redaction.md) | Classify AI-bound context with a REX four-level scheme and redact with extended first-party patterns, fail closed, with Presidio as the named upgrade once it supports Python 3.15 | accepted | #12 |\n| [0013](0013-keycloak-oidc-identity-provider.md) | Use Keycloak as the OIDC identity provider for users and service identities | accepted | #3 |
 
 <!-- adr-index:end -->
