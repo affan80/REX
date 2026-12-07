@@ -1,4 +1,4 @@
-""" `CI passed` is the one required check on dev; a skipped guard must fail it, never pass it (issue #135).
+"""`CI passed` is the one required check on dev; a skipped guard must fail it, never pass it (issue #135).
 
 `scripts/ci_passed.py` decides the check from the result of every job it waits for (GitHub's `needs` context,
 passed as JSON). These tests run the real script on the shapes GitHub sends, and check that the workflow and the
