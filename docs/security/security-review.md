@@ -15,7 +15,7 @@ Those controls do **not** make REX a safe malware-analysis or production platfor
 
 No confirmed exploitable runtime vulnerability was established by this source-level review. That is a bounded statement, not a clean bill of health: no dynamic test of a deployed REX environment or external automated security scan was completed.
 
-**Risk decision:** the current gaps are accepted only as explicit development-stage limitations under the restrictions in [Accepted development-stage risks](#accepted-development-stage-risks). They are **not accepted for production**, customer data, hostile artifact execution, or external-target testing. **Production readiness remains blocked.**
+**Risk decision:** the current gaps are accepted only as explicit development-stage limitations under the restrictions in [Accepted development-stage risks](#5-accepted-development-stage-risks). They are **not accepted for production**, customer data, hostile artifact execution, or external-target testing. **Production readiness remains blocked.**
 
 ## 1. Scope and method
 
