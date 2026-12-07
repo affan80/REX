@@ -7,7 +7,7 @@ one. A decision the owner took in person needs no ratification.
 
 | Issue | Decision | ADR | Status | Ratification |
 |---|---|---|---|---|
-| #3 | Identity provider (OIDC) | - | open | - |
+| #3 | Identity provider (OIDC) | [ADR-0013](../adr/0013-keycloak-oidc-identity-provider.md) | accepted | Not needed: the owner selected Keycloak in person on 2026-12-08 |
 | #7 | Policy engine | [ADR-0009](../adr/0009-policy-engine.md) | accepted | Not needed: the owner decided in person on 2026-12-06 |
 | #8 | Execution-permit signing and revocation | [ADR-0010](../adr/0010-execution-permits.md) | accepted | Not needed: the owner decided in person on 2026-12-07 |
 | #12 | AI data classification and redaction | [ADR-0012](../adr/0012-ai-data-classification-redaction.md) | accepted | Ratification pending: Tier B decision recorded under the owner's standing instruction on 2026-12-08; the owner can confirm or supersede it |
