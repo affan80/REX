@@ -93,6 +93,17 @@ The CI workflow defines the required `CI passed` aggregate and treats skipped gu
 - **Governance:** REX-SEC-07 requires owner confirmation.
 - **Tooling limitation:** REX-SEC-08 is not assessed due to access denial.
 
+## Unimplemented architectural controls
+
+The following controls are design requirements, not deployed protections in the current repository:
+
+- **Artifact execution boundary:** isolated workers, selected sandbox technology, per-job disposable execution and resource enforcement.
+- **Network boundary:** PC 3 gateway, network-level default-deny egress, destination validation and traffic budgets.
+- **Job/evidence trust:** worker identity, single-use execution-permit verification, authoritative evidence re-hashing and signing.
+- **AI boundary:** implemented AI gateway, fail-closed data classification/redaction, project-isolated context and adversarial prompt-injection tests.
+
+These remain production blockers. The detailed finding IDs, evidence and follow-ups are in §4; this section exists to make the implementation gap explicit and easy to discover.
+
 ## 5. Accepted development-stage risks
 
 The repository owner approved Approach A and the following bounded risk disposition for issue #99:
