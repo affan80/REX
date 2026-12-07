@@ -1,0 +1,54 @@
+name: SBOM
+
+# CycloneDX SBOM for the repository's packages, generated with Syft (issue #24). Uploaded as a workflow
+# artifact on pull requests, pushes to dev/main, and weekly. Image SBOMs are deferred until #27 produces
+# container images; release attachment is deferred to #31 (release workflow), which owns the
+# write-permission step. This workflow is separate from ci.yml so it does not block the `CI passed` gate:
+# SBOM generation is a supply-chain reporting concern, not a quality gate.
+#
+# Supply-chain rules enforced by scripts/check_workflows.py: no default permissions, every action pinned
+# to a commit SHA, superseded runs cancelled, and no secrets for fork pull requests.
+
+on:
+  pull_request:
+    paths:
+      - "uv.lock"
+      - "pnpm-lock.yaml"
+      - "services/api/Dockerfile"
+      - "infrastructure/compose/compose.yaml"
+      - "scripts/syft.py"
+      - ".github/workflows/sbom.yml"
+  push:
+    branches: [dev, main]
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sbom-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Package SBOM (CycloneDX)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Syft
+        run: python3 scripts/syft.py install
+      - name: Generate the package SBOM
+        run: python3 scripts/syft.py scan
+      - name: Upload the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rex-sbom-packages
+          path: build/sbom/packages.cdx.json
+          if-no-files-found: error
+          retention-days: 30
