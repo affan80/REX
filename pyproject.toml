@@ -19,7 +19,7 @@ dev = [
     "ruff==0.17.6",
     "mypy==2.4.1",
     "pre-commit==4.7.0",
-    "datamodel-code-generator==0.107.0",
+    "datamodel-code-generator==0.108.0",
     "jsonschema==4.26.0",
     "rfc3339-validator==0.1.4",
     "opentelemetry-sdk==1.45.3",
