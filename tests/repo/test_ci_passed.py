@@ -1,4 +1,4 @@
-"""`CI passed` is the one required check on dev; a skipped guard must fail it, never pass it (issue #135).
+""" `CI passed` is the one required check on dev; a skipped guard must fail it, never pass it (issue #135).
 
 `scripts/ci_passed.py` decides the check from the result of every job it waits for (GitHub's `needs` context,
 passed as JSON). These tests run the real script on the shapes GitHub sends, and check that the workflow and the
@@ -33,8 +33,7 @@ def needs(results: dict[str, str | None] | None = None, **areas: str) -> dict:
     """A `needs` context as GitHub reports it: every job succeeded, Python changed, TypeScript did not."""
     outputs = {"all": "false", "python": "true", "typescript": "false", "docs": "false", "areas": "[]", **areas}
     context = {
-        job: {"result": "success", "outputs": {}}
-        for job in [*GUARDS, "dependency-review", "pr-title", "python"]
+        job: {"result": "success", "outputs": {}} for job in [*GUARDS, "dependency-review", "pr-title", "python"]
     }
     context["typescript"] = {"result": "skipped", "outputs": {}}
     context["changes"]["outputs"] = outputs
@@ -109,7 +108,9 @@ def test_a_new_job_must_succeed_until_the_script_says_it_may_be_skipped() -> Non
 
 def test_the_issue_19_crash_fails_the_gate() -> None:
     # ci_changes.py crashed: change detection failed with no outputs, so every area job was skipped.
-    context = needs({"changes": "failure", "guards": "skipped", "python": "skipped", "typescript": "skipped"})
+    context = needs(
+        {"changes": "failure", "guards": "skipped", "python": "skipped", "typescript": "skipped"}
+    )
     context["changes"]["outputs"] = {}
     found = codes(ci.problems(context, "pull_request"))
     assert ("changes", "CI-FAILED") in found
