@@ -32,5 +32,6 @@ uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
 | [0008](0008-message-broker.md) | Carry jobs and events on NATS JetStream, with PostgreSQL as the source of truth and consume-only worker identities | accepted | #5 |
 | [0009](0009-policy-engine.md) | Authorize with a typed, deny-by-default decision table in Python behind one decide() interface, with Cedar as the named upgrade | accepted | #7 |
 | [0010](0010-execution-permits.md) | Sign single-use execution permits as PASETO v4.public over Ed25519, verify them outside the worker, and revoke by key epoch | accepted | #8 |
+| [0011](0011-risk-severity-matrix.md) | Score findings on a REX five-level severity scale, derived from CVSS v4.0 for vulnerabilities and an analyst rubric otherwise, with EPSS as a CVE-only prioritization overlay | accepted | #11 |
 
 <!-- adr-index:end -->
