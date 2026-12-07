@@ -9,10 +9,10 @@ The project's hard rules (untrusted input, deny-by-default, evidence over AI cla
 | Branch | Purpose | How it changes |
 |---|---|---|
 | `dev` | **Default branch.** All work integrates here. | Pull requests only. **Squash merge**. Linear history. |
-| `main` | Release branch. Always a released state of `dev`. | Pull requests **from `dev` only**, with a **merge commit**. |
+| `main` | Release branch. Always a released state of `dev`. | Pull requests **from `dev` only**, using **rebase merge** to preserve linear history. |
 | `<type>/<issue>-<slug>` | One branch per issue, e.g. `feat/21-secret-scanning`, `docs/39-contribution-rules` | Created from the latest `origin/dev`. Deleted after merge. |
 
-- **Every pull request targets `dev`.** The only exception is a release PR from `dev` into `main`.
+- **Every pull request targets `dev`.** The only exception is a release PR from `dev` into `main`; use rebase merge so `main` stays linear.
 - Never push directly to `dev` or `main`. Never force-push them.
 - `<type>` is one of the commit types in §4.
 
@@ -55,7 +55,7 @@ Some choices are deliberately open: identity provider, broker, sandbox technolog
 
 ## 4. Commits and pull-request titles
 
-Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Pull-request titles follow the same format, and the squash commit on `dev` must use the PR title as its subject (set it when you merge until the repository default is changed in #32).
+Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Pull-request titles follow the same format, and the squash commit on `dev` must use the PR title as its subject. GitHub validates PR titles in CI.
 
 ```
 <type>(<optional scope>): <imperative summary, lower case, no period>
@@ -232,4 +232,4 @@ AI coding agents follow the same rules as people, plus these:
 
 ## 10. Reporting security problems
 
-Don't open a public issue for a vulnerability. Use GitHub's **private vulnerability reporting** (Security tab → *Report a vulnerability*); it is enabled for this repository. A `SECURITY.md` with the full policy lands with #32.
+Don't open a public issue for a vulnerability. Use GitHub's **private vulnerability reporting** (Security tab → *Report a vulnerability*) when it is enabled. Do not disclose vulnerability details in a public issue. If private reporting is unavailable, contact the repository owner privately to arrange a secure channel; do not send exploit details over a public channel.

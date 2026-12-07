@@ -32,7 +32,7 @@ EVENTS = ["pull_request", "push", "workflow_dispatch"]
 def needs(results: dict[str, str | None] | None = None, **areas: str) -> dict:
     """A `needs` context as GitHub reports it: every job succeeded, Python changed, TypeScript did not."""
     outputs = {"all": "false", "python": "true", "typescript": "false", "docs": "false", "areas": "[]", **areas}
-    context = {job: {"result": "success", "outputs": {}} for job in [*GUARDS, "dependency-review", "python"]}
+    context = {job: {"result": "success", "outputs": {}} for job in [*GUARDS, "dependency-review", "pr-title", "python"]}
     context["typescript"] = {"result": "skipped", "outputs": {}}
     context["changes"]["outputs"] = outputs
     for job, result in (results or {}).items():
