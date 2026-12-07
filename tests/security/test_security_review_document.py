@@ -26,5 +26,5 @@ def test_review_separates_verified_controls_from_unimplemented_controls() -> Non
     review = SECURITY_REVIEW.read_text(encoding="utf-8")
     assert "## Verified repository controls" in review
     assert "## Unimplemented architectural controls" in review
-    assert "## Review limitations" in review
+    assert "## 7. Review limitations" in review
     assert "Daybreak" in review
