@@ -1,0 +1,17 @@
+# Sensitive paths request owner review.
+# Add a second trusted reviewer with write access before requiring CODEOWNER approval:
+# a pull request author cannot approve their own pull request.
+**/auth/** @affan80
+**/authentication/** @affan80
+**/authorization.py @affan80
+**/crypto/** @affan80
+**/signing/** @affan80
+**/sandbox/** @affan80
+**/network-gateway/** @affan80
+**/validation/** @affan80
+**/validators/** @affan80
+scripts/check_pr_policy.py @affan80
+scripts/check_pr_title.py @affan80
+.github/workflows/ @affan80
+.github/CODEOWNERS @affan80
+SECURITY.md @affan80

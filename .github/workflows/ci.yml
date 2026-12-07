@@ -213,13 +213,30 @@ jobs:
       - name: Test
         run: just test-ts
 
+  # Enforce Conventional Commit syntax for pull request titles. Pass the untrusted title through env.
+  pr-title:
+    name: Pull request title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate Conventional Commit title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: python3 scripts/check_pr_title.py
+
   # The one required check: the dev ruleset requires `CI passed`, reported by GitHub Actions (#32, #135).
   # scripts/ci_passed.py decides it from every job's result. A failed or cancelled job fails it, and so does a job
   # skipped where it must run: a guard (a skipped guard is a failure), dependency review on a pull request, or a
   # quality gate whose area changed. Jobs skipped because their area did not change are fine.
   ci-ok:
     name: CI passed
-    needs: [changes, guards, pr-policy, secrets, dependencies, dependency-review, python, typescript]
+    needs: [changes, guards, pr-policy, secrets, dependencies, dependency-review, pr-title, python, typescript]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

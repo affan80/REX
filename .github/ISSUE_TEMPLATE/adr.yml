@@ -1,0 +1,29 @@
+name: Architecture decision (ADR)
+description: Propose an architecture decision for owner review.
+title: "docs(adr): "
+labels: ["adr"]
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and constraints
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options and trade-offs
+    validations:
+      required: true
+  - type: textarea
+    id: recommendation
+    attributes:
+      label: Recommendation
+    validations:
+      required: true
+  - type: textarea
+    id: consequences
+    attributes:
+      label: Consequences and migration
+    validations:
+      required: true

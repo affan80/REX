@@ -32,7 +32,9 @@ EVENTS = ["pull_request", "push", "workflow_dispatch"]
 def needs(results: dict[str, str | None] | None = None, **areas: str) -> dict:
     """A `needs` context as GitHub reports it: every job succeeded, Python changed, TypeScript did not."""
     outputs = {"all": "false", "python": "true", "typescript": "false", "docs": "false", "areas": "[]", **areas}
-    context = {job: {"result": "success", "outputs": {}} for job in [*GUARDS, "dependency-review", "python"]}
+    context = {
+        job: {"result": "success", "outputs": {}} for job in [*GUARDS, "dependency-review", "pr-title", "python"]
+    }
     context["typescript"] = {"result": "skipped", "outputs": {}}
     context["changes"]["outputs"] = outputs
     for job, result in (results or {}).items():
@@ -67,11 +69,12 @@ def test_a_failed_or_cancelled_job_fails(job: str, result: str) -> None:
     assert (job, "CI-FAILED") in codes(ci.problems(needs({job: result}), "pull_request"))
 
 
-def test_dependency_review_may_be_skipped_only_outside_pull_requests() -> None:
-    skipped = needs({"dependency-review": "skipped"})
+@pytest.mark.parametrize("job", ["dependency-review", "pr-title"])
+def test_pull_request_only_jobs_may_be_skipped_only_outside_pull_requests(job: str) -> None:
+    skipped = needs({job: "skipped"})
     assert ci.problems(skipped, "push") == []
     assert ci.problems(skipped, "workflow_dispatch") == []
-    assert codes(ci.problems(skipped, "pull_request")) == [("dependency-review", "CI-SKIPPED")]
+    assert codes(ci.problems(skipped, "pull_request")) == [(job, "CI-SKIPPED")]
 
 
 def test_a_quality_gate_may_be_skipped_only_when_its_area_did_not_change() -> None:
