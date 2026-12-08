@@ -24,17 +24,25 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 RULES_DIR = REPO / ".semgrep" / "rules"
 FIXTURES_DIR = REPO / "tests" / "security" / "semgrep" / "fixtures"
-SEMGREP_VERSION = "1.188.0"
+# semgrep 1.188.0 crashes on Python 3.15 (engine killed, thread-creation failure in the
+# OCaml runtime); 1.67.0 is the latest release that runs cleanly on 3.15.2. Both are LGPL-2.1
+# (dev-tool exception). Update only after confirming the crash is fixed upstream.
+SEMGREP_VERSION = "1.67.0"
 
 
 def _uvx_cmd() -> list[str] | None:
-    """Return the semgrep command via uvx, or None if uvx is not on PATH."""
+    """Return the semgrep command via uvx, or None if uvx is not on PATH.
+
+    The Python version is pinned to 3.12 for the semgrep tool env: semgrep's OCaml core
+    has a thread-creation crash on Python 3.15. uvx defaults to the system Python, which
+    on REX CI is 3.15.2, so --python 3.12 is required for the semgrep process to start.
+    """
     uvx = shutil.which("uvx") or shutil.which("uv")
     if uvx is None:
         return None
     if Path(uvx).name == "uv":
-        return [uvx, "tool", "run", "--from", f"semgrep=={SEMGREP_VERSION}", "semgrep"]
-    return [uvx, "--from", f"semgrep=={SEMGREP_VERSION}", "semgrep"]
+        return [uvx, "tool", "run", "--from", f"semgrep=={SEMGREP_VERSION}", "--python", "3.12", "semgrep"]
+    return [uvx, "--from", f"semgrep=={SEMGREP_VERSION}", "--python", "3.12", "semgrep"]
 
 
 @pytest.fixture(scope="module")
@@ -54,9 +62,14 @@ def semgrep() -> list[str]:
 
 
 def _run_semgrep(cmd: list[str], config: Path, target: Path, cwd: Path | None = None) -> dict[str, Any]:
-    """Run semgrep and return the parsed JSON output. Exit codes 0 (no findings) and 1 (findings) are OK."""
+    """Run semgrep and return the parsed JSON output. Exit codes 0 (no findings) and 1 (findings) are OK.
+
+    The config path is passed as an absolute path because the rule's ``paths.include`` is
+    relative to the scan root, and when ``cwd`` is a temp dir (rule 2 tests) a relative
+    config path would not resolve.
+    """
     result = subprocess.run(
-        cmd + ["--config", str(config), "--json", "--quiet", "-j", "1", str(target)],
+        cmd + ["--config", str(config.resolve()), "--json", "--quiet", "-j", "1", str(target)],
         capture_output=True,
         text=True,
         timeout=180,

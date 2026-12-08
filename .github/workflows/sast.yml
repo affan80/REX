@@ -69,7 +69,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Semgrep
-        run: pipx install semgrep==1.188.0
+        # semgrep 1.188.0 crashes on Python 3.15 (OCaml thread-creation failure);
+        # 1.67.0 is the latest release that runs cleanly on 3.15.
+        run: pipx install semgrep==1.67.0
       - name: Run Semgrep with REX custom rules
         run: |
           mkdir -p build/semgrep
