@@ -56,9 +56,7 @@ def validate_tag(ref: str, protected: str, commit_on_main: bool) -> str:
 
 
 def git(root: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
-    )
+    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
     if result.returncode:
         detail = result.stderr.strip() or result.stdout.strip()
         raise ReleaseError(f"REL-GIT git {' '.join(args)} failed: {detail}")
@@ -102,7 +100,19 @@ def changelog_text(root: Path, tag: str) -> str:
         prefix = f"**{scope}:** " if scope else ""
         groups.setdefault(label, []).append(f"- {prefix}{description}")
     lines = [f"# {tag}", ""]
-    order = ["Breaking", "Added", "Fixed", "Changed", "Performance", "Reverted", "Documentation", "Build", "CI", "Tests", "Maintenance"]
+    order = [
+        "Breaking",
+        "Added",
+        "Fixed",
+        "Changed",
+        "Performance",
+        "Reverted",
+        "Documentation",
+        "Build",
+        "CI",
+        "Tests",
+        "Maintenance",
+    ]
     for label in order:
         entries = sorted(groups.get(label, []), key=str.casefold)
         if entries:
@@ -172,10 +182,16 @@ def release_preflight(root: Path) -> list[str]:
         elif api_major is not None and int(version.split(".")[0]) != api_major:
             problems.append("TypeScript SDK major does not match the API major")
         repository = ts.get("repository")
-        repository_url = repository if isinstance(repository, str) else repository.get("url", "") if isinstance(repository, dict) else ""
+        repository_url = (
+            repository
+            if isinstance(repository, str)
+            else repository.get("url", "")
+            if isinstance(repository, dict)
+            else ""
+        )
         if "github.com/affan80/REX" not in str(repository_url):
             problems.append("TypeScript SDK repository metadata must point to https://github.com/affan80/REX")
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+    except OSError, UnicodeDecodeError, json.JSONDecodeError:
         problems.append("packages/typescript-sdk/package.json is missing or invalid")
 
     py_path = root / "packages/python-sdk/pyproject.toml"
@@ -192,7 +208,7 @@ def release_preflight(root: Path) -> list[str]:
             problems.append("Python SDK project.version is not stable SemVer")
         elif api_major is not None and int(version.split(".")[0]) != api_major:
             problems.append("Python SDK major does not match the API major")
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+    except OSError, UnicodeDecodeError, tomllib.TOMLDecodeError:
         problems.append("packages/python-sdk/pyproject.toml is missing or invalid")
 
     cli_manifest = root / "packages/cli/go.mod"
@@ -236,11 +252,14 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root.resolve()
     try:
         if args.command == "validate":
-            commit_on_main = subprocess.run(
-                ["git", "-C", str(root), "merge-base", "--is-ancestor", "HEAD", "origin/main"],
-                capture_output=True,
-                check=False,
-            ).returncode == 0
+            commit_on_main = (
+                subprocess.run(
+                    ["git", "-C", str(root), "merge-base", "--is-ancestor", "HEAD", "origin/main"],
+                    capture_output=True,
+                    check=False,
+                ).returncode
+                == 0
+            )
             tag = validate_tag(args.ref, args.protected, commit_on_main)
             existing = []
             for candidate in git(root, "tag", "--list", "v*").splitlines():
