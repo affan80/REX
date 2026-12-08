@@ -132,7 +132,7 @@ def install(
 def scan_command(binary: Path, root: Path) -> list[str]:
     output = root / SBOM_OUTPUT
     output.parent.mkdir(parents=True, exist_ok=True)
-    return [str(binary), "dir:.", "--output", f"cyclonedx-json={output}"]
+    return [str(binary), "dir:.", "--exclude", "./.tools/**", "--output", f"cyclonedx-json={output}"]
 
 
 def main(argv: list[str] | None = None) -> int:
