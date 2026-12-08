@@ -186,7 +186,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          find dist build/sbom build/release -type f ! -name '*.sigstore.json' -print0 | sort -z | xargs -0 sha256sum > dist/SHA256SUMS
+          python3 scripts/release.py checksums --output build/release/SHA256SUMS
           while IFS= read -r -d '' file; do
             cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
           done < <(find dist build/sbom build/release -type f ! -name '*.sigstore.json' -print0)
