@@ -156,13 +156,30 @@ def command_for(package: WorkspacePackage, output: Path) -> list[str]:
     """Build a lockfile-only command for one discovered workspace member."""
     if package.ecosystem == "python":
         return [
-            "uv", "export", "--package", package.name, "--locked", "--no-dev",
-            "--format", "cyclonedx1.5", "--output-file", str(output),
+            "uv",
+            "export",
+            "--package",
+            package.name,
+            "--locked",
+            "--no-dev",
+            "--format",
+            "cyclonedx1.5",
+            "--output-file",
+            str(output),
         ]
     if package.ecosystem == "typescript":
         return [
-            "pnpm", "--filter", package.name, "sbom", "--sbom-format", "cyclonedx",
-            "--sbom-spec-version", "1.7", "--lockfile-only", "--out", str(output),
+            "pnpm",
+            "--filter",
+            package.name,
+            "sbom",
+            "--sbom-format",
+            "cyclonedx",
+            "--sbom-spec-version",
+            "1.7",
+            "--lockfile-only",
+            "--out",
+            str(output),
         ]
     raise PackageSBOMError(f"unsupported package ecosystem: {package.ecosystem}")
 
@@ -189,9 +206,7 @@ def generate_package_sboms(root: Path) -> list[Path]:
             except OSError as exc:
                 raise PackageSBOMError(f"could not run {command[0]} for {package.name}: {exc}") from exc
             if result.returncode != 0:
-                raise PackageSBOMError(
-                    f"{command[0]} failed for {package.name} with exit code {result.returncode}"
-                )
+                raise PackageSBOMError(f"{command[0]} failed for {package.name} with exit code {result.returncode}")
             validate_cyclonedx(output, package.name)
             staged.append((output, package))
 
