@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Fail-closed release validation and Conventional Commit changelog generation for issue #31."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+SEMVER_TAG = re.compile(r"^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
+CONVENTIONAL = re.compile(
+    r"^(feat|fix|perf|refactor|docs|build|ci|test|chore|revert)"
+    r"(?:\\(([a-z0-9][a-z0-9._/-]*)\\))?(!)?: (.+)$"
+)
+API_VERSION = re.compile(r'^API_VERSION = "([0-9]+\\.[0-9]+\\.[0-9]+)"$', re.MULTILINE)
+CATEGORIES = {
+    "feat": "Added",
+    "fix": "Fixed",
+    "perf": "Performance",
+    "refactor": "Changed",
+    "docs": "Documentation",
+    "build": "Build",
+    "ci": "CI",
+    "test": "Tests",
+    "chore": "Maintenance",
+    "revert": "Reverted",
+}
+
+
+class ReleaseError(Exception):
+    """A release input or prerequisite is invalid."""
+
+
+def parse_version(value: str) -> tuple[int, int, int]:
+    match = SEMVER_TAG.fullmatch(value)
+    if not match:
+        raise ReleaseError(f"REL-TAG invalid: expected stable SemVer tag vMAJOR.MINOR.PATCH, got {value!r}")
+    return tuple(int(part) for part in match.groups())
+
+
+def validate_tag(ref: str, protected: str, commit_on_main: bool) -> str:
+    if not ref.startswith("refs/tags/"):
+        raise ReleaseError("REL-REF release must be triggered by a Git tag, not a branch")
+    tag = ref.removeprefix("refs/tags/")
+    parse_version(tag)
+    if protected.lower() != "true":
+        raise ReleaseError("REL-UNPROTECTED GitHub reports this tag as unprotected; configure a v* tag ruleset")
+    if not commit_on_main:
+        raise ReleaseError("REL-BRANCH tag target is not reachable from origin/main")
+    return tag
+
+
+def git(root: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
+    )
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise ReleaseError(f"REL-GIT git {' '.join(args)} failed: {detail}")
+    return result.stdout
+
+
+def commit_records(root: Path, tag: str) -> list[tuple[str, str]]:
+    tags = []
+    for candidate in git(root, "tag", "--list", "v*").splitlines():
+        try:
+            tags.append((parse_version(candidate), candidate))
+        except ReleaseError:
+            continue
+    current = parse_version(tag)
+    previous = [name for version, name in tags if version < current]
+    previous_tag = max(previous, key=lambda name: parse_version(name)) if previous else None
+    revision = f"{previous_tag}..HEAD" if previous_tag else "HEAD"
+    raw = git(root, "log", "--format=%s%x1f%b%x1e", revision)
+    records = []
+    for record in raw.split("\x1e"):
+        record = record.strip()
+        if not record:
+            continue
+        subject, separator, body = record.partition("\x1f")
+        if not separator:
+            raise ReleaseError("REL-LOG could not parse git log output")
+        records.append((subject.strip(), body.strip()))
+    return records
+
+
+def changelog_text(root: Path, tag: str) -> str:
+    parse_version(tag)
+    groups: dict[str, list[str]] = {name: [] for name in CATEGORIES.values()}
+    for subject, body in commit_records(root, tag):
+        match = CONVENTIONAL.fullmatch(subject)
+        if not match:
+            raise ReleaseError(f"REL-COMMIT non-Conventional Commit in release range: {subject!r}")
+        kind, scope, breaking, description = match.groups()
+        is_breaking = bool(breaking) or re.search(r"^BREAKING CHANGE:", body, re.MULTILINE) is not None
+        label = "Breaking" if is_breaking else CATEGORIES[kind]
+        prefix = f"**{scope}:** " if scope else ""
+        groups.setdefault(label, []).append(f"- {prefix}{description}")
+    lines = [f"# {tag}", ""]
+    order = ["Breaking", "Added", "Fixed", "Changed", "Performance", "Reverted", "Documentation", "Build", "CI", "Tests", "Maintenance"]
+    for label in order:
+        entries = sorted(groups.get(label, []), key=str.casefold)
+        if entries:
+            lines.extend([f"## {label}", *entries, ""])
+    if len(lines) == 2:
+        lines.extend(["No user-facing changes.", ""])
+    return "\n".join(lines)
+
+
+def release_preflight(root: Path) -> list[str]:
+    problems: list[str] = []
+    api_path = root / "services/api/src/rex_api/app.py"
+    try:
+        api_text = api_path.read_text(encoding="utf-8")
+        match = API_VERSION.search(api_text)
+        if not match:
+            problems.append("API_VERSION is missing or is not SemVer")
+            api_major = None
+        else:
+            api_major = int(match.group(1).split(".")[0])
+    except OSError:
+        problems.append("services/api/src/rex_api/app.py is missing")
+        api_major = None
+
+    ts_path = root / "packages/typescript-sdk/package.json"
+    try:
+        ts = json.loads(ts_path.read_text(encoding="utf-8"))
+        if ts.get("private") is not False:
+            problems.append("TypeScript SDK is private; set private=false only when its public API is release-ready")
+        if not isinstance(ts.get("scripts"), dict) or not ts["scripts"].get("build"):
+            problems.append("TypeScript SDK has no build script")
+        version = str(ts.get("version", ""))
+        if not re.fullmatch(r"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)", version):
+            problems.append("TypeScript SDK version is not stable SemVer")
+        elif api_major is not None and int(version.split(".")[0]) != api_major:
+            problems.append("TypeScript SDK major does not match the API major")
+        if not isinstance(ts.get("repository"), (str, dict)):
+            problems.append("TypeScript SDK repository metadata is missing")
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        problems.append("packages/typescript-sdk/package.json is missing or invalid")
+
+    py_path = root / "packages/python-sdk/pyproject.toml"
+    try:
+        py = tomllib.loads(py_path.read_text(encoding="utf-8"))
+        project = py.get("project", {})
+        version = str(project.get("version", ""))
+        if not project.get("name"):
+            problems.append("Python SDK project.name is missing")
+        if not re.fullmatch(r"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)", version):
+            problems.append("Python SDK project.version is not stable SemVer")
+        elif api_major is not None and int(version.split(".")[0]) != api_major:
+            problems.append("Python SDK major does not match the API major")
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        problems.append("packages/python-sdk/pyproject.toml is missing or invalid")
+
+    cli_manifest = root / "packages/cli/go.mod"
+    cli_main = root / "packages/cli/cmd/rex/main.go"
+    if not cli_manifest.is_file():
+        problems.append("Go CLI packages/cli/go.mod is missing")
+    if not cli_main.is_file():
+        problems.append("Go CLI packages/cli/cmd/rex/main.go is missing")
+
+    if problems:
+        return problems
+    return []
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="REX release validation")
+    sub = parser.add_subparsers(dest="command", required=True)
+    validate = sub.add_parser("validate", help="validate protected SemVer tag and main ancestry")
+    validate.add_argument("--ref", default="")
+    validate.add_argument("--protected", default="false")
+    validate.add_argument("--root", type=Path, default=Path.cwd())
+    changelog = sub.add_parser("changelog", help="write release notes from Conventional Commits")
+    changelog.add_argument("--tag", required=True)
+    changelog.add_argument("--output", type=Path, required=True)
+    changelog.add_argument("--root", type=Path, default=Path.cwd())
+    preflight = sub.add_parser("preflight", help="fail closed unless all public release packages exist")
+    preflight.add_argument("--root", type=Path, default=Path.cwd())
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    try:
+        if args.command == "validate":
+            commit_on_main = subprocess.run(
+                ["git", "-C", str(root), "merge-base", "--is-ancestor", "HEAD", "origin/main"],
+                capture_output=True,
+                check=False,
+            ).returncode == 0
+            tag = validate_tag(args.ref, args.protected, commit_on_main)
+            print(f"release tag OK: {tag}")
+        elif args.command == "changelog":
+            text = changelog_text(root, args.tag)
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(text, encoding="utf-8")
+            print(f"release notes written: {args.output}")
+        else:
+            problems = release_preflight(root)
+            if problems:
+                for problem in problems:
+                    print(f"REL-PREREQUISITE {problem}", file=sys.stderr)
+                return 2
+            print("release prerequisites OK")
+        return 0
+    except ReleaseError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
