@@ -129,6 +129,8 @@ def release_preflight(root: Path) -> list[str]:
     ts_path = root / "packages/typescript-sdk/package.json"
     try:
         ts = json.loads(ts_path.read_text(encoding="utf-8"))
+        if ts.get("name") != "@rex/typescript-sdk":
+            problems.append("TypeScript SDK package name must be @rex/typescript-sdk")
         if ts.get("private") is not False:
             problems.append("TypeScript SDK is private; set private=false only when its public API is release-ready")
         if not isinstance(ts.get("scripts"), dict) or not ts["scripts"].get("build"):
@@ -138,8 +140,10 @@ def release_preflight(root: Path) -> list[str]:
             problems.append("TypeScript SDK version is not stable SemVer")
         elif api_major is not None and int(version.split(".")[0]) != api_major:
             problems.append("TypeScript SDK major does not match the API major")
-        if not isinstance(ts.get("repository"), (str, dict)):
-            problems.append("TypeScript SDK repository metadata is missing")
+        repository = ts.get("repository")
+        repository_url = repository if isinstance(repository, str) else repository.get("url", "") if isinstance(repository, dict) else ""
+        if "github.com/affan80/REX" not in str(repository_url):
+            problems.append("TypeScript SDK repository metadata must point to https://github.com/affan80/REX")
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         problems.append("packages/typescript-sdk/package.json is missing or invalid")
 
@@ -148,8 +152,8 @@ def release_preflight(root: Path) -> list[str]:
         py = tomllib.loads(py_path.read_text(encoding="utf-8"))
         project = py.get("project", {})
         version = str(project.get("version", ""))
-        if not project.get("name"):
-            problems.append("Python SDK project.name is missing")
+        if project.get("name") != "rex-python-sdk":
+            problems.append("Python SDK project.name must be rex-python-sdk")
         if not re.fullmatch(r"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)", version):
             problems.append("Python SDK project.version is not stable SemVer")
         elif api_major is not None and int(version.split(".")[0]) != api_major:
@@ -163,6 +167,15 @@ def release_preflight(root: Path) -> list[str]:
         problems.append("Go CLI packages/cli/go.mod is missing")
     if not cli_main.is_file():
         problems.append("Go CLI packages/cli/cmd/rex/main.go is missing")
+    cli_version_path = root / "packages/cli/version.txt"
+    try:
+        cli_version = cli_version_path.read_text(encoding="utf-8").strip()
+        if not re.fullmatch(r"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)", cli_version):
+            problems.append("Go CLI packages/cli/version.txt must contain stable MAJOR.MINOR.PATCH")
+        elif api_major is not None and int(cli_version.split(".")[0]) != api_major:
+            problems.append("Go CLI major does not match the API major")
+    except OSError:
+        problems.append("Go CLI packages/cli/version.txt is missing")
 
     if problems:
         return problems
@@ -192,6 +205,15 @@ def main(argv: list[str] | None = None) -> int:
                 check=False,
             ).returncode == 0
             tag = validate_tag(args.ref, args.protected, commit_on_main)
+            existing = []
+            for candidate in git(root, "tag", "--list", "v*").splitlines():
+                try:
+                    existing.append(parse_version(candidate))
+                except ReleaseError:
+                    continue
+            prior = [version for version in existing if version != parse_version(tag)]
+            if prior and parse_version(tag) <= max(prior):
+                raise ReleaseError("REL-VERSION release tag must be greater than every existing stable SemVer tag")
             print(f"release tag OK: {tag}")
         elif args.command == "changelog":
             text = changelog_text(root, args.tag)
