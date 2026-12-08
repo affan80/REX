@@ -88,6 +88,20 @@ def discover_packages(root: Path) -> list[WorkspacePackage]:
     return sorted(found, key=lambda item: (item.path, item.ecosystem))
 
 
+def root_component_matches(component: dict, expected_name: str) -> bool:
+    """Match npm scopes represented as CycloneDX group + name instead of a single name."""
+    if component.get("name") == expected_name:
+        return True
+    if expected_name.startswith("@") and "/" in expected_name:
+        scope, package_name = expected_name.split("/", 1)
+        if component.get("name") == package_name and component.get("group") in {scope, scope[1:]}:
+            return True
+        purl = component.get("purl")
+        if isinstance(purl, str) and purl.startswith(f"pkg:npm/{expected_name}@"):
+            return True
+    return False
+
+
 def validate_cyclonedx(path: Path, expected_name: str) -> None:
     """Check core CycloneDX structure and reference integrity before publishing an artifact."""
     try:
@@ -101,9 +115,12 @@ def validate_cyclonedx(path: Path, expected_name: str) -> None:
         raise PackageSBOMError(f"{path}: unsupported or missing CycloneDX specVersion")
     metadata = document.get("metadata")
     component = metadata.get("component") if isinstance(metadata, dict) else None
-    if not isinstance(component, dict) or component.get("name") != expected_name:
+    if not isinstance(component, dict) or not root_component_matches(component, expected_name):
         actual = component.get("name") if isinstance(component, dict) else None
-        raise PackageSBOMError(f"{path}: expected root component {expected_name!r}, found {actual!r}")
+        group = component.get("group") if isinstance(component, dict) else None
+        raise PackageSBOMError(
+            f"{path}: expected root component {expected_name!r}, found group={group!r}, name={actual!r}"
+        )
 
     components = document.get("components", [])
     dependencies = document.get("dependencies", [])
