@@ -84,8 +84,8 @@ BREAKS: list[tuple[str, str, Callable[[str], str]]] = [
     # triggers and secrets
     ("pull_request_target", "WF-TRIGGER", sub(r"^on:\n", "on:\n  pull_request_target:\n    branches: [dev]\n")),
     ("workflow_run", "WF-TRIGGER", sub(r"^on:\n", "on:\n  workflow_run:\n    workflows: [CI]\n")),
-    ("a_secret", "WF-SECRETS", sub(r"^(    steps:\n)", "    env:\n      TOKEN: ${{ secrets.DEPLOY_TOKEN }}\n\1")),
-    ("secrets_inherit", "WF-SECRETS", sub(r"^(    runs-on: .*\n)", "\1    secrets: inherit\n")),
+    ("a_secret", "WF-SECRETS", sub(r"^(    steps:\n)", "    env:\n      TOKEN: ${{ secrets.DEPLOY_TOKEN }}\n\\1")),
+    ("secrets_inherit", "WF-SECRETS", sub(r"^(    runs-on: .*\n)", "\\1    secrets: inherit\n")),
     # checkout safety
     ("checkout_keeps_credentials", "WF-CHECKOUT", sub(r"persist-credentials: false", "persist-credentials: true")),
     ("checkout_without_the_setting", "WF-CHECKOUT", sub(r"^ +persist-credentials: false\n", "", count=100)),
@@ -93,23 +93,23 @@ BREAKS: list[tuple[str, str, Callable[[str], str]]] = [
     (
         "pr_title_in_run",
         "WF-INJECTION",
-        sub(r"^(      - id: areas\n)", '      - run: echo "${{ github.event.pull_request.title }}"\n\1'),
+        sub(r"^(      - id: areas\n)", '      - run: echo "${{ github.event.pull_request.title }}"\n\\1'),
     ),
     (
         "head_ref_in_run",
         "WF-INJECTION",
-        sub(r"^(      - id: areas\n)", "      - run: git checkout ${{ github.head_ref }}\n\1"),
+        sub(r"^(      - id: areas\n)", "      - run: git checkout ${{ github.head_ref }}\n\\1"),
     ),
     (
         "comment_body_in_run",
         "WF-INJECTION",
-        sub(r"^(      - id: areas\n)", "      - run: echo '${{ github.event.comment.body }}'\n\1"),
+        sub(r"^(      - id: areas\n)", "      - run: echo '${{ github.event.comment.body }}'\n\\1"),
     ),
     # a pipe hides the failure of the command before it
     (
         "pipe_without_pipefail",
         "WF-PIPEFAIL",
-        sub(r"^(      - id: areas\n)", "      - run: python3 scripts/ci_changes.py | tee -a out.txt\n\1"),
+        sub(r"^(      - id: areas\n)", "      - run: python3 scripts/ci_changes.py | tee -a out.txt\n\\1"),
     ),
     # timeouts
     ("job_without_timeout", "WF-TIMEOUT", sub(r"^    timeout-minutes: \d+\n", "")),
@@ -127,25 +127,25 @@ def test_a_pipe_is_fine_when_the_step_uses_bash_explicitly(tmp_path: Path) -> No
     """`shell: bash` makes GitHub run the script with `-e -o pipefail`."""
     mutate = sub(
         r"^(      - id: areas\n)",
-        "      - shell: bash\n        run: python3 scripts/ci_changes.py | tee -a out.txt\n\1",
+        "      - shell: bash\n        run: python3 scripts/ci_changes.py | tee -a out.txt\n\\1",
     )
     assert "WF-PIPEFAIL" not in codes(run(build(tmp_path, mutate)))
 
 
 def test_a_pipe_is_fine_when_the_script_sets_pipefail(tmp_path: Path) -> None:
     mutate = sub(
-        r"^(      - id: areas\n)", "      - run: |\n          set -o pipefail\n          echo hi | tee -a out.txt\n\1"
+        r"^(      - id: areas\n)", "      - run: |\n          set -o pipefail\n          echo hi | tee -a out.txt\n\\1"
     )
     assert "WF-PIPEFAIL" not in codes(run(build(tmp_path, mutate)))
 
 
 def test_or_in_an_expression_or_script_is_not_a_pipe(tmp_path: Path) -> None:
-    mutate = sub(r"^(      - id: areas\n)", "      - run: test -f a || echo ${{ github.sha || 'x' }}\n\1")
+    mutate = sub(r"^(      - id: areas\n)", "      - run: test -f a || echo ${{ github.sha || 'x' }}\n\\1")
     assert "WF-PIPEFAIL" not in codes(run(build(tmp_path, mutate)))
 
 
 def test_the_github_token_secret_is_allowed(tmp_path: Path) -> None:
-    result = run(build(tmp_path, sub(r"^(    steps:\n)", "    env:\n      T: ${{ secrets.GITHUB_TOKEN }}\n\1")))
+    result = run(build(tmp_path, sub(r"^(    steps:\n)", "    env:\n      T: ${{ secrets.GITHUB_TOKEN }}\n\\1")))
     assert "WF-SECRETS" not in codes(result)
 
 
@@ -206,7 +206,7 @@ def test_packages_write_is_allowed_for_ghcr_push(tmp_path: Path) -> None:
 def test_an_expression_in_env_is_not_injection(tmp_path: Path) -> None:
     """The safe pattern: pass untrusted values through env and read them as shell variables."""
     result = run(
-        build(tmp_path, sub(r"^(    steps:\n)", "    env:\n      TITLE: ${{ github.event.pull_request.title }}\n\1"))
+        build(tmp_path, sub(r"^(    steps:\n)", "    env:\n      TITLE: ${{ github.event.pull_request.title }}\n\\1"))
     )
     assert "WF-INJECTION" not in codes(result)
 
@@ -228,13 +228,13 @@ def test_a_composite_action_must_pin_its_actions_too(tmp_path: Path) -> None:
 
 
 def test_local_actions_need_no_pin(tmp_path: Path) -> None:
-    result = run(build(tmp_path, sub(r"^(      - id: areas\n)", "      - uses: ./.github/actions/setup\n\1")))
+    result = run(build(tmp_path, sub(r"^(      - id: areas\n)", "      - uses: ./.github/actions/setup\n\\1")))
     assert "WF-PIN" not in codes(result)
 
 
 def test_docker_images_pinned_by_digest_are_accepted(tmp_path: Path) -> None:
     digest = "sha256:" + "a" * 64
-    result = run(build(tmp_path, sub(r"^(      - id: areas\n)", f"      - uses: docker://alpine@{digest}\n\1")))
+    result = run(build(tmp_path, sub(r"^(      - id: areas\n)", f"      - uses: docker://alpine@{digest}\n\\1")))
     assert "WF-PIN" not in codes(result)
 
 
