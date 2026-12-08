@@ -129,6 +129,9 @@ def release_preflight(root: Path) -> list[str]:
     ts_path = root / "packages/typescript-sdk/package.json"
     try:
         ts = json.loads(ts_path.read_text(encoding="utf-8"))
+        if not isinstance(ts, dict):
+            problems.append("TypeScript SDK package.json must contain a JSON object")
+            ts = {}
         if ts.get("name") != "@rex/typescript-sdk":
             problems.append("TypeScript SDK package name must be @rex/typescript-sdk")
         if ts.get("private") is not False:
@@ -151,6 +154,9 @@ def release_preflight(root: Path) -> list[str]:
     try:
         py = tomllib.loads(py_path.read_text(encoding="utf-8"))
         project = py.get("project", {})
+        if not isinstance(project, dict):
+            problems.append("Python SDK [project] must be a TOML table")
+            project = {}
         version = str(project.get("version", ""))
         if project.get("name") != "rex-python-sdk":
             problems.append("Python SDK project.name must be rex-python-sdk")
