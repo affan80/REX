@@ -191,7 +191,7 @@ def release_preflight(root: Path) -> list[str]:
         )
         if "github.com/affan80/REX" not in str(repository_url):
             problems.append("TypeScript SDK repository metadata must point to https://github.com/affan80/REX")
-    except OSError, UnicodeDecodeError, json.JSONDecodeError:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         problems.append("TypeScript SDK package.json is missing or invalid")
 
     py_path = root / "packages/python-sdk/pyproject.toml"
@@ -208,8 +208,8 @@ def release_preflight(root: Path) -> list[str]:
             problems.append("Python SDK project.version is not stable SemVer")
         elif api_major is not None and int(version.split(".")[0]) != api_major:
             problems.append("Python SDK major does not match the API major")
-    except OSError, UnicodeDecodeError, tomllib.TOMLDecodeError:
-        problems.append("packages/python-sdk/pyproject.toml is missing or invalid")
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        problems.append("Python SDK pyproject.toml is missing or invalid")
 
     cli_manifest = root / "packages/cli/go.mod"
     cli_main = root / "packages/cli/cmd/rex/main.go"
