@@ -10,6 +10,7 @@ Each test builds a small layout in a temp folder and runs the real script.
 from __future__ import annotations
 
 import importlib.util
+import json
 import shutil
 import subprocess
 import sys
@@ -46,6 +47,13 @@ def python_member(root: Path, folder: str, module: str, body: str = "") -> None:
     (root / folder / "src" / module).mkdir(parents=True)
     (root / folder / "src" / module / "__init__.py").write_text(body)
     (root / folder / "pyproject.toml").write_text(f'[project]\nname = "{module}"\nversion = "0"\n')
+
+
+def ts_member(root: Path, folder: str, name: str, body: str = "") -> None:
+    """Create a TypeScript member with a package.json `name` and one source file."""
+    (root / folder / "src").mkdir(parents=True, exist_ok=True)
+    (root / folder / "src" / "index.ts").write_text(body)
+    (root / folder / "package.json").write_text(json.dumps({"name": name, "type": "module"}))
 
 
 def layout(tmp_path: Path) -> Path:
@@ -237,6 +245,70 @@ def test_a_file_that_does_not_parse_is_a_finding_not_a_crash(tmp_path: Path) -> 
 def test_the_real_import_boundaries_hold() -> None:
     result = subprocess.run([sys.executable, str(SCRIPT), "imports"], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# --- TypeScript import boundaries (issue #26) ----------------------------------------------------------
+
+
+def two_ts_services(tmp_path: Path, api_body: str) -> Path:
+    """A layout with two TypeScript services that could import each other."""
+    root = layout(tmp_path)
+    ts_member(root, "services/api", "@rex/api", api_body)
+    ts_member(root, "services/scheduler", "@rex/scheduler")
+    return root
+
+
+def test_independent_ts_services_pass(tmp_path: Path) -> None:
+    root = two_ts_services(
+        tmp_path,
+        'import { x } from "@rex/contracts";\nimport { y } from "./local.js";\n',
+    )
+    result = run(root, "imports")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'import { run } from "@rex/scheduler";\n',
+        'import "@rex/scheduler";\n',
+        'const { run } = require("@rex/scheduler");\n',
+        'import { run } from "@rex/scheduler/jobs";\n',
+    ],
+)
+def test_a_ts_service_importing_another_is_a_finding(tmp_path: Path, body: str) -> None:
+    result = run(two_ts_services(tmp_path, body), "imports")
+    assert result.returncode == 1
+    assert "services/api/src/index.ts:" in result.stdout
+    assert "WS-IMPORT" in result.stdout and "@rex/scheduler" in result.stdout
+
+
+def test_a_ts_shared_package_importing_a_service_is_a_finding(tmp_path: Path) -> None:
+    root = two_ts_services(tmp_path, "")
+    ts_member(root, "packages/web-kit", "@rex/web-kit", 'import { app } from "@rex/api";\n')
+    result = run(root, "imports")
+    assert result.returncode == 1
+    assert "packages/web-kit/src/index.ts:" in result.stdout
+    assert "WS-IMPORT" in result.stdout and "@rex/api" in result.stdout
+
+
+def test_ts_relative_imports_are_not_flagged(tmp_path: Path) -> None:
+    """Relative imports (./  ../) stay within the same member and must not fire."""
+    root = layout(tmp_path)
+    ts_member(
+        root,
+        "packages/typescript-sdk",
+        "@rex/typescript-sdk",
+        'import { x } from "./version.js";\nimport { y } from "../other.js";\n',
+    )
+    assert run(root, "imports").returncode == 0
+
+
+def test_ts_packages_may_import_each_other(tmp_path: Path) -> None:
+    root = layout(tmp_path)
+    ts_member(root, "packages/contracts", "@rex/contracts")
+    ts_member(root, "packages/web-kit", "@rex/web-kit", 'import { x } from "@rex/contracts";\n')
+    assert run(root, "imports").returncode == 0
 
 
 # --- CI path filters ------------------------------------------------------------------------------------

@@ -11,14 +11,18 @@ of a shared file:
                 `services/*` while any matching folder has no pyproject.toml, so the list is generated instead
   mypy-targets  the folders `just typecheck` checks: scripts/ and every Python member's src/, except
                 generated code
-  imports       check every Python file of every member for imports that cross a boundary (WS-IMPORT):
+  imports       check every Python and TypeScript file of every member for imports that cross a
+                boundary (WS-IMPORT):
                   - generated packages (rex_contracts) import no other workspace module
                   - services and workers do not import each other
                   - shared packages do not import services or workers
-                Only direct `import` and `from ... import` statements are read (anywhere in a file, including
-                inside functions). That is enough: an indirect path from one service to another would need a
-                shared package to import a service, which is itself a finding. A dynamic import
-                (importlib.import_module) is not seen. A file that does not parse is a finding (WS-PARSE).
+                Python: direct `import` and `from ... import` statements (anywhere in a file, including
+                inside functions). A dynamic import (importlib.import_module) is not seen.
+                TypeScript: `import ... from "..."`, `import "..."`, and `require("...")` with package
+                specifiers (bare names like `@rex/contracts`) — relative paths (`./`, `../`) are within the
+                same member and ignored. An indirect path from one service to another would need a shared
+                package to import a service, which is itself a finding. A file that does not parse is a
+                finding (WS-PARSE).
 
 Exit codes: 0 fine, 1 a finding, 2 the pyproject.toml has no generated member line.
 Run: uv run python scripts/workspace.py [--root DIR] <command>
@@ -28,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -45,7 +50,8 @@ class Member:
     path: str
     python: bool
     typescript: bool
-    modules: tuple[str, ...]
+    modules: tuple[str, ...]  # Python: top-level package names under src/
+    ts_name: str = ""  # TypeScript: the "name" field from package.json (e.g. "@rex/contracts")
 
     @property
     def group(self) -> str:
@@ -73,7 +79,22 @@ def discover(root: Path) -> list[Member]:
                 if python and src.is_dir()
                 else ()
             )
-            members.append(Member(path.relative_to(root).as_posix(), python, typescript, modules))
+            ts_name = ""
+            if typescript:
+                try:
+                    pkg = json.loads((path / "package.json").read_text(encoding="utf-8"))
+                    ts_name = pkg.get("name", "")
+                except json.JSONDecodeError, UnicodeDecodeError:
+                    ts_name = ""
+            members.append(
+                Member(
+                    path.relative_to(root).as_posix(),
+                    python,
+                    typescript,
+                    modules,
+                    ts_name=ts_name,
+                )
+            )
     return members
 
 
@@ -86,13 +107,53 @@ def mypy_targets(members: list[Member]) -> list[str]:
 
 
 def imported_modules(tree: ast.AST) -> list[tuple[int, str]]:
-    """(line, top-level module) for every absolute import in a parsed file."""
+    """(line, top-level module) for every absolute import in a parsed Python file."""
     found = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             found += [(node.lineno, alias.name.split(".")[0]) for alias in node.names]
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             found.append((node.lineno, node.module.split(".")[0]))
+    return found
+
+
+# TypeScript: `import ... from "spec"`, `import "spec"`, `require("spec")`.
+# Captures the module specifier; relative paths (./ ../) are filtered out by the caller.
+_TS_IMPORT = re.compile(
+    r'^[ \t]*import\b[^;]*?\bfrom\s*["\']([^"\']+)["\']',
+    re.MULTILINE,
+)
+_TS_SIDE_EFFECT = re.compile(
+    r'^[ \t]*import\s*["\']([^"\']+)["\']',
+    re.MULTILINE,
+)
+_TS_REQUIRE = re.compile(
+    r'\brequire\s*\(\s*["\']([^"\']+)["\']\s*\)',
+)
+
+
+def ts_imported_specifiers(text: str) -> list[tuple[int, str]]:
+    """(line, specifier) for every import or require in a TypeScript file.
+
+    Only bare package specifiers are returned (``@rex/contracts``, ``react``).
+    Relative paths (``./``, ``../``) and absolute paths (``/``) are within the same
+    member and are skipped. For scoped packages with subpaths (``@rex/scheduler/jobs``),
+    the subpath is stripped so the specifier matches the package name.
+    """
+    found: list[tuple[int, str]] = []
+    for pattern in (_TS_IMPORT, _TS_SIDE_EFFECT, _TS_REQUIRE):
+        for match in pattern.finditer(text):
+            spec = match.group(1)
+            if spec.startswith(("./", "../", "/")):
+                continue
+            # Strip subpath: @rex/scheduler/jobs -> @rex/scheduler; react/jsx-runtime -> react
+            if spec.startswith("@"):
+                parts = spec.split("/", 2)
+                spec = "/".join(parts[:2]) if len(parts) >= 2 else spec
+            else:
+                spec = spec.split("/", 1)[0]
+            line = text.count("\n", 0, match.start()) + 1
+            found.append((line, spec))
     return found
 
 
@@ -108,28 +169,52 @@ def boundary(member: Member, target: Member) -> str | None:
 
 
 def check_imports(root: Path, members: list[Member]) -> list[str]:
-    owner = {module: m for m in members for module in m.modules}
+    py_owner = {module: m for m in members for module in m.modules}
+    ts_owner = {m.ts_name: m for m in members if m.ts_name}
     findings = []
     for member in members:
-        if not member.python:
-            continue
-        files = sorted(p for p in (root / member.path).rglob("*.py") if not {"node_modules", ".venv"} & set(p.parts))
-        for path in files:
-            where = path.relative_to(root).as_posix()
-            try:
-                tree = ast.parse(path.read_text(encoding="utf-8"), filename=where)
-            except (SyntaxError, UnicodeDecodeError, ValueError) as error:
-                findings.append(f"{where}: WS-PARSE cannot be read as Python ({type(error).__name__})")
-                continue
-            for line, module in imported_modules(tree):
-                target = owner.get(module)
-                if target is None or target is member:
+        if member.python:
+            files = sorted(
+                p for p in (root / member.path).rglob("*.py") if not {"node_modules", ".venv"} & set(p.parts)
+            )
+            for path in files:
+                where = path.relative_to(root).as_posix()
+                try:
+                    tree = ast.parse(path.read_text(encoding="utf-8"), filename=where)
+                except (SyntaxError, UnicodeDecodeError, ValueError) as error:
+                    findings.append(f"{where}: WS-PARSE cannot be read as Python ({type(error).__name__})")
                     continue
-                reason = boundary(member, target)
-                if reason:
-                    findings.append(
-                        f"{where}:{line}: WS-IMPORT {member.path} imports {module} ({target.path}): {reason}"
-                    )
+                for line, module in imported_modules(tree):
+                    target = py_owner.get(module)
+                    if target is None or target is member:
+                        continue
+                    reason = boundary(member, target)
+                    if reason:
+                        findings.append(
+                            f"{where}:{line}: WS-IMPORT {member.path} imports {module} ({target.path}): {reason}"
+                        )
+        if member.typescript and member.ts_name:
+            files = sorted(
+                p
+                for p in (root / member.path).rglob("*.ts")
+                if not {"node_modules", ".venv", "generated"} & set(p.parts)
+            )
+            for path in files:
+                where = path.relative_to(root).as_posix()
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except UnicodeDecodeError as error:
+                    findings.append(f"{where}: WS-PARSE cannot be read as TypeScript ({type(error).__name__})")
+                    continue
+                for line, spec in ts_imported_specifiers(text):
+                    target = ts_owner.get(spec)
+                    if target is None or target is member:
+                        continue
+                    reason = boundary(member, target)
+                    if reason:
+                        findings.append(
+                            f"{where}:{line}: WS-IMPORT {member.path} imports {spec} ({target.path}): {reason}"
+                        )
     return findings
 
 
@@ -146,7 +231,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "imports":
         findings = check_imports(root, members)
-        print("\n".join(findings) if findings else f"imports OK: {sum(len(m.modules) for m in members)} Python modules")
+        if findings:
+            print("\n".join(findings))
+        else:
+            py_count = sum(len(m.modules) for m in members)
+            ts_count = sum(1 for m in members if m.ts_name)
+            print(f"imports OK: {py_count} Python modules, {ts_count} TypeScript packages")
         return 1 if findings else 0
 
     pyproject = root / "pyproject.toml"

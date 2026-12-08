@@ -26,6 +26,16 @@ Each custom Semgrep rule has a positive and a negative fixture under `tests/secu
 | `typescript` | TypeScript changed, or anything global changed | `just lint-ts`, `just typecheck-ts`, `just test-ts` (extended by #20) |
 | `ci-ok` | always | One required check for branch protection: fails if any job failed or was cancelled, passes if jobs were skipped |
 
+### Import boundaries (issue #26)
+
+`scripts/workspace.py imports` (run in `just lint-py`, part of the `python` quality gate) checks that no member imports another member's private code across a boundary. The same `boundary()` rules apply to both Python and TypeScript:
+
+- services and workers do not import each other
+- shared packages do not import services or workers
+- generated packages (`packages/contracts`) import no other workspace module
+
+Python imports are read with `ast`; TypeScript imports (`import ... from "..."`, `import "..."`, `require("...")`) are read with a regex that extracts the package specifier, strips subpaths (`@rex/scheduler/jobs` → `@rex/scheduler`), and ignores relative paths (`./`, `../`). Each rule has a positive and a negative fixture in `tests/repo/test_workspace.py`; a forbidden import fails the `python` quality gate.
+
 ### Tests that need services
 
 Tests that need Postgres with pgvector, Valkey or S3 storage start their own throwaway stack from `infrastructure/compose` (see `tests/integration/test_compose_stack.py`): a unique project name, free local ports and freshly generated credentials, torn down afterwards. They run only when `REX_STACK_TESTS=1`. CI sets that when `scripts/ci_changes.py` reports `stack=true`: a change under `services/`, `workers/`, `database/`, `infrastructure/compose/`, `tests/integration/`, or anything that affects everything. Run them locally with `REX_STACK_TESTS=1 just test-py` (Docker required).
