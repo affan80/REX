@@ -77,7 +77,7 @@ def commit_records(root: Path, tag: str) -> list[tuple[str, str]]:
     raw = git(root, "log", "--format=%s%x1f%b%x1e", revision)
     records = []
     for record in raw.split("\x1e"):
-        record = record.strip()
+        record = record.strip("\n")
         if not record:
             continue
         subject, separator, body = record.partition("\x1f")
@@ -192,7 +192,7 @@ def release_preflight(root: Path) -> list[str]:
         if "github.com/affan80/REX" not in str(repository_url):
             problems.append("TypeScript SDK repository metadata must point to https://github.com/affan80/REX")
     except OSError, UnicodeDecodeError, json.JSONDecodeError:
-        problems.append("packages/typescript-sdk/package.json is missing or invalid")
+        problems.append("TypeScript SDK package.json is missing or invalid")
 
     py_path = root / "packages/python-sdk/pyproject.toml"
     try:
