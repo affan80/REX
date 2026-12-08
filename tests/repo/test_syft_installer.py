@@ -111,6 +111,8 @@ def test_the_scan_command_writes_to_build_sbom(tmp_path: Path) -> None:
     command = syft.scan_command(binary, tmp_path)
     assert command[0] == str(binary)
     assert "--output" in command
+    assert "--exclude" in command
+    assert "./.tools/**" in command
     output = tmp_path / syft.SBOM_OUTPUT
     assert output.parent.exists()
     assert any(str(output) in arg for arg in command)
