@@ -142,7 +142,9 @@ jobs:
           mkdir -p build/sbom build/release
           .tools/syft/1.57.2/syft "$IMAGE@$IMAGE_DIGEST" --output cyclonedx-json=build/sbom/rex-api-image.cdx.json
           printf '%s@%s\n' "$IMAGE" "$IMAGE_DIGEST" > build/release/rex-api-image-digest.txt
-      - name: Install cosign and sign the immutable image digest
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the immutable image digest
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/rex-api
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
@@ -170,11 +172,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@cf8b1e3b7a7b3b1d4b7a2d1b3c5d7e9f0a1b2c3d # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v4.3.0
         with:
           name: rex-release-build
           path: .
-      - uses: actions/download-artifact@cf8b1e3b7a7b3b1d4b7a2d1b3c5d7e9f0a1b2c3d # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v4.3.0
         with:
           name: rex-release-image
           path: .
@@ -216,7 +218,7 @@ jobs:
           node-version: 26.14.0
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - uses: actions/download-artifact@cf8b1e3b7a7b3b1d4b7a2d1b3c5d7e9f0a1b2c3d # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v4.3.0
         with:
           name: rex-release-signed
           path: .
@@ -237,7 +239,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@cf8b1e3b7a7b3b1d4b7a2d1b3c5d7e9f0a1b2c3d # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v4.3.0
         with:
           name: rex-release-signed
           path: .
@@ -253,7 +255,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@cf8b1e3b7a7b3b1d4b7a2d1b3c5d7e9f0a1b2c3d # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v4.3.0
         with:
           name: rex-release-signed
           path: .
