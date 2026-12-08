@@ -21,7 +21,7 @@ from pathlib import Path
 try:
     import tomllib
 except ModuleNotFoundError:  # Python 3.10 can still run the standalone Syft installer.
-    tomllib = None
+    tomllib = None  # type: ignore[assignment]
 
 
 GROUPS = ("apps", "packages", "services", "workers")
