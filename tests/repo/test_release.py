@@ -42,10 +42,13 @@ def test_changelog_uses_conventional_commits_and_breaking_change_footer(tmp_path
     git(tmp_path, "commit", "-m", "feat(api): add reports")
     (tmp_path / "file").write_text("two", encoding="utf-8")
     git(tmp_path, "commit", "-am", "fix: handle empty response")
+    (tmp_path / "file").write_text("three", encoding="utf-8")
+    git(tmp_path, "commit", "-am", "feat(api)!: change response contract", "-m", "BREAKING CHANGE: clients must update")
     result = changelog_text(tmp_path, "v1.0.0")
     assert "# v1.0.0" in result
     assert "## Added" in result and "add reports" in result
     assert "## Fixed" in result and "handle empty response" in result
+    assert "## Breaking" in result and "change response contract" in result
 
 
 def test_changelog_rejects_non_conventional_commit_subjects(tmp_path: Path) -> None:
