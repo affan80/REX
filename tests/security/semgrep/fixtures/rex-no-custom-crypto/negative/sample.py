@@ -6,6 +6,7 @@ APIs (SHA-256, HMAC-SHA-256, Fernet). No MD5, SHA-1, or hazmat ciphers.
 
 import hashlib
 import hmac
+
 from cryptography.fernet import Fernet
 
 

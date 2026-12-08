@@ -6,7 +6,6 @@ hazmat ciphers. All three are forbidden under hard rule 11.
 
 import hashlib
 import hmac
-from cryptography.hazmat.primitives.ciphers import Cipher
 
 
 def weak_hash(data: bytes) -> str:
