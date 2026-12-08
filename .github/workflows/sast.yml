@@ -1,0 +1,94 @@
+name: SAST
+
+# Static analysis: CodeQL (Python + JS/TS) and Semgrep with custom REX hard-rule rules (issue #25).
+# SARIF results are uploaded to GitHub code scanning (the Security tab). This workflow is separate
+# from ci.yml so it does not block the `CI passed` gate: SAST is a scanning and reporting concern,
+# not a quality gate. Findings appear as code-scanning alerts for the owner to triage.
+#
+# Semgrep CE (LGPL-2.1) is installed via pipx — a dev-tool exception (not linked or distributed,
+# runs as a separate process in CI). See docs/security/dependency-licenses.md.
+#
+# Supply-chain rules enforced by scripts/check_workflows.py: no default permissions, every action
+# pinned to a commit SHA, superseded runs cancelled, and no secrets for fork pull requests.
+
+on:
+  pull_request:
+    paths:
+      - "services/**"
+      - "packages/**"
+      - "workers/**"
+      - "apps/**"
+      - ".semgrep/rules/**"
+      - ".github/codeql/**"
+      - ".github/workflows/sast.yml"
+  push:
+    branches: [dev, main]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sast-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  codeql:
+    name: CodeQL (Python + JS/TS)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: python, javascript-typescript
+          queries: security-extended
+          config-file: .github/codeql/codeql-config.yml
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:python"
+
+  semgrep:
+    name: Semgrep custom rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Semgrep
+        # semgrep 1.188.0 crashes on Python 3.15 (OCaml thread-creation failure);
+        # 1.67.0 is the latest release that runs cleanly on 3.15.
+        run: pipx install semgrep==1.67.0
+      - name: Run Semgrep with REX custom rules
+        run: |
+          mkdir -p build/semgrep
+          semgrep --config .semgrep/rules/ \
+            --sarif --output build/semgrep/results.sarif \
+            --exclude tests/security/semgrep/fixtures -j 1
+      - name: Upload Semgrep SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: build/semgrep/results.sarif
+          category: "semgrep"
+      - name: Upload Semgrep SARIF artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rex-semgrep-sarif
+          path: build/semgrep/results.sarif
+          if-no-files-found: warn
+          retention-days: 30

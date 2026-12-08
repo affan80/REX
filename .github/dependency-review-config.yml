@@ -26,3 +26,4 @@ allow-licenses:
 allow-dependencies-licenses:
   - pkg:docker/pgvector/pgvector@0.8.7-pg18
   - pkg:npm/argparse@2.0.1
+  - pkg:pypi/semgrep@1.67.0

@@ -2,6 +2,17 @@
 
 The baseline workflow is [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) (issue #18). Later issues split the checks and add scanning jobs (#19 to #29) and repository settings (#32).
 
+## SAST (CodeQL + Semgrep)
+
+Static analysis runs in a separate workflow, [`.github/workflows/sast.yml`](../../.github/workflows/sast.yml) (issue #25). It is split out from `ci.yml` so it does not block the `CI passed` gate: SAST is a scanning and reporting concern, not a quality gate. Findings appear as code-scanning alerts in the repository Security tab for the owner to triage.
+
+| Job | What it does |
+|---|---|
+| `codeql` | GitHub CodeQL analysis of Python and JS/TS with the `security-extended` query suite. Scans `services/`, `packages/`, `workers/` and `apps/` (config in `.github/codeql/codeql-config.yml`); skips tests, generated code and vendor directories. SARIF uploaded to code scanning. |
+| `semgrep` | Semgrep CE with three custom rules under `.semgrep/rules/` that enforce REX hard rules: no subprocess/archive/pickle/XML parsing in `services/api` (rule 2), no custom crypto primitives (rule 11), no secret-named variables in log calls (rule 9). SARIF uploaded to code scanning. |
+
+Each custom Semgrep rule has a positive and a negative fixture under `tests/security/semgrep/fixtures/`, verified by `tests/security/test_semgrep_rules.py`. Run locally with `just sast` (installs semgrep via `uvx` on first use). Semgrep CE is LGPL-2.1, covered by the [dev-tool exception](../security/dependency-licenses.md#dev-tool-category) in the licence policy.
+
 ## What runs
 
 | Job | When | What it does |
