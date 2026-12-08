@@ -1,0 +1,267 @@
+name: Release
+
+# Stable, protected SemVer tags only. Package publication is blocked until every SDK/CLI
+# package has a public, versioned build and the release preflight succeeds.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate protected release tag and prerequisites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate SemVer tag, protection and main ancestry
+        env:
+          RELEASE_REF: ${{ github.ref }}
+          REF_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          git fetch origin main --no-tags
+          python3 scripts/release.py validate --ref "$RELEASE_REF" --protected "$REF_PROTECTED"
+      - name: Fail closed until all public packages are ready
+        run: python3 scripts/release.py preflight
+
+  build:
+    name: Build SDKs and CLI release assets
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v6
+        with:
+          go-version-file: packages/cli/go.mod
+          cache: false
+      - name: Generate release notes
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python3 scripts/release.py changelog --tag "$RELEASE_TAG" --output build/release/CHANGELOG.md
+      - name: Build Python SDK distributions
+        run: uv build --package rex-python-sdk --out-dir dist/python
+      - name: Build and pack TypeScript SDK
+        run: |
+          pnpm --filter @rex/typescript-sdk build
+          mkdir -p dist/npm
+          cd packages/typescript-sdk
+          npm pack --pack-destination ../../dist/npm
+      - name: Build static Go CLI binaries
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          mkdir -p dist/cli
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            EXT=""
+            if [[ "$GOOS" == "windows" ]]; then EXT=".exe"; fi
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
+              -trimpath -ldflags="-s -w" \
+              -o "dist/cli/rex-$GOOS-$GOARCH$EXT" ./packages/cli/cmd/rex
+          done
+      - name: Generate source and per-package SBOMs
+        run: |
+          python3 scripts/syft.py install
+          python3 scripts/syft.py scan
+          python3 scripts/package_sboms.py scan
+      - name: Upload SDK, CLI, changelog and package SBOMs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rex-release-build
+          path: |
+            dist/
+            build/release/CHANGELOG.md
+            build/sbom/
+          if-no-files-found: error
+          retention-days: 7
+
+  image:
+    name: Build, scan and sign release container image
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push release API image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: services/api/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/rex-api:${{ github.ref_name }}
+          provenance: true
+          sbom: true
+      - name: Install Trivy and scan the immutable image digest
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/rex-api
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          python3 scripts/trivy.py install
+          mkdir -p build/trivy
+          python3 scripts/trivy.py scan --image "$IMAGE@$IMAGE_DIGEST" --sarif build/trivy/release-api.sarif
+      - name: Install Syft and generate image SBOM
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/rex-api
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          python3 scripts/syft.py install
+          mkdir -p build/sbom build/release
+          .tools/syft/1.57.2/syft "$IMAGE@$IMAGE_DIGEST" --output cyclonedx-json=build/sbom/rex-api-image.cdx.json
+          printf '%s@%s\n' "$IMAGE" "$IMAGE_DIGEST" > build/release/rex-api-image-digest.txt
+      - name: Install cosign and sign the immutable image digest
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/rex-api
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          cosign sign --yes "$IMAGE@$IMAGE_DIGEST"
+      - name: Upload image digest and SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rex-release-image
+          path: |
+            build/release/rex-api-image-digest.txt
+            build/sbom/rex-api-image.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Sign release files with Sigstore
+    needs: [build, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@cf8b1e3b7a7b3b1d4b7a2d1b3c5d7e9f0a1b2c3d # v4.3.0
+        with:
+          name: rex-release-build
+          path: .
+      - uses: actions/download-artifact@cf8b1e3b7a7b3b1d4b7a2d1b3c5d7e9f0a1b2c3d # v4.3.0
+        with:
+          name: rex-release-image
+          path: .
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Create checksums and sign every release file
+        shell: bash
+        run: |
+          set -euo pipefail
+          find dist build/sbom build/release -type f ! -name '*.sigstore.json' -print0 | sort -z | xargs -0 sha256sum > dist/SHA256SUMS
+          while IFS= read -r -d '' file; do
+            cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+          done < <(find dist build/sbom build/release -type f ! -name '*.sigstore.json' -print0)
+      - name: Upload signed release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rex-release-signed
+          path: |
+            dist/
+            build/sbom/
+            build/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-npm:
+    name: Publish TypeScript SDK to npm using OIDC
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: 26.14.0
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@cf8b1e3b7a7b3b1d4b7a2d1b3c5d7e9f0a1b2c3d # v4.3.0
+        with:
+          name: rex-release-signed
+          path: .
+      - name: Require npm OIDC-capable CLI
+        run: |
+          npm --version
+          node -e "const [major,minor]=process.versions.node.split('.').map(Number); if (major < 22 || (major === 22 && minor < 14)) process.exit(1)"
+          node -e "const [major,minor]=require('child_process').execSync('npm --version').toString().trim().split('.').map(Number); if (major < 11 || (major === 11 && minor < 5)) process.exit(1)"
+      - name: Publish signed npm package
+        run: npm publish dist/npm/*.tgz --provenance --access public
+
+  publish-pypi:
+    name: Publish Python SDK to PyPI using OIDC
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@cf8b1e3b7a7b3b1d4b7a2d1b3c5d7e9f0a1b2c3d # v4.3.0
+        with:
+          name: rex-release-signed
+          path: .
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: dist/python/
+
+  release:
+    name: Create GitHub Release
+    needs: [publish-npm, publish-pypi, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@cf8b1e3b7a7b3b1d4b7a2d1b3c5d7e9f0a1b2c3d # v4.3.0
+        with:
+          name: rex-release-signed
+          path: .
+      - uses: softprops/action-gh-release@6078ae6d65ada3719307dac387f99d2e809e103d # v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          body_path: build/release/CHANGELOG.md
+          files: |
+            dist/**/*
+            build/sbom/**/*
+            build/release/**/*
