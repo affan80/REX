@@ -87,7 +87,7 @@ def test_release_preflight_rejects_private_or_unbuilt_typescript_sdk(tmp_path: P
 def test_release_preflight_accepts_complete_version_aligned_packages(tmp_path: Path) -> None:
     api = tmp_path / "services/api/src/rex_api"
     api.mkdir(parents=True)
-    (api / "app.py").write_text('API_VERSION = "1.2.3"\n', encoding="utf-8")
+    (api / "app.py").write_text('API_VERSION = "1.2.3"  # fixture comment\n', encoding="utf-8")
 
     ts = tmp_path / "packages/typescript-sdk"
     ts.mkdir(parents=True)
