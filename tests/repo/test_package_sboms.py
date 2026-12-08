@@ -14,6 +14,7 @@ REPO = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("rex_package_sboms", REPO / "scripts" / "package_sboms.py")
 assert SPEC and SPEC.loader
 package_sboms = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = package_sboms
 SPEC.loader.exec_module(package_sboms)
 
 
