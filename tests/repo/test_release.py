@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from release import ReleaseError, changelog_text, release_preflight, validate_tag  # noqa: E402
+from release import ReleaseError, changelog_text, release_preflight, validate_tag, write_checksums  # noqa: E402
 
 
 def test_only_stable_semver_tags_are_accepted() -> None:
@@ -138,3 +138,29 @@ def test_release_preflight_rejects_sdk_and_cli_major_drift(tmp_path: Path) -> No
     assert any("TypeScript SDK major" in item for item in problems)
     assert any("Python SDK major" in item for item in problems)
     assert any("Go CLI major" in item for item in problems)
+
+
+def test_checksums_use_flat_release_asset_names(tmp_path: Path) -> None:
+    cli = tmp_path / "dist/cli/rex-linux-amd64"
+    sbom = tmp_path / "build/sbom/packages-python-sdk-python.cdx.json"
+    notes = tmp_path / "build/release/CHANGELOG.md"
+    for path, content in ((cli, b"binary"), (sbom, b"sbom"), (notes, b"notes")):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    output = tmp_path / "build/release/SHA256SUMS"
+    write_checksums(tmp_path, output)
+    lines = output.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 3
+    assert all("/" not in line.split("  ", 1)[1] for line in lines)
+    assert {line.split("  ", 1)[1] for line in lines} == {
+        "rex-linux-amd64", "packages-python-sdk-python.cdx.json", "CHANGELOG.md"
+    }
+
+
+def test_checksums_reject_duplicate_release_asset_names(tmp_path: Path) -> None:
+    for folder in ("dist/python", "build/sbom"):
+        path = tmp_path / folder / "duplicate.txt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(folder, encoding="utf-8")
+    with pytest.raises(ReleaseError, match="REL-CHECKSUM"):
+        write_checksums(tmp_path, tmp_path / "build/release/SHA256SUMS")
