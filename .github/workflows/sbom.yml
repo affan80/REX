@@ -14,9 +14,24 @@ on:
     paths:
       - "uv.lock"
       - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "pyproject.toml"
+      - "package.json"
+      - ".tool-versions"
+      - "apps/**/pyproject.toml"
+      - "apps/**/package.json"
+      - "packages/**/pyproject.toml"
+      - "packages/**/package.json"
+      - "services/**/pyproject.toml"
+      - "services/**/package.json"
+      - "workers/**/pyproject.toml"
+      - "workers/**/package.json"
       - "services/api/Dockerfile"
       - "infrastructure/compose/compose.yaml"
       - "scripts/syft.py"
+      - "scripts/package_sboms.py"
+      - "scripts/workspace.py"
+      - ".github/actions/setup/action.yml"
       - ".github/workflows/sbom.yml"
   push:
     branches: [dev, main]
@@ -34,21 +49,24 @@ jobs:
   packages:
     name: Package SBOM (CycloneDX)
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup
       - name: Install Syft
         run: python3 scripts/syft.py install
-      - name: Generate the package SBOM
+      - name: Generate the repository-wide SBOM
         run: python3 scripts/syft.py scan
-      - name: Upload the SBOM
+      - name: Generate one SBOM per workspace package
+        run: python3 scripts/package_sboms.py scan
+      - name: Upload all SBOMs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rex-sbom-packages
-          path: build/sbom/packages.cdx.json
+          path: build/sbom/
           if-no-files-found: error
           retention-days: 30
