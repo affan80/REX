@@ -156,6 +156,7 @@ def test_security_events_write_is_allowed_for_sarif_upload(tmp_path: Path) -> No
     result = run(build(tmp_path, mutate))
     assert "WF-PERMISSIONS" not in codes(result), result.stdout
 
+
 def test_contents_write_is_rejected_outside_the_release_job(tmp_path: Path) -> None:
     root = build(tmp_path)
     ci = root / ".github" / "workflows" / "ci.yml"
@@ -177,6 +178,7 @@ def test_contents_write_is_rejected_outside_the_release_job(tmp_path: Path) -> N
 def test_release_workflow_may_write_contents_only_for_github_release(tmp_path: Path) -> None:
     result = run(build(tmp_path))
     assert result.returncode == 0, result.stdout + result.stderr
+
 
 def test_other_write_permissions_are_still_rejected(tmp_path: Path) -> None:
     """Only `security-events` write is allowed; `contents: write` still fails (issue #25)."""
