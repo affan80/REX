@@ -126,7 +126,10 @@ def validate_cyclonedx(path: Path, expected_name: str) -> None:
     for dependency in dependencies:
         if not isinstance(dependency, dict):
             raise PackageSBOMError(f"{path}: every dependency entry must be an object")
-        refs = [dependency.get("ref"), *dependency.get("dependsOn", [])]
+        targets = dependency.get("dependsOn", [])
+        if not isinstance(targets, list):
+            raise PackageSBOMError(f"{path}: dependsOn must be an array")
+        refs = [dependency.get("ref"), *targets]
         for reference in refs:
             if reference and reference not in references:
                 raise PackageSBOMError(f"{path}: dangling dependency reference {reference!r}")
