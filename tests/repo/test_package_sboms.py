@@ -98,9 +98,7 @@ def test_generation_runs_real_package_manager_processes_and_writes_one_sbom_per_
     for output in outputs:
         document = json.loads(output.read_text(encoding="utf-8"))
         assert document["bomFormat"] == "CycloneDX"
-        assert document["metadata"]["component"]["name"] in {
-            "rex-contracts", "@rex/contracts", "rex-shared-config"
-        }
+        assert document["metadata"]["component"]["name"] in {"rex-contracts", "@rex/contracts", "rex-shared-config"}
 
 
 def test_scoped_npm_root_component_matches_cyclonedx_group_and_name() -> None:
@@ -112,13 +110,15 @@ def test_scoped_npm_root_component_matches_cyclonedx_group_and_name() -> None:
 def test_validation_rejects_dangling_dependency_references(tmp_path: Path) -> None:
     output = tmp_path / "broken.cdx.json"
     output.write_text(
-        json.dumps({
-            "bomFormat": "CycloneDX",
-            "specVersion": "1.5",
-            "metadata": {"component": {"name": "rex-api", "bom-ref": "root"}},
-            "components": [],
-            "dependencies": [{"ref": "root", "dependsOn": ["missing:component"]}],
-        }),
+        json.dumps(
+            {
+                "bomFormat": "CycloneDX",
+                "specVersion": "1.5",
+                "metadata": {"component": {"name": "rex-api", "bom-ref": "root"}},
+                "components": [],
+                "dependencies": [{"ref": "root", "dependsOn": ["missing:component"]}],
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -129,13 +129,15 @@ def test_validation_rejects_dangling_dependency_references(tmp_path: Path) -> No
 def test_validation_rejects_a_wrong_root_component_name(tmp_path: Path) -> None:
     output = tmp_path / "wrong-root.cdx.json"
     output.write_text(
-        json.dumps({
-            "bomFormat": "CycloneDX",
-            "specVersion": "1.7",
-            "metadata": {"component": {"name": "another-package"}},
-            "components": [],
-            "dependencies": [],
-        }),
+        json.dumps(
+            {
+                "bomFormat": "CycloneDX",
+                "specVersion": "1.7",
+                "metadata": {"component": {"name": "another-package"}},
+                "components": [],
+                "dependencies": [],
+            }
+        ),
         encoding="utf-8",
     )
 
