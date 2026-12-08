@@ -17,7 +17,7 @@ CONVENTIONAL = re.compile(
     r"^(feat|fix|perf|refactor|docs|build|ci|test|chore|revert)"
     r"(?:\(([a-z0-9][a-z0-9._/-]*)\))?(!)?: (.+)$"
 )
-API_VERSION = re.compile(r'^API_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$', re.MULTILINE)
+API_VERSION = re.compile(r'^API_VERSION\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"(?:\s*#.*)?$', re.MULTILINE)
 CATEGORIES = {
     "feat": "Added",
     "fix": "Fixed",
