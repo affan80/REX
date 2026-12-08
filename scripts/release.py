@@ -136,7 +136,7 @@ def write_checksums(root: Path, output: Path) -> None:
     if not lines:
         raise ReleaseError("REL-CHECKSUM no release assets were found")
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+    output.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def release_preflight(root: Path) -> list[str]:
