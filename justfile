@@ -85,6 +85,7 @@ audit:
 sbom:
     python3 scripts/syft.py install
     python3 scripts/syft.py scan
+    python3 scripts/package_sboms.py scan
 
 # Install the git hooks: pre-commit (secrets, tracked files, ruff, import boundaries, oxlint), commit-msg (Conventional Commits) and pre-push (just guards).
 hooks:
