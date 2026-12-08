@@ -11,12 +11,12 @@ import sys
 import tomllib
 from pathlib import Path
 
-SEMVER_TAG = re.compile(r"^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
+SEMVER_TAG = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 CONVENTIONAL = re.compile(
     r"^(feat|fix|perf|refactor|docs|build|ci|test|chore|revert)"
-    r"(?:\\(([a-z0-9][a-z0-9._/-]*)\\))?(!)?: (.+)$"
+    r"(?:\(([a-z0-9][a-z0-9._/-]*)\))?(!)?: (.+)$"
 )
-API_VERSION = re.compile(r'^API_VERSION = "([0-9]+\\.[0-9]+\\.[0-9]+)"$', re.MULTILINE)
+API_VERSION = re.compile(r'^API_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$', re.MULTILINE)
 CATEGORIES = {
     "feat": "Added",
     "fix": "Fixed",
@@ -136,7 +136,7 @@ def release_preflight(root: Path) -> list[str]:
         if not isinstance(ts.get("scripts"), dict) or not ts["scripts"].get("build"):
             problems.append("TypeScript SDK has no build script")
         version = str(ts.get("version", ""))
-        if not re.fullmatch(r"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)", version):
+        if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
             problems.append("TypeScript SDK version is not stable SemVer")
         elif api_major is not None and int(version.split(".")[0]) != api_major:
             problems.append("TypeScript SDK major does not match the API major")
@@ -154,7 +154,7 @@ def release_preflight(root: Path) -> list[str]:
         version = str(project.get("version", ""))
         if project.get("name") != "rex-python-sdk":
             problems.append("Python SDK project.name must be rex-python-sdk")
-        if not re.fullmatch(r"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)", version):
+        if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
             problems.append("Python SDK project.version is not stable SemVer")
         elif api_major is not None and int(version.split(".")[0]) != api_major:
             problems.append("Python SDK major does not match the API major")
@@ -170,7 +170,7 @@ def release_preflight(root: Path) -> list[str]:
     cli_version_path = root / "packages/cli/version.txt"
     try:
         cli_version = cli_version_path.read_text(encoding="utf-8").strip()
-        if not re.fullmatch(r"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)", cli_version):
+        if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", cli_version):
             problems.append("Go CLI packages/cli/version.txt must contain stable MAJOR.MINOR.PATCH")
         elif api_major is not None and int(cli_version.split(".")[0]) != api_major:
             problems.append("Go CLI major does not match the API major")
