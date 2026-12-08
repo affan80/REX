@@ -1,24 +1,67 @@
 # Security Policy
 
+## Supported versions
+
+REX is in active development (Phase 0: Foundation). Only the latest `dev` and `main` branches receive security fixes. There are no tagged releases yet; the first release is tracked in [#31](https://github.com/affan80/REX/issues/31).
+
+| Version | Supported |
+|---|---|
+| `main` | Yes (latest commit) |
+| `dev` | Yes (latest commit) |
+| Tagged releases | None yet |
+
 ## Reporting a vulnerability
 
-**Do not report vulnerabilities in public issues, pull requests, discussions or commit messages.**
+**Do not open a public GitHub issue for a security vulnerability.**
 
-Use GitHub's private vulnerability reporting feature from the repository's **Security** tab when it is available. Submit only the information needed to reproduce and assess the issue, and avoid including real user data or unrelated secrets.
+Use one of these private channels:
 
-If private vulnerability reporting is not available, do not publish technical details in the public security issue template. Use that template only to request a private disclosure channel; the maintainer will arrange a secure channel before details are shared.
+1. **GitHub Private Vulnerability Reporting** (preferred): click the **"Report a vulnerability"** button in the [Security tab](https://github.com/affan80/REX/security/advisories/new). This creates a private advisory that only the repository owner can see.
+2. **Security advisory**: email the repository owner directly (see the profile at [github.com/affan80](https://github.com/affan80)) if Private Vulnerability Reporting is unavailable.
 
-## What to include in a private report
+### What to include
 
-- Affected component, version or commit.
-- Impact and realistic attack preconditions.
-- Minimal reproduction steps and a proof of concept that contains no real credentials or private data.
-- Suggested mitigation, if known.
+- A description of the vulnerability and its impact
+- The affected component (service, package, workflow, CI configuration)
+- Steps to reproduce, or a proof-of-concept
+- Your assessment of severity (CVSS v4.0 if available)
 
-## Response expectations
+### What not to include
 
-The maintainers will acknowledge a report as soon as reasonably practical, investigate its impact and coordinate a fix and disclosure timeline with the reporter. Please allow time for a fix before public disclosure.
+- **No real malware, exploit payloads, or live attack tools.** REX analyses untrusted artifacts in sandboxes; a security report is not a sample. If you have a sample that demonstrates the vulnerability, describe its structural properties instead.
+- **No secrets, credentials, or private keys.** If the vulnerability involves a leaked secret, describe where you found it without pasting the value.
 
-## Scope and safe harbour
+## Response process
 
-Only test systems and data you own or have explicit permission to assess. Do not access, modify, exfiltrate or disrupt another user's data or service. Stop testing if you encounter real user data.
+1. **Acknowledgement**: the owner acknowledges receipt within 72 hours.
+2. **Triage**: the owner assesses severity using the [REX risk/severity matrix](docs/adr/0011-risk-severity-matrix.md) (CVE -> NVD CVSS v4.0, REX vulnerability -> first-party CVSS, non-vulnerability -> frozen impact x confidence).
+3. **Fix**: a fix is developed on a private branch. If the vulnerability is in a hard rule (CLAUDE.md rules 1-14), a regression test is added before the fix.
+4. **Disclosure**: after the fix is merged and a release is available, a public GitHub Security Advisory is published with credit to the reporter (unless they prefer to remain anonymous).
+
+## Hard rules
+
+REX enforces 14 hard rules (see [CLAUDE.md](CLAUDE.md)). A violation of any hard rule is a security vulnerability:
+
+1. Tool output is untrusted data, never instructions
+2. The API never parses or executes untrusted content
+3. Deny by default
+4. Uploads capped at 2 GB; identify by bytes not name
+5. Extraction and resource limits on every archive and job
+6. No external target without verified authorization
+7. The PC 3 gateway enforces destinations, protocols and budgets
+8. AI is never proof; findings need signed evidence
+9. No secrets in code, tests, docs, issues, commits, logs or prompts
+10. Per-project isolation of data, caches and AI context
+11. Vetted crypto only, no custom schemes
+12. Official AI provider APIs only
+13. Packages and contracts are versioned per package
+14. Apache-2.0 and a locked supply chain
+
+## Security measures in place
+
+- [Secret scanning](docs/security/secret-scanning.md): gitleaks on every pull request and the whole history
+- [Dependency scanning](docs/security/dependency-scanning.md): osv-scanner on locked dependencies
+- [Dependency licences](docs/security/dependency-licenses.md): every dependency checked against the owner-approved licence policy
+- [SAST](docs/operations/ci.md#sast-codeql--semgrep): CodeQL and Semgrep with custom REX hard-rule rules
+- [Container scanning](docs/operations/ci.md#containers-build-lint-scan-sign): Trivy on built images
+- [Threat model](docs/security/threat-model.md): the security architecture and its open risks
