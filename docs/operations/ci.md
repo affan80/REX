@@ -26,6 +26,60 @@ Container images are built, linted, scanned, and signed in a separate workflow, 
 
 cosign keyless signing uses GitHub's OIDC identity — no stored keys (hard rule 11). The `id-token: write` permission is a reviewed exception in `scripts/check_workflows.py`, alongside `security-events: write` (#25) and `packages: write` (GHCR push).
 
+## Protected releases (issue #31)
+
+[.github/workflows/release.yml](../../.github/workflows/release.yml) creates stable releases from protected SemVer tags only. It rejects branch dispatches, non-stable tags, unprotected tags, tags whose commit is not reachable from `main`, and versions older than an existing stable tag. Release notes are generated from the Conventional Commit subjects between the previous stable tag and the new tag by [`scripts/release.py`](../../scripts/release.py).
+
+### Release prerequisites
+
+The first job runs `python3 scripts/release.py preflight` and fails before any publishing if a release artifact is not ready. All of these must exist and be version-aligned:
+
+- `packages/typescript-sdk/package.json`: public package (`private: false`), `@rex/typescript-sdk`, a build script, API-major-aligned SemVer, and repository metadata pointing to this repository.
+- `packages/python-sdk/pyproject.toml`: project name `rex-python-sdk` and API-major-aligned SemVer.
+- `packages/cli/go.mod`, `packages/cli/cmd/rex/main.go`, and `packages/cli/version.txt`: static Go CLI entry point and API-major-aligned SemVer.
+
+The Python SDK (#87) and Go CLI (#89) are not yet present in the repository, and the TypeScript SDK is currently private and has no build script. Therefore **the release workflow is intentionally blocked today**. Do not remove or weaken the preflight to get a green tag run; finish those package issues first. The Go CLI is released as platform binaries, not as an npm package.
+
+### Owner setup required once
+
+1. Create an active GitHub tag ruleset targeting tags matching `v*`. Restrict tag updates and deletion; limit tag creation to the release owner. GitHub must report `github.ref_protected == true` for matching tags.
+2. On npm, configure a trusted publisher for package `@rex/typescript-sdk`, repository `affan80/REX`, workflow filename `release.yml`. Use GitHub Actions OIDC; do not add an npm write token.
+3. On PyPI, configure a trusted publisher for `rex-python-sdk`, owner `affan80`, repository `REX`, workflow filename `release.yml`. Use OIDC; do not add a PyPI token.
+4. Make a stable tag only after the corresponding release commit is on `main`. Manual dispatch is supported for diagnosis, but it still has to point at a protected stable tag and pass every validation.
+
+### What the workflow publishes
+
+- TypeScript SDK tarball to npm with npm provenance.
+- Python SDK distributions to PyPI through the PyPA trusted-publishing action.
+- Static Go CLI binaries for Linux (amd64/arm64), macOS (amd64/arm64) and Windows (amd64).
+- The API container to GHCR under the release tag; it is scanned and signed by immutable digest with keyless cosign.
+- Repository, per-package and image CycloneDX SBOMs, SHA-256 checksums, Sigstore signature bundles, and generated release notes as GitHub Release assets.
+
+The build and signing jobs use short-lived GitHub OIDC identities, not stored signing keys. The only job with `contents: write` is the final GitHub Release job; GHCR and registry publishing permissions are isolated to their respective jobs. Every third-party action is pinned to a full commit SHA.
+
+### Verification
+
+For a downloaded blob and its adjacent `.sigstore.json` bundle, verify the keyless signature against the release workflow identity (replace the version and asset names):
+
+```bash
+cosign verify-blob rex-cli-linux-amd64 \
+  --bundle rex-cli-linux-amd64.sigstore.json \
+  --certificate-identity "https://github.com/affan80/REX/.github/workflows/release.yml@refs/tags/v1.0.0" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+
+sha256sum -c SHA256SUMS
+```
+
+Verify the container image by digest, not by its mutable tag:
+
+```bash
+cosign verify ghcr.io/affan80/rex-api:v1.0.0 \
+  --certificate-identity-regexp "https://github.com/affan80/REX/.github/workflows/release.yml@refs/tags/v.*" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+```
+
+**Registry limitation:** npm and PyPI do not provide one atomic transaction across both registries. If one publish succeeds and the other fails, the GitHub Release is withheld, but the successful registry publication cannot be rolled back safely. Resolve the failed registry's trusted-publisher or version state before retrying; never overwrite or silently reuse an already-published version.
+
 ## What runs
 
 | Job | When | What it does |
