@@ -67,13 +67,14 @@ cosign verify-blob rex-cli-linux-amd64 \
   --certificate-identity "https://github.com/affan80/REX/.github/workflows/release.yml@refs/tags/v1.0.0" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
-sha256sum -c SHA256SUMS
+sha256sum -c dist/SHA256SUMS
 ```
 
 Verify the container image by digest, not by its mutable tag:
 
 ```bash
-cosign verify ghcr.io/affan80/rex-api:v1.0.0 \
+IMAGE="$(cat build/release/rex-api-image-digest.txt)"
+cosign verify "$IMAGE" \
   --certificate-identity-regexp "https://github.com/affan80/REX/.github/workflows/release.yml@refs/tags/v.*" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 ```
