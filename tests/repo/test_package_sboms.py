@@ -33,7 +33,7 @@ def write_member(root: Path, path: str, *, python_name: str | None = None, types
 
 def install_fake_package_managers(directory: Path) -> None:
     directory.mkdir()
-    fake = f"""#!{sys.executable}
+    fake = """#!__PYTHON__
 import json
 import pathlib
 import sys
@@ -50,15 +50,15 @@ elif args[0] == "--filter":
 else:
     raise SystemExit(9)
 
-document = {{
+document = {
     "bomFormat": "CycloneDX",
     "specVersion": version,
-    "metadata": {{"component": {{"type": "library", "name": name, "version": "1.0.0", "bom-ref": "root:" + name}}},
+    "metadata": {"component": {"type": "library", "name": name, "version": "1.0.0", "bom-ref": "root:" + name}},
     "components": [],
-    "dependencies": [{{"ref": "root:" + name, "dependsOn": []}}],
-}}
+    "dependencies": [{"ref": "root:" + name, "dependsOn": []}],
+}
 pathlib.Path(output).write_text(json.dumps(document), encoding="utf-8")
-"""
+""".replace("__PYTHON__", sys.executable)
     for name in ("uv", "pnpm"):
         executable = directory / name
         executable.write_text(fake, encoding="utf-8")
