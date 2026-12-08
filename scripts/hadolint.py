@@ -39,7 +39,7 @@ CHECKSUMS = {
     "macos-x86_64": "a92fe0bfefe1d4aa5082c54ad051f1e9c8b5b21f0a9cfa475867ee1cd5882672",
     "macos-arm64": "9c04539bd0eb6306b07bb42431013ddc2099f3d3e2363449df11709008d61712",
 }
-MAX_DOWNLOAD = 50 * 1024 * 1024
+MAX_DOWNLOAD = 100 * 1024 * 1024
 
 
 class InstallError(Exception):
@@ -108,7 +108,7 @@ def install(
 
 def scan_command(binary: Path, root: Path) -> list[str]:
     dockerfiles = sorted(root.rglob("Dockerfile"))
-    return [str(binary), *dockerfiles]
+    return [str(binary), *(str(d) for d in dockerfiles)]
 
 
 def main(argv: list[str] | None = None) -> int:

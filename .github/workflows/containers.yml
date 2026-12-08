@@ -90,8 +90,10 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/rex-api:dev
             ghcr.io/${{ github.repository_owner }}/rex-api:dev-${{ github.sha }}
           load: ${{ github.event_name != 'push' }}
-          provenance: true
-          sbom: true
+          # Provenance and SBOM attestation generate manifest lists, which the docker
+          # exporter (--load) does not support. Enable them only when pushing to GHCR.
+          provenance: ${{ github.event_name == 'push' }}
+          sbom: ${{ github.event_name == 'push' }}
       - name: Install Trivy
         run: python3 scripts/trivy.py install
       - name: Scan the API image
