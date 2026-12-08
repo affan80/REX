@@ -31,9 +31,18 @@ EVENTS = ["pull_request", "push", "workflow_dispatch"]
 
 def needs(results: dict[str, str | None] | None = None, **areas: str) -> dict:
     """A `needs` context as GitHub reports it: every job succeeded, Python changed, TypeScript did not."""
-    outputs = {"all": "false", "python": "true", "typescript": "false", "docs": "false", "areas": "[]", **areas}
+    outputs = {
+        "all": "false",
+        "python": "true",
+        "typescript": "false",
+        "docs": "false",
+        "stack": "true",
+        "areas": "[]",
+        **areas,
+    }
     context = {
-        job: {"result": "success", "outputs": {}} for job in [*GUARDS, "dependency-review", "pr-title", "python"]
+        job: {"result": "success", "outputs": {}}
+        for job in [*GUARDS, "dependency-review", "pr-title", "python", "integration"]
     }
     context["typescript"] = {"result": "skipped", "outputs": {}}
     context["changes"]["outputs"] = outputs
@@ -81,15 +90,20 @@ def test_a_quality_gate_may_be_skipped_only_when_its_area_did_not_change() -> No
     assert codes(ci.problems(needs({"python": "skipped"}), "push")) == [("python", "CI-SKIPPED")]
     assert ci.problems(needs({"python": "skipped"}, python="false"), "push") == []
     assert codes(ci.problems(needs(typescript="true"), "push")) == [("typescript", "CI-SKIPPED")]
+    assert codes(ci.problems(needs({"integration": "skipped"}), "push")) == [("integration", "CI-SKIPPED")]
+    assert ci.problems(needs({"integration": "skipped"}, stack="false"), "push") == []
 
 
 def test_a_skip_is_allowed_only_on_an_explicit_false_from_change_detection() -> None:
     context = needs({"typescript": "skipped"})
     del context["changes"]["outputs"]["typescript"]
     assert codes(ci.problems(context, "push")) == [("typescript", "CI-SKIPPED")]
+    context = needs({"integration": "skipped"})
+    del context["changes"]["outputs"]["stack"]
+    assert codes(ci.problems(context, "push")) == [("integration", "CI-SKIPPED")]
 
 
-@pytest.mark.parametrize("job", [*GUARDS, "dependency-review", "python", "typescript"])
+@pytest.mark.parametrize("job", [*GUARDS, "dependency-review", "python", "typescript", "integration"])
 def test_a_job_missing_from_the_list_fails(job: str) -> None:
     assert (job, "CI-NEEDS") in codes(ci.problems(needs({job: None}), "pull_request"))
 

@@ -230,13 +230,41 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: python3 scripts/check_pr_title.py
 
+  # Integration + security test suite on the Compose stack (issue #29). Separate from the Python quality gate so
+  # integration failures are distinguishable from unit-test failures. Runs only when change detection says the change
+  # can touch the stack (services, workers, packages, database, compose, integration tests). The tests manage their
+  # own Compose startup via scripts/dev_stack.py; REX_STACK_TESTS=1 enables the tests that start the real stack.
+  integration:
+    name: Integration + security (Compose)
+    needs: changes
+    if: needs.changes.outputs.stack == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Install gitleaks and osv-scanner for the scanning tests
+        run: |
+          python3 scripts/gitleaks.py install
+          python3 scripts/osv_scanner.py install
+      - name: Run integration and security tests against the Compose stack
+        env:
+          REX_STACK_TESTS: "1"
+          REX_NETWORK_TESTS: "1"
+          REX_FAIL_ON_SKIP: "1"
+        run: uv run pytest -rs -n auto --dist loadfile tests/integration/ tests/security/
+
   # The one required check: the dev ruleset requires `CI passed`, reported by GitHub Actions (#32, #135).
   # scripts/ci_passed.py decides it from every job's result. A failed or cancelled job fails it, and so does a job
   # skipped where it must run: a guard (a skipped guard is a failure), dependency review on a pull request, or a
   # quality gate whose area changed. Jobs skipped because their area did not change are fine.
   ci-ok:
     name: CI passed
-    needs: [changes, guards, pr-policy, secrets, dependencies, dependency-review, pr-title, python, typescript]
+    needs: [changes, guards, pr-policy, secrets, dependencies, dependency-review, pr-title, python, typescript, integration]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
