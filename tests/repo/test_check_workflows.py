@@ -164,6 +164,22 @@ def test_other_write_permissions_are_still_rejected(tmp_path: Path) -> None:
     assert "WF-PERMISSIONS" in codes(result), result.stdout
 
 
+def test_id_token_write_is_allowed_for_cosign_keyless(tmp_path: Path) -> None:
+    """`id-token: write` is required by cosign keyless signing (issue #27) and is safe:
+    it mints an ephemeral OIDC token; no stored key. Only runs on push to dev/main."""
+    mutate = sub(r"^      contents: read\n", "      contents: read\n      id-token: write\n")
+    result = run(build(tmp_path, mutate))
+    assert "WF-PERMISSIONS" not in codes(result), result.stdout
+
+
+def test_packages_write_is_allowed_for_ghcr_push(tmp_path: Path) -> None:
+    """`packages: write` is required to push images to GitHub Container Registry (issue #27).
+    It only affects the ghcr.io namespace, not repository code."""
+    mutate = sub(r"^      contents: read\n", "      contents: read\n      packages: write\n")
+    result = run(build(tmp_path, mutate))
+    assert "WF-PERMISSIONS" not in codes(result), result.stdout
+
+
 def test_an_expression_in_env_is_not_injection(tmp_path: Path) -> None:
     """The safe pattern: pass untrusted values through env and read them as shell variables."""
     result = run(
