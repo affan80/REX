@@ -168,6 +168,10 @@ def check_workflow(rel: str, data: dict, report: Report) -> None:
                     continue
                 if scope in ALLOWED_WRITES and level == "write":
                     continue
+                # A release needs contents:write only to create the GitHub Release. Keep
+                # that permission confined to the single, reviewed release job.
+                if rel == ".github/workflows/release.yml" and name == "release" and scope == "contents" and level == "write":
+                    continue
                 report(
                     rel,
                     "WF-PERMISSIONS",
