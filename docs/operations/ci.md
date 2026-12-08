@@ -62,8 +62,8 @@ The build and signing jobs use short-lived GitHub OIDC identities, not stored si
 For a downloaded blob and its adjacent `.sigstore.json` bundle, verify the keyless signature against the release workflow identity (replace the version and asset names). Download all release assets into the same directory before checking the flat checksum manifest:
 
 ```bash
-cosign verify-blob rex-cli-linux-amd64 \
-  --bundle rex-cli-linux-amd64.sigstore.json \
+cosign verify-blob rex-linux-amd64 \
+  --bundle rex-linux-amd64.sigstore.json \
   --certificate-identity "https://github.com/affan80/REX/.github/workflows/release.yml@refs/tags/v1.0.0" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 
