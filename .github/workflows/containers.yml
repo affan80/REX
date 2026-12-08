@@ -1,0 +1,123 @@
+name: Containers
+
+# Build, lint, scan, and sign container images for REX services (issue #27).
+# Separate from ci.yml so it does not block the `CI passed` gate: container build is a
+# supply-chain and security concern, not a quality gate. Findings appear as SARIF alerts
+# (Trivy) and signed images in GitHub Container Registry.
+#
+# hadolint (GPLv3) and Trivy (Apache-2.0) are dev tools: they run as separate processes
+# in CI, are never linked or distributed with REX (docs/security/dependency-licenses.md).
+# cosign keyless signing uses GitHub OIDC — no stored keys (hard rule 11).
+#
+# Supply-chain rules enforced by scripts/check_workflows.py: no default permissions, every
+# action pinned to a commit SHA, superseded runs cancelled, no secrets for fork pull requests.
+
+on:
+  pull_request:
+    paths:
+      - "services/**/Dockerfile"
+      - "services/**/pyproject.toml"
+      - "packages/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "scripts/hadolint.py"
+      - "scripts/trivy.py"
+      - ".github/workflows/containers.yml"
+  push:
+    branches: [dev, main]
+    paths:
+      - "services/**/Dockerfile"
+      - "services/**/pyproject.toml"
+      - "packages/**"
+      - "pyproject.toml"
+      - "uv.lock"
+  schedule:
+    - cron: "31 3 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: containers-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Dockerfile lint (hadolint)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install hadolint
+        run: python3 scripts/hadolint.py install
+      - name: Lint Dockerfiles
+        run: python3 scripts/hadolint.py scan
+
+  build-scan-sign:
+    name: Build, scan, sign (API)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the API image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: services/api/Dockerfile
+          push: ${{ github.event_name == 'push' }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/rex-api:dev
+            ghcr.io/${{ github.repository_owner }}/rex-api:dev-${{ github.sha }}
+          load: ${{ github.event_name != 'push' }}
+          provenance: true
+          sbom: true
+      - name: Install Trivy
+        run: python3 scripts/trivy.py install
+      - name: Scan the API image
+        run: |
+          mkdir -p build/trivy
+          IMAGE="${{ steps.build.outputs.imageid || 'rex-api:dev' }}"
+          python3 scripts/trivy.py scan --image "$IMAGE" --sarif build/trivy/api.sarif
+      - name: Upload Trivy SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: build/trivy/api.sarif
+          category: "trivy-api"
+      - name: Upload Trivy SARIF artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rex-trivy-api-sarif
+          path: build/trivy/api.sarif
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Install cosign
+        if: github.event_name == 'push'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the API image (keyless)
+        if: github.event_name == 'push'
+        run: |
+          cosign sign --yes \
+            ghcr.io/${{ github.repository_owner }}/rex-api:dev-${{ github.sha }}

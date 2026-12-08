@@ -97,6 +97,18 @@ sast:
         --sarif --output build/semgrep/results.sarif \
         --exclude tests/security/semgrep/fixtures -j 1
 
+# Lint Dockerfiles with hadolint (issue #27). Installs hadolint if needed, then lints.
+container-lint:
+    python3 scripts/hadolint.py install
+    python3 scripts/hadolint.py scan
+
+# Scan a built container image with Trivy (issue #27). Installs Trivy if needed, then scans.
+# Usage: just container-scan <image-ref>
+container-scan image:
+    python3 scripts/trivy.py install
+    mkdir -p build/trivy
+    python3 scripts/trivy.py scan --image {{image}} --sarif build/trivy/results.sarif
+
 # Install the git hooks: pre-commit (secrets, tracked files, ruff, import boundaries, oxlint), commit-msg (Conventional Commits) and pre-push (just guards).
 hooks:
     uv run pre-commit install

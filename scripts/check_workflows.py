@@ -43,12 +43,17 @@ EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 # Contexts an outsider can write to: a PR title, a branch name, a comment, a commit message...
 UNTRUSTED = re.compile(r"\bgithub\.(?:event\.|head_ref\b|ref_name\b|ref\b)|\bgithub\.event\b", re.IGNORECASE)
 READ_ONLY = {"read", "none"}
-# Write permissions that are allowed for specific, reviewed use cases (issue #25).
+# Write permissions that are allowed for specific, reviewed use cases (issues #25, #27).
 # `security-events: write` is required by `github/codeql-action/upload-sarif` to post SARIF
 # results to the repository Security tab. It only uploads alerts — it does not modify code
 # or grant access. Fork pull requests get a read-only token, so the upload step is skipped
 # automatically; the permission is safe in the workflow YAML.
-ALLOWED_WRITES = {"security-events"}
+# `id-token: write` is required by cosign keyless signing (issue #27): it mints an OIDC
+# token that cosign uses to prove the build's identity to Sigstore's public-good Fulcio CA.
+# No long-lived key is stored; fork pull requests cannot trigger signing (the step only runs
+# on push to dev/main). `packages: write` is required to push images to GitHub Container
+# Registry; it only affects the ghcr.io namespace, not repository code.
+ALLOWED_WRITES = {"security-events", "id-token", "packages"}
 EXPRESSION_OR_OR = re.compile(r"\$\{\{.*?\}\}|\|\|", re.DOTALL)
 
 

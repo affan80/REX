@@ -13,6 +13,19 @@ Static analysis runs in a separate workflow, [`.github/workflows/sast.yml`](../.
 
 Each custom Semgrep rule has a positive and a negative fixture under `tests/security/semgrep/fixtures/`, verified by `tests/security/test_semgrep_rules.py`. Run locally with `just sast` (installs semgrep via `uvx` on first use). Semgrep CE is LGPL-2.1, covered by the [dev-tool exception](../security/dependency-licenses.md#dev-tool-category) in the licence policy.
 
+## Containers (build, lint, scan, sign)
+
+Container images are built, linted, scanned, and signed in a separate workflow, [`.github/workflows/containers.yml`](../../.github/workflows/containers.yml) (issue #27). It is split out from `ci.yml` so it does not block the `CI passed` gate: container build is a supply-chain and security concern, not a quality gate. Findings appear as SARIF alerts (Trivy) in the Security tab and signed images in GitHub Container Registry.
+
+| Job | What it does |
+|---|---|
+| `lint` | hadolint (GPLv3, dev-tool exception) over every Dockerfile. Run locally with `just container-lint`. |
+| `build-scan-sign` | Build the API image with Docker Buildx (provenance + SBOM attached), scan it with Trivy (Apache-2.0) for HIGH/CRITICAL vulnerabilities, upload SARIF to code scanning, and sign with cosign keyless (Sigstore) on push to dev/main. Worker images contain no control-plane credentials (criterion 5): asserted by `tests/security/test_container_security.py` at the Dockerfile level. |
+
+`tests/security/test_container_security.py` is the regression test (required for the `security` label): it checks every Dockerfile for pinned digests (DF-PIN), non-root USER (DF-NONROOT), minimal base images (DF-MINIMAL), and no custom crypto (DF-CRYPTO). Run locally with `just test-py`.
+
+cosign keyless signing uses GitHub's OIDC identity — no stored keys (hard rule 11). The `id-token: write` permission is a reviewed exception in `scripts/check_workflows.py`, alongside `security-events: write` (#25) and `packages: write` (GHCR push).
+
 ## What runs
 
 | Job | When | What it does |
