@@ -43,9 +43,21 @@ PORT_NAMES = [
 
 
 def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+    """Choose a free localhost port outside Linux's ephemeral outbound range.
+
+    Docker binds the port after this socket closes. Using port 0 can select an
+    ephemeral port that an outbound connection claims before Docker publishes
+    the container, making parallel CI runs intermittently fail with EADDRINUSE.
+    """
+    for _ in range(100):
+        port = secrets.randbelow(10_000) + 20_000
+        with socket.socket() as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    raise RuntimeError("could not find an available localhost test port")
 
 
 class Stack:
