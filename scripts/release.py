@@ -40,7 +40,7 @@ def parse_version(value: str) -> tuple[int, int, int]:
     match = SEMVER_TAG.fullmatch(value)
     if not match:
         raise ReleaseError(f"REL-TAG invalid: expected stable SemVer tag vMAJOR.MINOR.PATCH, got {value!r}")
-    return tuple(int(part) for part in match.groups())
+    return int(match.group(1)), int(match.group(2)), int(match.group(3))
 
 
 def validate_tag(ref: str, protected: str, commit_on_main: bool) -> str:
