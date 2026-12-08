@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -111,6 +112,33 @@ def changelog_text(root: Path, tag: str) -> str:
     return "\n".join(lines)
 
 
+def write_checksums(root: Path, output: Path) -> None:
+    """Write a flat SHA-256 manifest matching GitHub Release asset filenames."""
+    roots = [root / "dist", root / "build" / "sbom", root / "build" / "release"]
+    files = sorted(
+        path
+        for directory in roots
+        if directory.is_dir()
+        for path in directory.rglob("*")
+        if path.is_file() and not path.name.endswith(".sigstore.json") and path.resolve() != output.resolve()
+    )
+    names: set[str] = set()
+    lines: list[str] = []
+    for path in files:
+        if path.name in names:
+            raise ReleaseError(f"REL-CHECKSUM duplicate release asset filename: {path.name}")
+        names.add(path.name)
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        lines.append(f"{digest.hexdigest()}  {path.name}")
+    if not lines:
+        raise ReleaseError("REL-CHECKSUM no release assets were found")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+
+
 def release_preflight(root: Path) -> list[str]:
     problems: list[str] = []
     api_path = root / "services/api/src/rex_api/app.py"
@@ -201,6 +229,9 @@ def main(argv: list[str] | None = None) -> int:
     changelog.add_argument("--root", type=Path, default=Path.cwd())
     preflight = sub.add_parser("preflight", help="fail closed unless all public release packages exist")
     preflight.add_argument("--root", type=Path, default=Path.cwd())
+    checksums = sub.add_parser("checksums", help="write a SHA-256 manifest for release assets")
+    checksums.add_argument("--root", type=Path, default=Path.cwd())
+    checksums.add_argument("--output", type=Path, default=Path("build/release/SHA256SUMS"))
     args = parser.parse_args(argv)
     root = args.root.resolve()
     try:
@@ -226,13 +257,16 @@ def main(argv: list[str] | None = None) -> int:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(text, encoding="utf-8")
             print(f"release notes written: {args.output}")
-        else:
+        elif args.command == "preflight":
             problems = release_preflight(root)
             if problems:
                 for problem in problems:
                     print(f"REL-PREREQUISITE {problem}", file=sys.stderr)
                 return 2
             print("release prerequisites OK")
+        else:
+            write_checksums(root, args.output if args.output.is_absolute() else root / args.output)
+            print(f"release checksums written: {args.output}")
         return 0
     except ReleaseError as exc:
         print(exc, file=sys.stderr)
