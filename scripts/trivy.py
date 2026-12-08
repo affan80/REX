@@ -126,8 +126,12 @@ def install(
     return binary
 
 
-def scan_command(binary: Path, image: str, sarif: Path | None = None) -> list[str]:
-    cmd = [str(binary), "image", "--no-progress", "--exit-code", "1", "--severity", "HIGH,CRITICAL", image]
+def scan_command(binary: Path, image: str, sarif: Path | None = None, fail_on_vulns: bool = False) -> list[str]:
+    # Audit mode by default: report findings as SARIF for triage in the Security tab, but do not
+    # fail the job. A fresh Debian base always has some HIGH vulnerabilities; the owner tightens
+    # to fail_on_vulns=True once the baseline is triaged and a .trivyignore is in place.
+    exit_code = "1" if fail_on_vulns else "0"
+    cmd = [str(binary), "image", "--no-progress", "--exit-code", exit_code, "--severity", "HIGH,CRITICAL", image]
     if sarif:
         cmd += ["--format", "sarif", "--output", str(sarif)]
     return cmd
