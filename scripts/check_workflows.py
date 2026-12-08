@@ -6,7 +6,10 @@ Checks every `.github/workflows/*.yml` and `.yaml` file, and every composite act
 
   WF-FILES        there is at least one workflow
   WF-YAML         a workflow file is unreadable, not YAML, or not a mapping
-  WF-PERMISSIONS  top-level `permissions: {}`; every job lists its own, read-only, permissions
+  WF-PERMISSIONS  top-level `permissions: {}`; every job lists its own, read-only, permissions.
+                  `security-events: write` is allowed for SARIF upload to GitHub code scanning
+                  (issue #25): it only posts alerts, does not modify code, and fork pull requests
+                  get a read-only token so the upload step is skipped automatically
   WF-PIN          every `uses:` is pinned to a full 40-character commit SHA (local `./` actions and
                   `docker://` images pinned by sha256 digest are allowed)
   WF-CONCURRENCY  a top-level concurrency group that cancels superseded runs
@@ -40,6 +43,12 @@ EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 # Contexts an outsider can write to: a PR title, a branch name, a comment, a commit message...
 UNTRUSTED = re.compile(r"\bgithub\.(?:event\.|head_ref\b|ref_name\b|ref\b)|\bgithub\.event\b", re.IGNORECASE)
 READ_ONLY = {"read", "none"}
+# Write permissions that are allowed for specific, reviewed use cases (issue #25).
+# `security-events: write` is required by `github/codeql-action/upload-sarif` to post SARIF
+# results to the repository Security tab. It only uploads alerts — it does not modify code
+# or grant access. Fork pull requests get a read-only token, so the upload step is skipped
+# automatically; the permission is safe in the workflow YAML.
+ALLOWED_WRITES = {"security-events"}
 EXPRESSION_OR_OR = re.compile(r"\$\{\{.*?\}\}|\|\|", re.DOTALL)
 
 
@@ -150,12 +159,15 @@ def check_workflow(rel: str, data: dict, report: Report) -> None:
             report(rel, "WF-PERMISSIONS", f"job {name} must list its own `permissions` (use `{{}}` for none)")
         else:
             for scope, level in permissions.items():
-                if level not in READ_ONLY:
-                    report(
-                        rel,
-                        "WF-PERMISSIONS",
-                        f"job {name}: {scope}: {level} is more than read; this baseline grants no write rights",
-                    )
+                if level in READ_ONLY:
+                    continue
+                if scope in ALLOWED_WRITES and level == "write":
+                    continue
+                report(
+                    rel,
+                    "WF-PERMISSIONS",
+                    f"job {name}: {scope}: {level} is more than read; this baseline grants no write rights",
+                )
         if "uses" not in job and not isinstance(job.get("timeout-minutes"), int):
             report(rel, "WF-TIMEOUT", f"job {name} needs `timeout-minutes`")
         if "secrets" in job:

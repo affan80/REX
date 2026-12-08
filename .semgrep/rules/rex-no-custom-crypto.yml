@@ -1,0 +1,22 @@
+# REX hard-rule 11: vetted crypto only, no custom schemes (CLAUDE.md). This rule flags weak hash
+# algorithms (MD5, SHA-1) used for security purposes and direct imports of low-level
+# cryptography.hazmat.ciphers primitives. High-level APIs (hashlib.sha256+, hmac with SHA-256+,
+# cryptography.fernet, pyseto) are not in scope and do not fire.
+#
+# The hazmat-cipher imports use pattern-regex because `from X import ...` is not valid Python
+# syntax and Semgrep's pattern parser rejects it.
+
+rules:
+  - id: rex-no-custom-crypto
+    message: >
+      Hard rule 11: vetted crypto only, no custom schemes. Use high-level
+      APIs (hashlib.sha256+, hmac with SHA-256+, cryptography.fernet,
+      pyseto), not MD5/SHA-1 or low-level hazmat ciphers.
+    languages: [python]
+    severity: ERROR
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.sha1(...)
+      - pattern: hmac.new($KEY, $MSG, hashlib.md5)
+      - pattern: hmac.new($KEY, $MSG, hashlib.sha1)
+      - pattern-regex: 'from cryptography\.hazmat\.primitives\.ciphers'

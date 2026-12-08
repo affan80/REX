@@ -149,6 +149,21 @@ def test_the_github_token_secret_is_allowed(tmp_path: Path) -> None:
     assert "WF-SECRETS" not in codes(result)
 
 
+def test_security_events_write_is_allowed_for_sarif_upload(tmp_path: Path) -> None:
+    """`security-events: write` is required by upload-sarif (issue #25) and is safe:
+    it only posts alerts, and fork pull requests get a read-only token so the step is skipped."""
+    mutate = sub(r"^      contents: read\n", "      contents: read\n      security-events: write\n")
+    result = run(build(tmp_path, mutate))
+    assert "WF-PERMISSIONS" not in codes(result), result.stdout
+
+
+def test_other_write_permissions_are_still_rejected(tmp_path: Path) -> None:
+    """Only `security-events` write is allowed; `contents: write` still fails (issue #25)."""
+    mutate = sub(r"^      contents: read\n", "      contents: write\n")
+    result = run(build(tmp_path, mutate))
+    assert "WF-PERMISSIONS" in codes(result), result.stdout
+
+
 def test_an_expression_in_env_is_not_injection(tmp_path: Path) -> None:
     """The safe pattern: pass untrusted values through env and read them as shell variables."""
     result = run(

@@ -82,6 +82,7 @@ Analysis tools that REX's workers run on samples (Ghidra, radare2, TShark and th
 |---|---|---|
 | `pkg:docker/pgvector/pgvector@0.8.7-pg18` | Image of the local dev stack. PostgreSQL and the pgvector extension use the PostgreSQL Licence: permissive and OSI-approved (MIT/BSD-like), but not on the allowlist. It runs as a separate service and is not linked into or distributed with REX. The owner can replace this exception by adding `PostgreSQL` to the allowlist. | #23 |
 | `pkg:npm/argparse@2.0.1` | Transitive development dependency (of `json-schema-to-typescript`, through `js-yaml`) under the `Python-2.0` licence: the permissive, OSI-approved Python licence that preceded `PSF-2.0` (which is on the allowlist). Not shipped in any REX artifact. The owner can replace this exception by adding `Python-2.0` to the allowlist. | #23 |
+| `pkg:pypi/semgrep@1.188.0` | Semgrep Community Edition (LGPL-2.1) runs as a separate process in CI and on developer machines to enforce REX hard-rule Semgrep rules (issue #25). It is never linked into or distributed with REX: the SAST workflow installs it via `pipx` in an ephemeral CI environment, and `just sast` installs it via `uvx`. The dev-tool category above pre-approved this use. | #25 |
 
 To add one:
 1. Open an issue explaining the need.

@@ -87,6 +87,15 @@ sbom:
     python3 scripts/syft.py scan
     python3 scripts/package_sboms.py scan
 
+# Run Semgrep with REX custom hard-rule rules (issue #25). Installs semgrep via uvx on first use.
+# Semgrep CE is LGPL-2.1, covered by the dev-tool exception (docs/security/dependency-licenses.md).
+# Output is SARIF in build/semgrep/results.sarif; CI uploads it to GitHub code scanning.
+sast:
+    mkdir -p build/semgrep
+    uvx --from semgrep==1.188.0 semgrep --config .semgrep/rules/ \
+        --sarif --output build/semgrep/results.sarif \
+        --exclude tests/security/semgrep/fixtures -j 1
+
 # Install the git hooks: pre-commit (secrets, tracked files, ruff, import boundaries, oxlint), commit-msg (Conventional Commits) and pre-push (just guards).
 hooks:
     uv run pre-commit install
