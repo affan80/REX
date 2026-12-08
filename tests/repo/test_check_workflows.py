@@ -156,8 +156,6 @@ def test_security_events_write_is_allowed_for_sarif_upload(tmp_path: Path) -> No
     result = run(build(tmp_path, mutate))
     assert "WF-PERMISSIONS" not in codes(result), result.stdout
 
-
-
 def test_contents_write_is_rejected_outside_the_release_job(tmp_path: Path) -> None:
     root = build(tmp_path)
     ci = root / ".github" / "workflows" / "ci.yml"
