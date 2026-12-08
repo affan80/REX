@@ -103,6 +103,12 @@ def test_generation_runs_real_package_manager_processes_and_writes_one_sbom_per_
         }
 
 
+def test_scoped_npm_root_component_matches_cyclonedx_group_and_name() -> None:
+    assert package_sboms.root_component_matches({"group": "@rex", "name": "contracts"}, "@rex/contracts")
+    assert package_sboms.root_component_matches({"group": "rex", "name": "contracts"}, "@rex/contracts")
+    assert not package_sboms.root_component_matches({"group": "@other", "name": "contracts"}, "@rex/contracts")
+
+
 def test_validation_rejects_dangling_dependency_references(tmp_path: Path) -> None:
     output = tmp_path / "broken.cdx.json"
     output.write_text(
