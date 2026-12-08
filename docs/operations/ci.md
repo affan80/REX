@@ -79,7 +79,7 @@ cosign verify "$IMAGE" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 ```
 
-**Registry limitation:** npm and PyPI do not provide one atomic transaction across both registries. If one publish succeeds and the other fails, the GitHub Release is withheld, but the successful registry publication cannot be rolled back safely. Resolve the failed registry's trusted-publisher or version state before retrying; never overwrite or silently reuse an already-published version.
+**Registry limitation:** npm, PyPI and GHCR do not provide one atomic transaction. The image is pushed and signed before the npm/PyPI jobs run so the exact image digest and SBOM can be attached to the release. If a later SDK publish fails, the GHCR image may already exist; if one SDK registry succeeds and the other fails, that package may already exist too. The GitHub Release is withheld, but successful publications cannot be rolled back safely. Treat this version as partially published, reconcile all three registries and their signatures before retrying, and never overwrite or silently reuse an already-published version.
 
 ## What runs
 
