@@ -76,9 +76,10 @@ def test_release_preflight_rejects_private_or_unbuilt_typescript_sdk(tmp_path: P
     (tmp_path / "services/api/src/rex_api/app.py").write_text('API_VERSION = "1.0.0"\n', encoding="utf-8")
     ts = tmp_path / "packages/typescript-sdk"
     ts.mkdir(parents=True)
-    (ts / "package.json").write_text(json.dumps({
-        "name": "@rex/typescript-sdk", "version": "1.0.0", "private": True, "scripts": {}
-    }), encoding="utf-8")
+    (ts / "package.json").write_text(
+        json.dumps({"name": "@rex/typescript-sdk", "version": "1.0.0", "private": True, "scripts": {}}),
+        encoding="utf-8",
+    )
     problems = release_preflight(tmp_path)
     assert any("private" in item for item in problems)
     assert any("build script" in item for item in problems)
@@ -91,19 +92,22 @@ def test_release_preflight_accepts_complete_version_aligned_packages(tmp_path: P
 
     ts = tmp_path / "packages/typescript-sdk"
     ts.mkdir(parents=True)
-    (ts / "package.json").write_text(json.dumps({
-        "name": "@rex/typescript-sdk",
-        "version": "1.4.0",
-        "private": False,
-        "scripts": {"build": "tsc"},
-        "repository": {"type": "git", "url": "https://github.com/affan80/REX.git"},
-    }), encoding="utf-8")
+    (ts / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "@rex/typescript-sdk",
+                "version": "1.4.0",
+                "private": False,
+                "scripts": {"build": "tsc"},
+                "repository": {"type": "git", "url": "https://github.com/affan80/REX.git"},
+            }
+        ),
+        encoding="utf-8",
+    )
 
     py = tmp_path / "packages/python-sdk"
     py.mkdir(parents=True)
-    (py / "pyproject.toml").write_text(
-        '[project]\nname = "rex-python-sdk"\nversion = "1.3.0"\n', encoding="utf-8"
-    )
+    (py / "pyproject.toml").write_text('[project]\nname = "rex-python-sdk"\nversion = "1.3.0"\n', encoding="utf-8")
 
     cli = tmp_path / "packages/cli/cmd/rex"
     cli.mkdir(parents=True)
@@ -120,15 +124,21 @@ def test_release_preflight_rejects_sdk_and_cli_major_drift(tmp_path: Path) -> No
     (api / "app.py").write_text('API_VERSION = "1.0.1"\n', encoding="utf-8")
     ts = tmp_path / "packages/typescript-sdk"
     ts.mkdir(parents=True)
-    (ts / "package.json").write_text(json.dumps({
-        "name": "@rex/typescript-sdk", "version": "2.0.0", "private": False,
-        "scripts": {"build": "tsc"}, "repository": "https://github.com/affan80/REX",
-    }), encoding="utf-8")
+    (ts / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "@rex/typescript-sdk",
+                "version": "2.0.0",
+                "private": False,
+                "scripts": {"build": "tsc"},
+                "repository": "https://github.com/affan80/REX",
+            }
+        ),
+        encoding="utf-8",
+    )
     py = tmp_path / "packages/python-sdk"
     py.mkdir(parents=True)
-    (py / "pyproject.toml").write_text(
-        '[project]\nname = "rex-python-sdk"\nversion = "2.0.0"\n', encoding="utf-8"
-    )
+    (py / "pyproject.toml").write_text('[project]\nname = "rex-python-sdk"\nversion = "2.0.0"\n', encoding="utf-8")
     cli = tmp_path / "packages/cli/cmd/rex"
     cli.mkdir(parents=True)
     (tmp_path / "packages/cli/go.mod").write_text("module example.invalid/rex\n", encoding="utf-8")
@@ -153,7 +163,9 @@ def test_checksums_use_flat_release_asset_names(tmp_path: Path) -> None:
     assert len(lines) == 3
     assert all("/" not in line.split("  ", 1)[1] for line in lines)
     assert {line.split("  ", 1)[1] for line in lines} == {
-        "rex-linux-amd64", "packages-python-sdk-python.cdx.json", "CHANGELOG.md"
+        "rex-linux-amd64",
+        "packages-python-sdk-python.cdx.json",
+        "CHANGELOG.md",
     }
 
 
