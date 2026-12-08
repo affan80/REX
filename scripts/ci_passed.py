@@ -31,7 +31,11 @@ from typing import Any
 
 ALWAYS = ("changes", "guards", "pr-policy", "secrets", "dependencies")
 PULL_REQUEST_ONLY = ("dependency-review", "pr-title")
-AREA_GATED = {"python": "python", "typescript": "typescript"}  # job -> the change-detection output that runs it
+AREA_GATED = {
+    "python": "python",
+    "typescript": "typescript",
+    "integration": "stack",
+}  # job -> the change-detection output that runs it
 REQUIRED = (*ALWAYS, *PULL_REQUEST_ONLY, *AREA_GATED)
 
 Problem = tuple[str, str, str]  # (job, code, detail)

@@ -37,6 +37,7 @@ cosign keyless signing uses GitHub's OIDC identity — no stored keys (hard rule
 | `dependency-review` | pull requests | The dependencies the pull request adds or changes, against the vulnerability and licence policy |
 | `python` | Python changed, or anything global changed | Python quality gate (#19): `just lint-py` (ruff check and `ruff format --check`), `just typecheck-py` (mypy), `just test-py` (pytest with a coverage report, kept as the `python-coverage` artifact). When the change can touch the database, cache or object store (`stack=true`), the tests that start the real dev stack run too |
 | `typescript` | TypeScript changed, or anything global changed | `just lint-ts`, `just typecheck-ts`, `just test-ts` (extended by #20) |
+| `integration` | stack changed (services, workers, packages, database, compose, integration tests) | Integration + security tests on the Compose stack (#29): runs `tests/integration/` and `tests/security/` with `REX_STACK_TESTS=1`. Separate from the Python quality gate so integration failures are distinguishable. Includes hostile-input fixture tests (zip bomb, path traversal, symlink escape, polyglots — all synthetic), cross-project isolation tests (rule 10), and deny-by-default authz tests (rule 3). |
 | `ci-ok` | always | One required check for branch protection: fails if any job failed or was cancelled, passes if jobs were skipped |
 
 ### Import boundaries (issue #26)
