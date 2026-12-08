@@ -84,7 +84,7 @@ def test_release_preflight_rejects_private_or_unbuilt_typescript_sdk(tmp_path: P
 def test_release_preflight_accepts_complete_version_aligned_packages(tmp_path: Path) -> None:
     api = tmp_path / "services/api/src/rex_api"
     api.mkdir(parents=True)
-    (api / "app.py").write_text('API_VERSION = "1.2.3"\\n', encoding="utf-8")
+    (api / "app.py").write_text('API_VERSION = "1.2.3"\n', encoding="utf-8")
 
     ts = tmp_path / "packages/typescript-sdk"
     ts.mkdir(parents=True)
@@ -99,14 +99,14 @@ def test_release_preflight_accepts_complete_version_aligned_packages(tmp_path: P
     py = tmp_path / "packages/python-sdk"
     py.mkdir(parents=True)
     (py / "pyproject.toml").write_text(
-        '[project]\\nname = "rex-python-sdk"\\nversion = "1.3.0"\\n', encoding="utf-8"
+        '[project]\nname = "rex-python-sdk"\nversion = "1.3.0"\n', encoding="utf-8"
     )
 
     cli = tmp_path / "packages/cli/cmd/rex"
     cli.mkdir(parents=True)
-    (tmp_path / "packages/cli/go.mod").write_text("module github.com/affan80/REX/packages/cli\\n", encoding="utf-8")
-    (cli / "main.go").write_text("package main\\nfunc main() {}\\n", encoding="utf-8")
-    (tmp_path / "packages/cli/version.txt").write_text("1.2.0\\n", encoding="utf-8")
+    (tmp_path / "packages/cli/go.mod").write_text("module github.com/affan80/REX/packages/cli\n", encoding="utf-8")
+    (cli / "main.go").write_text("package main\nfunc main() {}\n", encoding="utf-8")
+    (tmp_path / "packages/cli/version.txt").write_text("1.2.0\n", encoding="utf-8")
 
     assert release_preflight(tmp_path) == []
 
@@ -114,7 +114,7 @@ def test_release_preflight_accepts_complete_version_aligned_packages(tmp_path: P
 def test_release_preflight_rejects_sdk_and_cli_major_drift(tmp_path: Path) -> None:
     api = tmp_path / "services/api/src/rex_api"
     api.mkdir(parents=True)
-    (api / "app.py").write_text('API_VERSION = "1.0.1"\\n', encoding="utf-8")
+    (api / "app.py").write_text('API_VERSION = "1.0.1"\n', encoding="utf-8")
     ts = tmp_path / "packages/typescript-sdk"
     ts.mkdir(parents=True)
     (ts / "package.json").write_text(json.dumps({
@@ -124,13 +124,13 @@ def test_release_preflight_rejects_sdk_and_cli_major_drift(tmp_path: Path) -> No
     py = tmp_path / "packages/python-sdk"
     py.mkdir(parents=True)
     (py / "pyproject.toml").write_text(
-        '[project]\\nname = "rex-python-sdk"\\nversion = "2.0.0"\\n', encoding="utf-8"
+        '[project]\nname = "rex-python-sdk"\nversion = "2.0.0"\n', encoding="utf-8"
     )
     cli = tmp_path / "packages/cli/cmd/rex"
     cli.mkdir(parents=True)
-    (tmp_path / "packages/cli/go.mod").write_text("module example.invalid/rex\\n", encoding="utf-8")
-    (cli / "main.go").write_text("package main\\nfunc main() {}\\n", encoding="utf-8")
-    (tmp_path / "packages/cli/version.txt").write_text("2.0.0\\n", encoding="utf-8")
+    (tmp_path / "packages/cli/go.mod").write_text("module example.invalid/rex\n", encoding="utf-8")
+    (cli / "main.go").write_text("package main\nfunc main() {}\n", encoding="utf-8")
+    (tmp_path / "packages/cli/version.txt").write_text("2.0.0\n", encoding="utf-8")
     problems = release_preflight(tmp_path)
     assert any("TypeScript SDK major" in item for item in problems)
     assert any("Python SDK major" in item for item in problems)
