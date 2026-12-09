@@ -31,6 +31,7 @@ SECRET_KEYS = [
     "REX_S3_ACCESS_KEY",
     "REX_S3_SECRET_KEY",
     "REX_NATS_PASSWORD",
+    "REX_GRAFANA_PASSWORD",
 ]
 HAS_DOCKER = shutil.which("docker") is not None
 needs_docker = pytest.mark.skipif(
