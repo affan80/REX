@@ -1,0 +1,14 @@
+# Grafana dashboards provisioning (issue #96). Automatically loads dashboards from /var/lib/grafana/dashboards.
+
+apiVersion: 1
+
+providers:
+  - name: REX dashboards
+    orgId: 1
+    folder: REX
+    type: file
+    disableDeletion: false
+    editable: true
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
