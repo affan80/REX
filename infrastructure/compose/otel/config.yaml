@@ -13,9 +13,9 @@ receivers:
         endpoint: 0.0.0.0:4318
 
 exporters:
-  # Metrics -> Prometheus (scraped by Prometheus at :8888)
+  # Metrics -> Prometheus (scraped by Prometheus at :8889; :8888 is the collector's own telemetry)
   prometheus:
-    endpoint: 0.0.0.0:8888
+    endpoint: 0.0.0.0:8889
     namespace: rex
   # Logs and traces -> debug (stdout) until Loki is always running
   debug:
