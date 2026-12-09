@@ -2,7 +2,7 @@
 -- Append-only: a trigger rejects UPDATE and DELETE on this table.
 
 CREATE TABLE IF NOT EXISTS api.audit_log (
-    id              BIGSERIAL PRIMARY KEY,
+    id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     occurred_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     actor           TEXT        NOT NULL,
     action          TEXT        NOT NULL,
