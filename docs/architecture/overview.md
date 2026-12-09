@@ -140,6 +140,7 @@ Service boundaries: no service imports another service's private code; shared ty
 | Identity provider | #3 | decided: Keycloak (ADR-0013) |
 | Sandbox technology | #6 | open |
 | mTLS between services | #47 | decided in [ADR-0014](../adr/0014-service-mtls-pki.md): cert-manager + trust-manager for K3s, ephemeral OpenSSL CA for local tests |
+| Audit log and secrets management | #58 | decided in [ADR-0015](../adr/0015-secrets-management.md): K8s Secrets + sealed-secrets, append-only PostgreSQL audit table |
 | Execution-permit signing and revocation | #8 | decided in [ADR-0010](../adr/0010-execution-permits.md): PASETO v4.public over Ed25519, single-use `jti` and key-epoch revocation |
 | PC 3 VPN role | #9 | open |
 | AI data classification and redaction | #12 | decided in [ADR-0012](../adr/0012-ai-data-classification-redaction.md): REX four-level scheme (`public`/`internal`/`confidential`/`restricted`), first-party redaction on PC 1, fail closed, Presidio as the named upgrade once it supports Python 3.15 |
