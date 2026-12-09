@@ -1,6 +1,8 @@
 # OpenTelemetry Collector for local development (issue #96).
-# Receives OTLP from REX services, exports metrics to Prometheus and logs to Loki.
-# Traces stay on the debug exporter until a tracing backend is added.
+# Receives OTLP from REX services, exports metrics to Prometheus.
+# Logs and traces stay on the debug exporter (stdout) until the full
+# observability stack (Grafana, Loki) is running. This way the collector
+# works with or without the observability services started.
 
 receivers:
   otlp:
@@ -15,10 +17,7 @@ exporters:
   prometheus:
     endpoint: 0.0.0.0:8888
     namespace: rex
-  # Logs -> Loki
-  loki:
-    endpoint: http://loki:3100/loki/api/v1/push
-  # Traces -> debug (stdout) until a tracing backend is added
+  # Logs and traces -> debug (stdout) until Loki is always running
   debug:
     verbosity: basic
 
@@ -37,4 +36,4 @@ service:
       exporters: [prometheus]
     logs:
       receivers: [otlp]
-      exporters: [loki, debug]
+      exporters: [debug]
