@@ -99,7 +99,9 @@ def stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Stack]:
     root = tmp_path_factory.mktemp("stack")
     shutil.copytree(REPO / "infrastructure" / "compose", root / "infrastructure" / "compose")
     current = Stack(root, f"rex-test-{secrets.token_hex(4)}", {name: free_port() for name in PORT_NAMES})
-    result = current.script("up")
+    # Start only the services this test exercises (issue #96: observability services are heavy
+    # and not tested here; they have their own config validation tests).
+    result = current.script("up", "--services", "postgres", "valkey", "versitygw", "nats", "otel-collector")
     try:
         assert result.returncode == 0, result.stdout + result.stderr
         yield current
