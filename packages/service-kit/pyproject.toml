@@ -8,6 +8,7 @@ dependencies = [
     "asyncpg==0.32.0",
     "fastapi==0.165.1",
     "httpx==0.29.0",
+    "nats-py==2.17.0",
     "rex-contracts",
     "rex-shared-config",
     "sqlalchemy[asyncio]==2.1.9",
