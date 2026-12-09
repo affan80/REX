@@ -39,6 +39,7 @@ SECRETS: dict[str, Callable[[], str]] = {
     "REX_S3_ACCESS_KEY": lambda: secrets.token_hex(10),
     "REX_S3_SECRET_KEY": lambda: secrets.token_urlsafe(30),
     "REX_NATS_PASSWORD": lambda: "n" + secrets.token_hex(24),  # starts with a letter: NATS config reads $VARs as values
+    "REX_GRAFANA_PASSWORD": lambda: secrets.token_urlsafe(24),  # issue #96: Grafana admin password
 }
 DEFAULT_PORTS = {
     "REX_POSTGRES_PORT": "15432",
