@@ -38,7 +38,7 @@ def openssl_available() -> bool:
     try:
         r = subprocess.run(["openssl", "version"], capture_output=True, text=True, timeout=10, check=False)
         return r.returncode == 0
-    except FileNotFoundError, subprocess.TimeoutExpired:
+    except (FileNotFoundError, subprocess.TimeoutExpired):
         return False
 
 
@@ -238,7 +238,7 @@ def _attempt_tls_handshake(host: str, port: int, client_ctx: ssl.SSLContext) -> 
                 # Try to read: the server sends data or a post-handshake alert
                 ssock.recv(1024)
                 return True
-    except ssl.SSLError, OSError, ConnectionError:
+    except (ssl.SSLError, OSError, ConnectionError):
         return False
 
 
@@ -251,12 +251,12 @@ def _attempt_plaintext(host: str, port: int) -> bool:
             sock.send(b"GET / HTTP/1.0\r\n\r\n")
             try:
                 response = sock.recv(1024)
-            except OSError, ConnectionError:
+            except (OSError, ConnectionError):
                 return False
             if not response or response[0] == 0x16:
                 return False
             return response.startswith(b"HTTP") or b"HTTP" in response[:20]
-    except OSError, ConnectionError:
+    except (OSError, ConnectionError):
         return False
 
 
