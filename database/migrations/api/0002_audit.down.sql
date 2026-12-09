@@ -3,7 +3,5 @@
 
 DROP TRIGGER IF EXISTS audit_log_no_delete ON api.audit_log;
 DROP TRIGGER IF EXISTS audit_log_no_update ON api.audit_log;
--- The trigger function is dropped automatically when the table is dropped,
--- because it is only used by these triggers. Drop the table first, then
--- clean up the function if it still exists.
+DROP FUNCTION IF EXISTS api.audit_log_no_modify();
 DROP TABLE IF EXISTS api.audit_log;

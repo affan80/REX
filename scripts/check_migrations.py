@@ -27,7 +27,7 @@ from rex_migrations.discover import NO_TRANSACTION
 
 REPO = Path(__file__).resolve().parents[1]
 CONFIG = REPO / ".squawk.toml"
-DOWN_ALLOWED = ["ban-drop-table", "ban-drop-column"]
+DOWN_ALLOWED = ["ban-drop-table", "ban-drop-column", "ban-drop-function"]
 
 
 def squawk(binary: Path, root: Path, files: list[Path], *options: str) -> tuple[int, list[str]]:
