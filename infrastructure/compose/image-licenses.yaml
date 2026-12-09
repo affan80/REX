@@ -24,3 +24,15 @@ images:
     version: 0.166.0
     license: Apache-2.0
     source: https://github.com/open-telemetry/opentelemetry-collector-releases/blob/main/LICENSE
+  - image: prom/prometheus
+    version: v3.16.0
+    license: Apache-2.0
+    source: https://github.com/prometheus/prometheus/blob/main/LICENSE
+  - image: grafana/grafana
+    version: 13.4.0
+    license: AGPL-3.0  # dev-tool exception: localhost-only dev stack, never linked or distributed (issue #96)
+    source: https://github.com/grafana/grafana/blob/main/LICENSE
+  - image: grafana/loki
+    version: 3.7.11
+    license: AGPL-3.0  # dev-tool exception: localhost-only dev stack, never linked or distributed (issue #96)
+    source: https://github.com/grafana/loki/blob/main/LICENSE

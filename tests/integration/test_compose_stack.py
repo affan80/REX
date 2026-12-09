@@ -99,7 +99,9 @@ def stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Stack]:
     root = tmp_path_factory.mktemp("stack")
     shutil.copytree(REPO / "infrastructure" / "compose", root / "infrastructure" / "compose")
     current = Stack(root, f"rex-test-{secrets.token_hex(4)}", {name: free_port() for name in PORT_NAMES})
-    result = current.script("up")
+    # Start only the services this test exercises (issue #96: observability services are heavy
+    # and not tested here; they have their own config validation tests).
+    result = current.script("up", "--services", "postgres", "valkey", "versitygw", "nats", "otel-collector")
     try:
         assert result.returncode == 0, result.stdout + result.stderr
         yield current
@@ -342,7 +344,7 @@ def test_data_survives_down_and_up_but_not_reset(stack: Stack) -> None:
     assert broker.request("rex.persist.kept", b"kept").get("seq") == 1, "JetStream acknowledges the stored message"
     broker.close()
     assert stack.script("down").returncode == 0
-    assert stack.script("up").returncode == 0
+    assert stack.script("up", "--services", "postgres", "valkey", "versitygw", "nats", "otel-collector").returncode == 0
     out = stack.exec(
         "postgres", "sh", "-c", 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select v from persist_check"'
     )

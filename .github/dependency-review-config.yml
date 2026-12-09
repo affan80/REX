@@ -28,3 +28,5 @@ allow-dependencies-licenses:
   - pkg:npm/argparse@2.0.1
   - pkg:pypi/semgrep@1.67.0
   - pkg:github/hadolint/hadolint@v2.16.1
+  - pkg:docker/grafana/grafana@13.4.0
+  - pkg:docker/grafana/loki@3.7.11

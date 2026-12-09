@@ -121,8 +121,68 @@ services:
     volumes:
       - ./otel/config.yaml:/etc/otelcol/config.yaml:ro
 
+  # Observability stack (issue #96). Prometheus (Apache-2.0) scrapes metrics; Grafana and Loki
+  # (AGPL-3.0, dev-tool exceptions: localhost-only dev stack, never linked or distributed) provide
+  # dashboards and log aggregation. All ports bound to 127.0.0.1; the dev stack is not production.
+  prometheus:
+    <<: *service
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+    ports:
+      - "127.0.0.1:${REX_PROMETHEUS_PORT:-19090}:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/healthy"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  grafana:
+    <<: *service
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    environment:
+      GF_SECURITY_ADMIN_USER: ${REX_GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${REX_GRAFANA_PASSWORD:?run `just dev-env` to generate local credentials}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${REX_GRAFANA_PORT:-13000}:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  loki:
+    <<: *service
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    command: ["-config.file=/etc/loki/loki.yml"]
+    ports:
+      - "127.0.0.1:${REX_LOKI_PORT:-13100}:3100"
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/ready > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
 volumes:
   postgres-data:
   valkey-data:
   versitygw-data:
   nats-data:
+  prometheus-data:
+  grafana-data:
+  loki-data:
