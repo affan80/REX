@@ -179,7 +179,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", choices=["env", "up", "down"])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--volumes", action="store_true", help="with `down`: also delete the data volumes")
-    parser.add_argument("--services", nargs="*", default=None, help="with `up`: start only these services (default: all)")
+    parser.add_argument(
+        "--services", nargs="*", default=None, help="with `up`: start only these services (default: all)"
+    )
     args = parser.parse_args(argv)
     root = args.root.resolve()
     try:
