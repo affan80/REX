@@ -35,5 +35,6 @@ uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
 | [0011](0011-risk-severity-matrix.md) | Score findings on a REX five-level severity scale, derived from CVSS v4.0 for vulnerabilities and an analyst rubric otherwise, with EPSS as a CVE-only prioritization overlay | accepted | #11 |
 | [0012](0012-ai-data-classification-redaction.md) | Classify AI-bound context with a REX four-level scheme and redact with extended first-party patterns, fail closed, with Presidio as the named upgrade once it supports Python 3.15 | accepted | #12 |
 | [0013](0013-keycloak-oidc-identity-provider.md) | Use Keycloak as the OIDC identity provider for users and service identities | accepted | #3 |
+| [0014](0014-service-mtls-pki.md) | Use cert-manager + trust-manager for service mTLS, with an ephemeral OpenSSL CA for local tests | accepted | #47 |
 
 <!-- adr-index:end -->

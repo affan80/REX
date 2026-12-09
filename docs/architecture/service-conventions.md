@@ -42,6 +42,14 @@ flowchart LR
     import boundaries.
 11. **Tests use real behaviour:** in-process HTTP through httpx's ASGI transport, and the real dev stack for anything
     that touches Postgres (`REX_STACK_TESTS=1`).
+12. **Internal traffic is mTLS** ([ADR-0014](../adr/0014-service-mtls-pki.md)). Every internal listener that carries
+    REX traffic requires mutual TLS in production: the NATS client listener uses `verify_and_map`; service-to-service
+    HTTP uses TLS with client-certificate verification. There is no plaintext or password-only fallback in production.
+    The dev stack may use password auth on localhost (the dev stack is not production); production mTLS is enforced by
+    the K3s deployment ([#97](https://github.com/affan80/REX/issues/97)). TLS minimum version is 1.2 (TLS 1.3
+    preferred). Services reload their certificates when they change, without a full restart. Plaintext, wrong-cert,
+    no-client-cert and wrong-identity connections are rejected at the TLS handshake; `tests/security/test_mtls.py`
+    proves each rejection.
 
 ## Adding a service, worker or package
 
