@@ -36,5 +36,6 @@ uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
 | [0012](0012-ai-data-classification-redaction.md) | Classify AI-bound context with a REX four-level scheme and redact with extended first-party patterns, fail closed, with Presidio as the named upgrade once it supports Python 3.15 | accepted | #12 |
 | [0013](0013-keycloak-oidc-identity-provider.md) | Use Keycloak as the OIDC identity provider for users and service identities | accepted | #3 |
 | [0014](0014-service-mtls-pki.md) | Use cert-manager + trust-manager for service mTLS, with an ephemeral OpenSSL CA for local tests | accepted | #47 |
+| [0015](0015-secrets-management.md) | Use Kubernetes Secrets with sealed-secrets for runtime secret injection | accepted | #58 |
 
 <!-- adr-index:end -->
