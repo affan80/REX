@@ -144,3 +144,15 @@ def test_api_major_matches_sdk_major() -> None:
     from rex_sdk.version import API_VERSION
 
     assert int(SDK_VERSION.split(".")[0]) == int(API_VERSION.split(".")[0])
+
+def test_sdk_version_and_api_contract_are_in_sync() -> None:
+    import tomllib
+    from pathlib import Path
+
+    package_root = Path(__file__).resolve().parents[1]
+    repository_root = package_root.parents[1]
+    package = tomllib.loads((package_root / "pyproject.toml").read_text())
+    api = json.loads((repository_root / "docs/api/openapi.json").read_text())
+    assert package["project"]["version"] == SDK_VERSION
+    assert api["info"]["version"] == API_VERSION
+    assert SDK_VERSION.split(".")[0] == API_VERSION.split(".")[0]
