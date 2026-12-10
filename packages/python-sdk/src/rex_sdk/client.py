@@ -6,7 +6,6 @@ This module sends requests only. It never parses, executes, extracts, or inspect
 from __future__ import annotations
 
 import json
-import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -150,10 +149,10 @@ class RexClient:
                 raise RexApiError(exc.code, error.code, error.message, response_id) from None
             except (ValueError, TypeError):
                 raise RexApiError(exc.code, "http_error", f"The server answered HTTP {exc.code}.", response_id) from None
-        except (TimeoutError, socket.timeout) as exc:
+        except TimeoutError as exc:
             raise RexApiError(0, "timeout", "The request took too long.", request_id) from exc
         except urllib.error.URLError as exc:
-            if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+            if isinstance(exc.reason, TimeoutError):
                 raise RexApiError(0, "timeout", "The request took too long.", request_id) from None
             raise RexApiError(0, "network_error", "The request could not be sent.", request_id) from None
 
