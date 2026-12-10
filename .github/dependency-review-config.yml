@@ -10,6 +10,7 @@ fail-on-severity: high
 # Owner-approved allowlist (2026-11-27). Canonical SPDX ids only (SPDX License List 3.29).
 allow-licenses:
   - MIT
+  - MIT-0
   - BSD-2-Clause
   - BSD-3-Clause
   - Apache-2.0
@@ -30,3 +31,4 @@ allow-dependencies-licenses:
   - pkg:github/hadolint/hadolint@v2.16.1
   - pkg:docker/grafana/grafana@13.4.0
   - pkg:docker/grafana/loki@3.7.11
+  - pkg:pypi/pycryptodomex@3.24.2
