@@ -18,7 +18,7 @@
 
 ## Clients
 
-The TypeScript SDK ([`packages/typescript-sdk`](../../packages/typescript-sdk/README.md)) is generated from this document (`just sdk`); its major version equals the API major.
+The TypeScript SDK ([`packages/typescript-sdk`](../../packages/typescript-sdk/README.md)) is generated from this document (`just sdk`); its major version equals the API major. The Python SDK ([`packages/python-sdk`](../../packages/python-sdk/README.md)) targets the same API major and uses the generated `rex-contracts` models for error responses.
 
 ## Breaking changes
 
