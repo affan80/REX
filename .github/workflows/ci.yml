@@ -175,6 +175,9 @@ jobs:
         run: just lint-py
       - name: Type-check
         run: just typecheck-py
+      # Go lint for the CLI (ADR-0006 condition 4). Go is installed by the setup action.
+      - name: Lint Go (CLI)
+        run: just lint-go
       # Every Python test runs, every time: the tests that start a throwaway dev stack (Postgres + pgvector,
       # Valkey, S3 storage) and the ones that download the real pinned tools. A skipped test fails the run
       # (REX_FAIL_ON_SKIP, root conftest.py): a check that silently did not run is worse than a failure.
@@ -184,6 +187,9 @@ jobs:
           REX_NETWORK_TESTS: "1"
           REX_FAIL_ON_SKIP: "1"
         run: just test-py
+      # Go tests for the CLI (ADR-0006 condition 4).
+      - name: Test Go (CLI)
+        run: just test-go
       - name: Keep the coverage report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
