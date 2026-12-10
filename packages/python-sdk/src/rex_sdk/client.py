@@ -110,14 +110,17 @@ class RexClient:
         self._opener = urllib.request.build_opener(_NoRedirect())
 
     def _request(
-        self, method: str, path: str, *, query: Mapping[str, object] | None = None,
-        body: Mapping[str, object] | None = None, idempotency_key: str | None = None,
+        self,
+        method: str,
+        path: str,
+        *,
+        query: Mapping[str, object] | None = None,
+        body: Mapping[str, object] | None = None,
+        idempotency_key: str | None = None,
     ) -> object:
         url = self._origin + self._base_path + path
         if query:
-            encoded = urllib.parse.urlencode(
-                [(key, value) for key, value in query.items() if value is not None]
-            )
+            encoded = urllib.parse.urlencode([(key, value) for key, value in query.items() if value is not None])
             if encoded:
                 url += "?" + encoded
         request_id = str(uuid.uuid4())
@@ -142,13 +145,17 @@ class RexClient:
         except urllib.error.HTTPError as exc:
             response_id = exc.headers.get("X-Request-ID", request_id)
             if 300 <= exc.code < 400:
-                raise RexApiError(exc.code, "redirect_refused", "The server answered with a redirect.", response_id) from None
+                raise RexApiError(
+                    exc.code, "redirect_refused", "The server answered with a redirect.", response_id
+                ) from None
             raw = exc.read(8192)
             try:
                 error = ApiError.model_validate_json(raw)
                 raise RexApiError(exc.code, error.code, error.message, response_id) from None
-            except (ValueError, TypeError):
-                raise RexApiError(exc.code, "http_error", f"The server answered HTTP {exc.code}.", response_id) from None
+            except ValueError, TypeError:
+                raise RexApiError(
+                    exc.code, "http_error", f"The server answered HTTP {exc.code}.", response_id
+                ) from None
         except TimeoutError as exc:
             raise RexApiError(0, "timeout", "The request took too long.", request_id) from exc
         except urllib.error.URLError as exc:
