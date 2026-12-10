@@ -47,9 +47,8 @@ def areas(files: list[str]) -> list[str]:
     [
         (["services/api/src/rex_api/main.py"], True, False),
         (["workers/analysis/src/x.py"], True, False),
-        # A package's languages come from its manifests (pyproject.toml, package.json). These three are still
-        # empty placeholders with neither, so a change to them runs both languages (#134).
-        (["packages/python-sdk/src/x.py"], True, True),
+        # The Python SDK has a pyproject.toml manifest, so only Python checks run for it.
+        (["packages/python-sdk/src/x.py"], True, False),
         (["packages/shared-config/src/x.py"], True, False),
         (["packages/contracts/schemas/a.schema.json"], True, True),
         # A real TypeScript-only package now (#88): its generated code is checked in `just guards`, which always runs.
