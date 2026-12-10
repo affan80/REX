@@ -216,6 +216,8 @@ jobs:
         run: just lint-ts
       - name: Type-check
         run: just typecheck-ts
+      - name: Build
+        run: just build-ts
       - name: Test
         run: just test-ts
 
