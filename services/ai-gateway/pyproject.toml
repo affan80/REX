@@ -1,0 +1,16 @@
+[project]
+name = "rex-ai-gateway"
+version = "0.1.0"
+description = "REX AI gateway: the only path to AI providers (issue #80, rule 12)."
+license = "Apache-2.0"
+requires-python = "==3.15.*"
+dependencies = [
+    "rex-shared-config",
+]
+
+[tool.uv.sources]
+rex-shared-config = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14"]
+build-backend = "uv_build"
