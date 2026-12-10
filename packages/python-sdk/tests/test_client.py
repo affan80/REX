@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+
 PROJECT = "00000000-0000-4000-8000-000000000001"
 NOTE = {
     "id": "00000000-0000-4000-8000-000000000002",
@@ -160,6 +161,7 @@ def test_api_major_matches_sdk_major() -> None:
 def test_sdk_version_and_api_contract_are_in_sync() -> None:
     import tomllib
     from pathlib import Path
+
     from rex_sdk import API_VERSION, SDK_VERSION
 
     package_root = Path(__file__).resolve().parents[1]
