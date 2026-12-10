@@ -76,7 +76,8 @@ def test_request_metadata_and_typed_response(server: str) -> None:
     assert seen["headers"]["Authorization"] == "Bearer test-token"
     assert seen["headers"]["Idempotency-Key"] == "key-1"
     assert seen["headers"]["User-Agent"] == f"rex-python-sdk/{SDK_VERSION} (api 1.0.1)"
-    assert len(seen["headers"]["X-Request-ID"]) == 36
+    request_id = next(value for key, value in seen["headers"].items() if key.lower() == "x-request-id")
+    assert len(request_id) == 36
 
 
 def test_path_parameters_are_encoded(server: str) -> None:
