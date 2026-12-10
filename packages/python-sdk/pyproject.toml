@@ -12,3 +12,6 @@ build-backend = "uv_build"
 
 [tool.uv.sources]
 rex-contracts = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "rex_sdk"
