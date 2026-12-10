@@ -31,12 +31,14 @@ class Handler(BaseHTTPRequestHandler):
     def _respond(self) -> None:
         length = int(self.headers.get("content-length", "0"))
         body = self.rfile.read(length).decode() if length else ""
-        self.seen.append({
-            "method": self.command,
-            "path": self.path,
-            "headers": dict(self.headers.items()),
-            "body": body,
-        })
+        self.seen.append(
+            {
+                "method": self.command,
+                "path": self.path,
+                "headers": dict(self.headers.items()),
+                "body": body,
+            }
+        )
         payload = json.dumps(self.response_body).encode()
         self.send_response(self.response_status)
         self.send_header("Content-Type", "application/json")
