@@ -7,7 +7,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
-from rex_sdk import API_VERSION, SDK_VERSION, RexApiError, RexClient
 PROJECT = "00000000-0000-4000-8000-000000000001"
 NOTE = {
     "id": "00000000-0000-4000-8000-000000000002",
@@ -62,6 +61,8 @@ def server():
 
 
 def test_request_metadata_and_typed_response(server: str) -> None:
+    from rex_sdk import SDK_VERSION, RexClient
+
     client = RexClient(server, authenticate=lambda: {"Authorization": "Bearer test-token"})
     note = client.notes_create(PROJECT, "hello", idempotency_key="key-1")
     assert note.body == "hello"
@@ -75,12 +76,16 @@ def test_request_metadata_and_typed_response(server: str) -> None:
 
 
 def test_path_parameters_are_encoded(server: str) -> None:
+    from rex_sdk import RexClient
+
     client = RexClient(server)
     client.notes_read("project/a", "note?x=1")
     assert Handler.seen[-1]["path"] == "/v1/projects/project%2Fa/notes/note%3Fx%3D1"
 
 
 def test_list_query_and_pagination(server: str) -> None:
+    from rex_sdk import RexClient
+
     Handler.response_body = {"items": [NOTE], "next_cursor": None}
     client = RexClient(server)
     page = client.notes_list(PROJECT, limit=10)
@@ -90,6 +95,8 @@ def test_list_query_and_pagination(server: str) -> None:
 
 
 def test_api_error_uses_contract_and_request_id(server: str) -> None:
+    from rex_sdk import RexApiError, RexClient
+
     Handler.response_status = 404
     Handler.response_body = {"code": "not_found", "message": "No such note.", "request_id": None}
     with pytest.raises(RexApiError) as caught:
@@ -100,6 +107,8 @@ def test_api_error_uses_contract_and_request_id(server: str) -> None:
 
 
 def test_untrusted_error_body_is_not_echoed(server: str) -> None:
+    from rex_sdk import RexApiError, RexClient
+
     Handler.response_status = 502
     Handler.response_body = {"proxy": "private-hostname-and-secret"}
     with pytest.raises(RexApiError) as caught:
@@ -109,6 +118,8 @@ def test_untrusted_error_body_is_not_echoed(server: str) -> None:
 
 
 def test_redirect_is_refused(server: str) -> None:
+    from rex_sdk import RexApiError, RexClient
+
     class RedirectHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             self.send_response(302)
@@ -131,6 +142,8 @@ def test_redirect_is_refused(server: str) -> None:
 
 
 def test_plain_http_and_url_credentials_are_rejected() -> None:
+    from rex_sdk import RexClient
+
     with pytest.raises(ValueError, match="https"):
         RexClient("http://rex.example.com")
     with pytest.raises(ValueError, match="credentials"):
@@ -138,7 +151,7 @@ def test_plain_http_and_url_credentials_are_rejected() -> None:
 
 
 def test_api_major_matches_sdk_major() -> None:
-    from rex_sdk.version import API_VERSION
+    from rex_sdk import API_VERSION, SDK_VERSION
 
     assert int(SDK_VERSION.split(".")[0]) == int(API_VERSION.split(".")[0])
 
