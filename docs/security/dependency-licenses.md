@@ -88,6 +88,22 @@ Analysis tools that REX's workers run on samples (Ghidra, radare2, TShark and th
 | `pkg:docker/grafana/grafana@13.4.0` | Grafana (AGPL-3.0) is a dashboarding tool that runs as a separate container in the localhost-only dev stack (issue #96). It is never linked into or distributed with REX. The AGPL network-copyleft concern applies to offering a modified service to users over a network, which the dev stack does not do: it runs on 127.0.0.1 only. The dev-tool category above pre-approved this use. | #96 |
 | `pkg:docker/grafana/loki@3.7.11` | Loki (AGPL-3.0) is a log aggregation tool that runs as a separate container in the localhost-only dev stack (issue #96). Same justification as Grafana: never linked or distributed, localhost-only, no network offer to users. The dev-tool category above pre-approved this use. | #96 |
 | `pkg:pypi/pycryptodomex@3.24.2` | PyCryptodomeX (BSD-3-Clause, dual-licensed with Public Domain) is a transitive dependency of pyseto (the PASETO library used for execution permits, issue #55). The PyPI metadata says "BSD License" without specifying which BSD; the LICENSE.txt is BSD-3-Clause (two-clause plus public domain). Recorded in the `OVERRIDES` table in `scripts/check_licenses.py`. | #55 |
+| `pkg:npm/%40img/sharp-libvips-linux-x64@1.3.5` | sharp-libvips (LGPL-3.0-or-later) is a transitive dependency of Next.js, used for server-side image optimization at build time (issue #91). It is a native binary that runs on the server, never linked into REX's Python or TypeScript code, and never distributed with REX. The dev-tool category above pre-approved this use. | #91 |
+| `pkg:npm/@img/sharp-libvips-linux-x64@1.3.5` | Same as above (alternate purl format for the dependency-review action). | #91 |
+| `pkg:npm/@img/sharp-libvips-darwin-arm64@1.3.5` | Sharp platform variant (LGPL-3.0-or-later), same justification. | #91 |
+| `pkg:npm/@img/sharp-libvips-darwin-x64@1.3.5` | Sharp platform variant (LGPL-3.0-or-later), same justification. | #91 |
+| `pkg:npm/@img/sharp-libvips-linux-arm@1.3.5` | Sharp platform variant (LGPL-3.0-or-later), same justification. | #91 |
+| `pkg:npm/@img/sharp-libvips-linux-arm64@1.3.5` | Sharp platform variant (LGPL-3.0-or-later), same justification. | #91 |
+| `pkg:npm/@img/sharp-libvips-linux-ppc64@1.3.5` | Sharp platform variant (LGPL-3.0-or-later), same justification. | #91 |
+| `pkg:npm/@img/sharp-libvips-linux-riscv64@1.3.5` | Sharp platform variant (LGPL-3.0-or-later), same justification. | #91 |
+| `pkg:npm/@img/sharp-libvips-linux-s390x@1.3.5` | Sharp platform variant (LGPL-3.0-or-later), same justification. | #91 |
+| `pkg:npm/@img/sharp-libvips-linuxmusl-arm64@1.3.5` | Sharp platform variant (LGPL-3.0-or-later), same justification. | #91 |
+| `pkg:npm/@img/sharp-libvips-linuxmusl-x64@1.3.5` | Sharp platform variant (LGPL-3.0-or-later), same justification. | #91 |
+| `pkg:npm/@img/sharp-wasm32@0.35.6` | Sharp wasm variant (Apache-2.0 AND LGPL-3.0-or-later AND MIT), same justification. | #91 |
+| `pkg:npm/@img/sharp-win32-arm64@0.35.6` | Sharp Windows variant (Apache-2.0 AND LGPL-3.0-or-later), same justification. | #91 |
+| `pkg:npm/@img/sharp-win32-ia32@0.35.6` | Sharp Windows variant (Apache-2.0 AND LGPL-3.0-or-later), same justification. | #91 |
+| `pkg:npm/@img/sharp-win32-x64@0.35.6` | Sharp Windows variant (Apache-2.0 AND LGPL-3.0-or-later), same justification. | #91 |
+| `pkg:npm/caniuse-lite@1.0.30001832` | caniuse-lite (CC-BY-4.0) is a transitive dependency of Next.js, providing browser compatibility data at build time (issue #91). It is data, not code, and is never linked into or distributed with REX. The dev-tool category above pre-approved this use. | #91 |
 
 To add one:
 1. Open an issue explaining the need.
