@@ -31,7 +31,7 @@ never embedded in source. Identity is intentionally caller-supplied until the RE
 
 ## API surface
 
-The client currently exposes the operations in the checked-in OpenAPI v1 contract: `notes_list`, `notes_create`, and
+The client currently exposes the operations described by the checked-in OpenAPI v1 contract: `notes_list`, `notes_create`, and
 `notes_read`. Response records are immutable typed dataclasses.
 
 ## Versioning
