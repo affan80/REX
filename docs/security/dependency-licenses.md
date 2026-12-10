@@ -37,6 +37,7 @@ Canonical [SPDX](https://spdx.org/licenses/) ids (SPDX License List 3.29). For a
 | SPDX id |
 |---|
 | `MIT` |
+| `MIT-0` |
 | `BSD-2-Clause` |
 | `BSD-3-Clause` |
 | `Apache-2.0` |
@@ -86,6 +87,7 @@ Analysis tools that REX's workers run on samples (Ghidra, radare2, TShark and th
 | `pkg:github/hadolint/hadolint@v2.16.1` | hadolint (GPLv3) is a Dockerfile linter that runs as a separate process in CI and on developer machines (issue #27). It is never linked into or distributed with REX: the containers workflow installs it via `scripts/hadolint.py` in an ephemeral CI environment, and `just container-lint` installs it locally. The dev-tool category above pre-approved this use: hadolint is a standalone binary, not a library, and GPLv3's obligations apply only to derivative works of hadolint itself, which REX is not. | #27 |
 | `pkg:docker/grafana/grafana@13.4.0` | Grafana (AGPL-3.0) is a dashboarding tool that runs as a separate container in the localhost-only dev stack (issue #96). It is never linked into or distributed with REX. The AGPL network-copyleft concern applies to offering a modified service to users over a network, which the dev stack does not do: it runs on 127.0.0.1 only. The dev-tool category above pre-approved this use. | #96 |
 | `pkg:docker/grafana/loki@3.7.11` | Loki (AGPL-3.0) is a log aggregation tool that runs as a separate container in the localhost-only dev stack (issue #96). Same justification as Grafana: never linked or distributed, localhost-only, no network offer to users. The dev-tool category above pre-approved this use. | #96 |
+| `pkg:pypi/pycryptodomex@3.24.2` | PyCryptodomeX (BSD-3-Clause, dual-licensed with Public Domain) is a transitive dependency of pyseto (the PASETO library used for execution permits, issue #55). The PyPI metadata says "BSD License" without specifying which BSD; the LICENSE.txt is BSD-3-Clause (two-clause plus public domain). Recorded in the `OVERRIDES` table in `scripts/check_licenses.py`. | #55 |
 
 To add one:
 1. Open an issue explaining the need.

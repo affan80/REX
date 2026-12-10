@@ -43,6 +43,7 @@ DOC = "docs/security/dependency-licenses.md"
 APPROVED = frozenset(
     {
         "MIT",
+        "MIT-0",
         "BSD-2-Clause",
         "BSD-3-Clause",
         "Apache-2.0",

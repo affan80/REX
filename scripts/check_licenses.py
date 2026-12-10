@@ -50,6 +50,7 @@ IGNORED_DIRS = {"node_modules", ".venv", ".git", ".tools"}
 OVERRIDES = {
     "jinja2": "BSD-3-Clause",  # jinja2-3.1.6 licenses/LICENSE.txt: three conditions (retain, reproduce, no endorsement)
     "nodeenv": "BSD-3-Clause",  # nodeenv-1.12.0 licenses/LICENSE: the same three conditions
+    "pycryptodomex": "BSD-3-Clause",  # pycryptodomex-3.24.2 LICENSE.txt: BSD-3-Clause (two-clause + public domain dual)
 }
 CLASSIFIERS = {
     "MIT License": "MIT",
