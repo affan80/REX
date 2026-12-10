@@ -160,6 +160,7 @@ def test_api_major_matches_sdk_major() -> None:
 
     assert int(SDK_VERSION.split(".")[0]) == int(API_VERSION.split(".")[0])
 
+
 def test_sdk_version_and_api_contract_are_in_sync() -> None:
     import tomllib
     from pathlib import Path
