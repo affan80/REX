@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from rex_sdk import RexApiError, RexClient, SDK_VERSION
+from rex_sdk import API_VERSION, RexApiError, RexClient, SDK_VERSION
 
 
 PROJECT = "00000000-0000-4000-8000-000000000001"
