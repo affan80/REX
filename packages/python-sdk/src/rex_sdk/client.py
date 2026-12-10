@@ -63,6 +63,7 @@ class RexApiError(Exception):
 
     def __init__(self, status: int, code: str, message: str, request_id: str | None = None) -> None:
         super().__init__(message)
+        self.message = message
         self.status = status
         self.code = code
         self.request_id = request_id
