@@ -58,6 +58,7 @@ def server():
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
     thread.join()
+    httpd.server_close()
 
 
 def test_request_metadata_and_typed_response(server: str) -> None:
@@ -139,6 +140,7 @@ def test_redirect_is_refused(server: str) -> None:
     finally:
         redirect_server.shutdown()
         thread.join()
+        redirect_server.server_close()
 
 
 def test_plain_http_and_url_credentials_are_rejected() -> None:
@@ -156,6 +158,8 @@ def test_api_major_matches_sdk_major() -> None:
     assert int(SDK_VERSION.split(".")[0]) == int(API_VERSION.split(".")[0])
 
 def test_sdk_version_and_api_contract_are_in_sync() -> None:
+    from rex_sdk import API_VERSION, SDK_VERSION
+
     import tomllib
     from pathlib import Path
 
