@@ -21,7 +21,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 DOCTOR = REPO / "scripts" / "check_toolchain.py"
-TOOLS = ("python", "nodejs", "pnpm", "uv", "just")
+TOOLS = ("python", "nodejs", "pnpm", "uv", "just", "golang")
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 
 
@@ -78,7 +78,13 @@ def test_the_ci_setup_action_installs_the_pinned_just_version() -> None:
 def fake_tools(directory: Path, versions: dict[str, str | None]) -> Path:
     """Executables that print a version line; None means the tool is not installed."""
     directory.mkdir(parents=True, exist_ok=True)
-    outputs = {"node": "v{v}", "pnpm": "{v}", "uv": "uv {v} (Homebrew 2026-01-01)", "just": "just {v}"}
+    outputs = {
+        "node": "v{v}",
+        "pnpm": "{v}",
+        "uv": "uv {v} (Homebrew 2026-01-01)",
+        "just": "just {v}",
+        "go": "go version go{v} linux/amd64",
+    }
     for name, version in versions.items():
         if version is None:
             continue
@@ -103,7 +109,7 @@ def codes(result: subprocess.CompletedProcess[str]) -> set[str]:
 
 def pinned_versions() -> dict[str, str | None]:
     p = pins()
-    return {"node": p["nodejs"], "pnpm": p["pnpm"], "uv": p["uv"], "just": p["just"]}
+    return {"node": p["nodejs"], "pnpm": p["pnpm"], "uv": p["uv"], "just": p["just"], "go": p["golang"]}
 
 
 def test_doctor_passes_when_every_tool_matches(tmp_path: Path) -> None:
@@ -111,7 +117,7 @@ def test_doctor_passes_when_every_tool_matches(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("tool", ["node", "pnpm", "uv", "just"])
+@pytest.mark.parametrize("tool", ["node", "pnpm", "uv", "just", "go"])
 def test_doctor_reports_a_tool_with_the_wrong_version(tmp_path: Path, tool: str) -> None:
     versions = pinned_versions()
     versions[tool] = "0.0.1"
@@ -121,7 +127,7 @@ def test_doctor_reports_a_tool_with_the_wrong_version(tmp_path: Path, tool: str)
     assert tool in result.stdout
 
 
-@pytest.mark.parametrize("tool", ["node", "pnpm", "uv", "just"])
+@pytest.mark.parametrize("tool", ["node", "pnpm", "uv", "just", "go"])
 def test_doctor_reports_a_missing_tool(tmp_path: Path, tool: str) -> None:
     versions = pinned_versions()
     versions[tool] = None
@@ -131,9 +137,11 @@ def test_doctor_reports_a_missing_tool(tmp_path: Path, tool: str) -> None:
 
 
 def test_doctor_reports_every_problem_not_just_the_first(tmp_path: Path) -> None:
-    result = run_doctor(fake_tools(tmp_path, {"node": "1.0.0", "pnpm": None, "uv": "2.0.0", "just": "3.0.0"}))
+    result = run_doctor(
+        fake_tools(tmp_path, {"node": "1.0.0", "pnpm": None, "uv": "2.0.0", "just": "3.0.0", "go": "4.0.0"})
+    )
     assert result.returncode == 1
-    assert len([line for line in result.stdout.splitlines() if "TOOL-" in line]) == 4
+    assert len([line for line in result.stdout.splitlines() if "TOOL-" in line]) == 5
 
 
 def test_doctor_tells_the_user_how_to_fix_a_problem(tmp_path: Path) -> None:

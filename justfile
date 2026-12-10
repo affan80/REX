@@ -26,7 +26,20 @@ format:
     uv run ruff format .
 
 # Lint Python (ruff check and format check) and TypeScript.
-lint: lint-py lint-ts
+lint: lint-py lint-ts lint-go
+
+# Lint Go code: gofmt check, go vet (ADR-0006 condition 4).
+lint-go:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd packages/cli
+    unformatted=$(gofmt -l .)
+    if [ -n "$unformatted" ]; then
+      echo "gofmt needs to run on: $unformatted"
+      gofmt -d .
+      exit 1
+    fi
+    go vet ./...
 
 lint-py:
     uv run ruff check .
@@ -52,7 +65,11 @@ build-ts:
 # Run the test suites. Python runs on every CPU core (pytest-xdist; one test file per worker, so a file's
 # fixtures are shared) with a coverage report (terminal and coverage.xml).
 # REX_STACK_TESTS=1 also runs the tests that start the real dev stack (they pull images and bind local ports).
-test: test-py test-ts
+test: test-py test-ts test-go
+
+# Run Go tests (ADR-0006 condition 4).
+test-go:
+    cd packages/cli && go test ./...
 
 test-py:
     uv run pytest -rs -n auto --dist loadfile --cov --cov-report=term --cov-report=xml:coverage.xml

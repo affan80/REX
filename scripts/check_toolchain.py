@@ -30,6 +30,7 @@ CHECKED = {
     "pnpm": ("pnpm", "--version"),
     "uv": ("uv", "--version"),
     "just": ("just", "--version"),
+    "golang": ("go", "version"),
 }
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 HELP = (
