@@ -26,6 +26,7 @@ operations that need them are denied.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -112,7 +113,7 @@ class Decision:
 # Deny rules (archived project) are checked first (condition 3).
 
 # Type for the attribute condition function: returns True if the attributes allow the operation
-type AttributeCondition = callable  # (Attributes) -> bool
+AttributeCondition = Callable[["Attributes"], bool]
 
 
 @dataclass(frozen=True)

@@ -41,12 +41,16 @@ def _project(archived: bool = False, pid: UUID = PROJECT_A) -> Project:
 @pytest.mark.parametrize("operation", all_operations())
 @pytest.mark.parametrize("role", all_roles())
 def test_an_operation_with_no_table_entry_is_denied(operation: Operation, role: Role) -> None:
-    """If the (operation, role) pair has no table entry, the decision is deny."""
-    if has_table_entry(operation, role):
-        pytest.skip(f"{operation.value}.{role.value} has a table entry; tested elsewhere")
+    """If the (operation, role) pair has no table entry, the decision is deny.
+    If it has a table entry, it must be allowed (the table only has allow rules)."""
     decision = decide(_subject(role), operation, _project())
-    assert not decision.allowed
-    assert decision.reason == Reason.DENIED_NO_TABLE_ENTRY
+    if has_table_entry(operation, role):
+        # Operations with a table entry are allowed (the table only has allow rules)
+        assert decision.allowed, f"{operation.value}.{role.value} has a table entry but was denied"
+    else:
+        # Operations without a table entry are denied
+        assert not decision.allowed
+        assert decision.reason == Reason.DENIED_NO_TABLE_ENTRY
 
 
 # --- unknown subject is denied ----------------------------------------------------------------
