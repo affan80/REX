@@ -7,7 +7,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
-
 from rex_sdk import API_VERSION, SDK_VERSION, RexApiError, RexClient
 
 
