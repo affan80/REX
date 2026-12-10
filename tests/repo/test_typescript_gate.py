@@ -1,10 +1,10 @@
-"""The TypeScript quality gate (#20): every TypeScript package can be linted, type-checked and tested, and the
-linter really fails on bad code.
+"""The TypeScript quality gate (#20): every TypeScript package can be linted, type-checked, tested and built,
+and the linter really fails on bad code.
 
-CI's "TypeScript quality gate" job runs `just lint-ts`, `just typecheck-ts` and `just test-ts`, which run each
-package's `lint`, `typecheck` and `test` scripts. A package without one of them would silently skip that check, so
-this test makes a missing script a failure. Lint is oxlint (ADR-0005): typescript-eslint does not support the
-pinned TypeScript 7.
+CI's "TypeScript quality gate" job runs `just lint-ts`, `just typecheck-ts`, `just build-ts` and `just test-ts`,
+which run each package's `lint`, `typecheck`, `build` and `test` scripts. A package without one of them would
+silently skip that check, so this test makes a missing script a failure. Lint is oxlint (ADR-0005):
+typescript-eslint does not support the pinned TypeScript 7.
 """
 
 from __future__ import annotations
@@ -61,6 +61,17 @@ def test_a_next_app_builds_in_the_gate(member: Path) -> None:
 
 def test_the_exemptions_name_real_packages() -> None:
     assert set(NO_TESTS) <= {name(m) for m in MEMBERS}
+
+
+def test_the_ci_workflow_runs_build_ts() -> None:
+    """The CI TypeScript quality gate runs `just build-ts` (issue #20)."""
+    import yaml
+
+    ci = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    ts_job = ci["jobs"]["typescript"]
+    steps = ts_job.get("steps", [])
+    run_commands = [s.get("run", "") for s in steps if "run" in s]
+    assert any("build-ts" in cmd for cmd in run_commands), "CI TypeScript quality gate must run `just build-ts`"
 
 
 @pytest.mark.skipif(not OXLINT.exists() and os.environ.get("REX_FAIL_ON_SKIP") != "1", reason="run `just setup` first")
