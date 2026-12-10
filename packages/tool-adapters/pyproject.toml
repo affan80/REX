@@ -1,0 +1,14 @@
+[project]
+name = "rex-tool-adapters"
+version = "0.1.0"
+description = "REX tool adapter layer: versioned contract for analysis tools (issue #60)."
+license = "Apache-2.0"
+requires-python = "==3.15.*"
+dependencies = ["rex-service-kit"]
+
+[tool.uv.sources]
+rex-service-kit = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14"]
+build-backend = "uv_build"

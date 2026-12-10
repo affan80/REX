@@ -15,6 +15,7 @@ members = [
     "rex-python-sdk",
     "rex-service-kit",
     "rex-shared-config",
+    "rex-tool-adapters",
     "rex-workspace",
 ]
 
@@ -1265,6 +1266,17 @@ requires-dist = [
     { name = "pydantic-settings", specifier = "==2.16.4" },
     { name = "structlog", specifier = "==26.1.0" },
 ]
+
+[[package]]
+name = "rex-tool-adapters"
+version = "0.1.0"
+source = { editable = "packages/tool-adapters" }
+dependencies = [
+    { name = "rex-service-kit" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "rex-service-kit", editable = "packages/service-kit" }]
 
 [[package]]
 name = "rex-workspace"
