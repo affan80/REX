@@ -12,7 +12,7 @@ dependencies = [
     "pyseto==1.10.0",
     "rex-contracts",
     "rex-shared-config",
-    "sqlalchemy[asyncio]==2.1.9",
+    "sqlalchemy[asyncio]==2.1.10",
 ]
 
 [tool.uv.sources]
