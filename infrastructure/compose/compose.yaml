@@ -112,7 +112,7 @@ services:
   # `just up` probes its health_check endpoint from the host instead (scripts/dev_stack.py).
   otel-collector:
     <<: *service
-    image: otel/opentelemetry-collector:0.166.0@sha256:5dfb40297a8da893e4e9b6b98d3ddbdd9082f73611170d6381e355e08b235334
+    image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
     command: ["--config=/etc/otelcol/config.yaml"]
     ports:
       - "127.0.0.1:${REX_OTLP_GRPC_PORT:-4317}:4317"
