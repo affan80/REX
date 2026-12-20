@@ -66,7 +66,7 @@ FILES: dict[str, dict[str, str]] = {
     "service": {
         "pyproject.toml": PYPROJECT_HEAD
         + """dependencies = [
-    "fastapi==0.165.1",
+    "fastapi==0.167.0",
     "pydantic==2.14.4",
     "rex-service-kit",
     "rex-shared-config",
