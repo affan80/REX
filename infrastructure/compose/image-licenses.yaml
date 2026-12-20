@@ -13,9 +13,9 @@ images:
     license: BSD-3-Clause
     source: https://github.com/valkey-io/valkey/blob/unstable/COPYING
   - image: versity/versitygw
-    version: v1.11.0
+    version: v1.12.0
     license: Apache-2.0  # the gateway; the image is built on Alpine Linux (BusyBox, musl), as a separate base layer
-    source: https://github.com/versity/versitygw/blob/v1.11.0/LICENSE
+    source: https://github.com/versity/versitygw/blob/v1.12.0/LICENSE
   - image: nats
     version: 2.15.3-alpine
     license: Apache-2.0  # NATS Server; the image is built on Alpine Linux (BusyBox, musl), as a separate base layer
