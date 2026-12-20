@@ -38,5 +38,6 @@ uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
 | [0014](0014-service-mtls-pki.md) | Use cert-manager + trust-manager for service mTLS, with an ephemeral OpenSSL CA for local tests | accepted | #47 |
 | [0015](0015-secrets-management.md) | Use Kubernetes Secrets with sealed-secrets for runtime secret injection | accepted | #58 |
 | [0016](0016-sandbox-technology.md) | Run hostile samples in hardened Docker sandboxes with per-run argv isolation; keep gVisor and Firecracker as documented hardening paths | accepted | #6 |
+| [0017](0017-archive-extraction-limits.md) | Enforce fixed global extraction limits — the ToolLimits values — for every archive expanded in the sandbox | proposed | #10 |
 
 <!-- adr-index:end -->
