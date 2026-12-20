@@ -47,6 +47,24 @@ fixture matrix in `tests/security/test_content_identification.py` enforces that 
 pure standard-library Python with no subprocess and no network, so identification cannot parse or execute
 the sample (rule 2).
 
+## Safe archive extraction (issue #52, ADR-0017)
+
+`rex-extract` unpacks archives for deeper analysis **inside the sandbox**, under the ADR-0017 defaults —
+the merged `ToolLimits` values from #60 (depth 10, count 10 000, expanded size 2 GiB, ratio 100,
+time 300 s) plus unconditional path and link rules:
+
+- member paths are normalised; absolute paths, `..` components and any escape of the extraction root are
+  rejected before anything is written (rule 5);
+- symlink and hardlink entries are rejected and never materialised;
+- nested archives expand recursively up to the depth cap; deeper ones stay packed and are recorded;
+- the extraction root is the sandbox tmpfs (`/tmp/rex-extract`), sized by `SandboxLimits.tmpfs_mb` —
+  never the artifact mount, never anything host-visible; only the structured verdicts leave the sandbox.
+
+`tests/security/test_extraction.py` (the file the threat model reserves for rule 5) rejects the shared
+hostile fixtures — zip bomb, traversal, symlink — and, where Docker exists, runs the extractor inside a
+real sandbox. ADR-0017 is `proposed`: per the build plan, #10 sits in the `later` tier and the owner
+ratifies the defaults.
+
 ## Escape-attempt regression
 
 `tests/security/test_worker_sandbox.py` attacks the sandbox the way the threat model names: filesystem
