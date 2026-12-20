@@ -11,7 +11,7 @@ dependencies = [
     "rex-contracts",
     "rex-service-kit",
     "rex-shared-config",
-    "sqlalchemy[asyncio]==2.1.9",
+    "sqlalchemy[asyncio]==2.1.10",
     "uvicorn==0.55.0",
 ]
 
