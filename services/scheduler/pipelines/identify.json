@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "identify",
+  "trigger": "any",
+  "stages": [
+    {"kind": "analysis", "tool": "rex-identify"}
+  ]
+}

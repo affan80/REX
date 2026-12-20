@@ -232,6 +232,12 @@ def test_a_valid_events_subject_is_accepted() -> None:
     validate_subject(f"events.artifact.stored.{PROJECT_A}")
 
 
+def test_a_hyphenated_kind_subject_is_accepted() -> None:
+    """The worker kind is `reverse-engineering` (streams.py); subjects must validate."""
+    validate_subject(f"jobs.reverse-engineering.{PROJECT_A}")
+    validate_subject(f"events.reverse-engineering.done.{PROJECT_A}")
+
+
 def test_an_invalid_subject_is_rejected() -> None:
     with pytest.raises(ValueError):
         validate_subject("invalid.subject")
