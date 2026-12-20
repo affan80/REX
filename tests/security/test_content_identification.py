@@ -163,13 +163,13 @@ def test_identification_runs_inside_the_sandbox(tmp_path: Path) -> None:
     input_dir.mkdir()
     output_dir.mkdir(exist_ok=True)
     (input_dir / "sample.exe").write_bytes(PE)
-    (input_dir / "real.png").write_bytes(PNG)
+    (input_dir / "photo.jpg").write_bytes(PNG)  # correctly-identified PNG, mislabelled name
 
     from rex_analysis_worker.identify import identify_file
 
     host_verdicts = {
         "sample.exe": identify_file(input_dir / "sample.exe").format,
-        "real.png": identify_file(input_dir / "real.png").format,
+        "photo.jpg": identify_file(input_dir / "photo.jpg").format,
     }
 
     shutil.copy(IDENTIFY_MODULE, output_dir / "identify.py")
@@ -192,11 +192,11 @@ def test_identification_runs_inside_the_sandbox(tmp_path: Path) -> None:
 
     payload = json.loads((output_dir / "result.json").read_text())
     in_sandbox = {f["path"]: f["format"] for f in payload["findings"]}
-    assert in_sandbox == {"sample.exe": "pe", "real.png": "png"}
+    assert in_sandbox == {"sample.exe": "pe", "photo.jpg": "png"}
     assert in_sandbox["sample.exe"] == host_verdicts["sample.exe"]
-    assert in_sandbox["real.png"] == host_verdicts["real.png"]
+    assert in_sandbox["photo.jpg"] == host_verdicts["photo.jpg"]
     mislabelled_flags = {f["path"]: f["extension_matches"] for f in payload["findings"]}
-    assert mislabelled_flags == {"sample.exe": True, "real.png": False}
+    assert mislabelled_flags == {"sample.exe": True, "photo.jpg": False}
     # the run itself was sandboxed (no network, read-only rootfs) — the argv proves it
     argv_text = " ".join(spec.to_docker_args())
     assert "--network none" in argv_text and "--read-only" in argv_text
