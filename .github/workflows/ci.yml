@@ -185,6 +185,7 @@ jobs:
         env:
           REX_STACK_TESTS: "1"
           REX_NETWORK_TESTS: "1"
+          REX_DOCKER_TESTS: "1"
           REX_FAIL_ON_SKIP: "1"
         run: just test-py
       # Go tests for the CLI (ADR-0006 condition 4).
@@ -263,6 +264,7 @@ jobs:
         env:
           REX_STACK_TESTS: "1"
           REX_NETWORK_TESTS: "1"
+          REX_DOCKER_TESTS: "1"
           REX_FAIL_ON_SKIP: "1"
         run: uv run pytest -rs -n auto --dist loadfile tests/integration/ tests/security/
 
