@@ -9,6 +9,7 @@ resolution-markers = [
 [manifest]
 members = [
     "rex-ai-gateway",
+    "rex-analysis-worker",
     "rex-api",
     "rex-contracts",
     "rex-migrations",
@@ -16,6 +17,7 @@ members = [
     "rex-service-kit",
     "rex-shared-config",
     "rex-tool-adapters",
+    "rex-worker-runtime",
     "rex-workspace",
 ]
 
@@ -1151,6 +1153,11 @@ dependencies = [
 requires-dist = [{ name = "rex-shared-config", editable = "packages/shared-config" }]
 
 [[package]]
+name = "rex-analysis-worker"
+version = "0.1.0"
+source = { editable = "workers/analysis" }
+
+[[package]]
 name = "rex-api"
 version = "0.1.0"
 source = { editable = "services/api" }
@@ -1278,6 +1285,23 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "rex-service-kit", editable = "packages/service-kit" }]
+
+[[package]]
+name = "rex-worker-runtime"
+version = "0.1.0"
+source = { editable = "packages/worker-runtime" }
+dependencies = [
+    { name = "rex-contracts" },
+    { name = "rex-service-kit" },
+    { name = "rex-tool-adapters" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "rex-contracts", editable = "packages/contracts" },
+    { name = "rex-service-kit", editable = "packages/service-kit" },
+    { name = "rex-tool-adapters", editable = "packages/tool-adapters" },
+]
 
 [[package]]
 name = "rex-workspace"

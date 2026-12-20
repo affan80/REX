@@ -17,6 +17,8 @@ on:
     paths:
       - "services/**/Dockerfile"
       - "services/**/pyproject.toml"
+      - "workers/**/Dockerfile"
+      - "workers/**/pyproject.toml"
       - "packages/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -28,6 +30,8 @@ on:
     paths:
       - "services/**/Dockerfile"
       - "services/**/pyproject.toml"
+      - "workers/**/Dockerfile"
+      - "workers/**/pyproject.toml"
       - "packages/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -58,7 +62,7 @@ jobs:
         run: python3 scripts/hadolint.py scan
 
   build-scan-sign:
-    name: Build, scan, sign (API)
+    name: Build, scan, sign (images)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -101,18 +105,42 @@ jobs:
           mkdir -p build/trivy
           IMAGE="${{ steps.build.outputs.imageid || 'rex-api:dev' }}"
           python3 scripts/trivy.py scan --image "$IMAGE" --sarif build/trivy/api.sarif
+      - name: Build the analysis worker image (issue #54)
+        id: build-worker
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: workers/analysis/Dockerfile
+          push: ${{ github.event_name == 'push' }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/rex-analysis-worker:dev
+            ghcr.io/${{ github.repository_owner }}/rex-analysis-worker:dev-${{ github.sha }}
+          load: ${{ github.event_name != 'push' }}
+          provenance: ${{ github.event_name == 'push' }}
+          sbom: ${{ github.event_name == 'push' }}
+      - name: Scan the analysis worker image
+        run: |
+          mkdir -p build/trivy
+          IMAGE="${{ steps.build-worker.outputs.imageid || 'rex-analysis-worker:dev' }}"
+          python3 scripts/trivy.py scan --image "$IMAGE" --sarif build/trivy/analysis-worker.sarif
       - name: Upload Trivy SARIF
         if: always()
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: build/trivy/api.sarif
           category: "trivy-api"
+      - name: Upload worker Trivy SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: build/trivy/analysis-worker.sarif
+          category: "trivy-analysis-worker"
       - name: Upload Trivy SARIF artifact
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rex-trivy-api-sarif
-          path: build/trivy/api.sarif
+          name: rex-trivy-sarif
+          path: build/trivy/*.sarif
           if-no-files-found: warn
           retention-days: 30
       - name: Install cosign
@@ -123,3 +151,8 @@ jobs:
         run: |
           cosign sign --yes \
             ghcr.io/${{ github.repository_owner }}/rex-api:dev-${{ github.sha }}
+      - name: Sign the analysis worker image (keyless)
+        if: github.event_name == 'push'
+        run: |
+          cosign sign --yes \
+            ghcr.io/${{ github.repository_owner }}/rex-analysis-worker:dev-${{ github.sha }}

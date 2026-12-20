@@ -37,5 +37,6 @@ uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
 | [0013](0013-keycloak-oidc-identity-provider.md) | Use Keycloak as the OIDC identity provider for users and service identities | accepted | #3 |
 | [0014](0014-service-mtls-pki.md) | Use cert-manager + trust-manager for service mTLS, with an ephemeral OpenSSL CA for local tests | accepted | #47 |
 | [0015](0015-secrets-management.md) | Use Kubernetes Secrets with sealed-secrets for runtime secret injection | accepted | #58 |
+| [0016](0016-sandbox-technology.md) | Run hostile samples in hardened Docker sandboxes with per-run argv isolation; keep gVisor and Firecracker as documented hardening paths | accepted | #6 |
 
 <!-- adr-index:end -->
