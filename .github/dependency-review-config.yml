@@ -25,7 +25,7 @@ allow-licenses:
 # Per-package exceptions (package URLs), each documented in the policy doc with a
 # reason and an issue.
 allow-dependencies-licenses:
-  - pkg:docker/pgvector/pgvector@0.8.7-pg18
+  - pkg:docker/pgvector/pgvector@1.0.0-pg18
   - pkg:npm/argparse@2.0.1
   - pkg:pypi/semgrep@1.67.0
   - pkg:github/hadolint/hadolint@v2.16.1
