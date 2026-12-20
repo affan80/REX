@@ -31,8 +31,21 @@ Each folder here is one worker image, built, Trivy-scanned and cosign-signed in 
 
 - `analysis` — the shared analysis substrate (`python:3.15.2-slim`, entrypoint `rex_analysis_worker`):
   `yara`, `binwalk`, `file`, pinned to the exact Debian trixie versions. Heavier tools (radare2, Ghidra,
-  JADX, Zeek, TShark-full) get their own per-adapter images, decided per adapter (issue #60).
+  JADX, Zeek, TShark-full) get their own per-adapter images, decided per adapter (issue #60). It also
+  carries `rex-identify` — the byte-identification entrypoint of #51, whose magic table
+  (`rex_analysis_worker/identify.py`) is versioned and cites each format's own spec.
 - `dynamic`, `reverse-engineering`, `validation` — populated by their issues (#73–#75, #94, #95).
+
+## Content identification (issue #51)
+
+Identification is the second half of hard rule 4: a file is what its bytes say it is. `rex-identify` runs
+**inside the sandbox only**, reachable only as a `WorkerRuntime` `analysis` job (`argv: ["rex-identify",
+"/rex/input"]`) with the artifact mounted read-only; a valid execution permit is required like for every
+other job. The verdict carries the canonical extensions of the identified format and
+`extension_matches` — the file's own extension is visible but never authoritative, and the mislabelled
+fixture matrix in `tests/security/test_content_identification.py` enforces that in CI. The magic table is
+pure standard-library Python with no subprocess and no network, so identification cannot parse or execute
+the sample (rule 2).
 
 ## Escape-attempt regression
 
