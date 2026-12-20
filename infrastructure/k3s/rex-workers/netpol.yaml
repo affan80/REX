@@ -1,0 +1,74 @@
+# NetworkPolicy: rex-workers (issue #97, ADR-0020 proposal, rule 7).
+#
+# The worker zone is default deny in both directions. Egress to the control plane is limited to
+# the broker (NATS) and object storage; egress to the internet is NOT granted — external traffic
+# must transit the PC 3 gateway (#56), so the only forward path is to rex-gateway pods. Until the
+# gateway lands, that selector matches nothing and worker internet egress is fully denied.
+#
+# Note: the sandbox worker runtime itself runs as a host service on PC 2 (ADR-0016: it launches
+# per-job Docker sandboxes with hardened argv, and a pod would need the host Docker socket, which
+# pod security forbids). This namespace stays reserved for worker-tier pods that do not need host
+# Docker; its default deny is the envelope they live in.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: rex-workers
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: rex-workers
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-broker-and-storage
+  namespace: rex-workers
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: rex-control
+      ports:
+        - protocol: TCP
+          port: 4222
+        - protocol: TCP
+          port: 7070
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-gateway
+  namespace: rex-workers
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: rex-gateway
+      ports:
+        - protocol: TCP
+          port: 8080

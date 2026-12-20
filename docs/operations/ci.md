@@ -20,7 +20,7 @@ Container images are built, linted, scanned, and signed in a separate workflow, 
 | Job | What it does |
 |---|---|
 | `lint` | hadolint (GPLv3, dev-tool exception) over every Dockerfile. Run locally with `just container-lint`. |
-| `build-scan-sign` | Build the API image with Docker Buildx (provenance + SBOM attached), scan it with Trivy (Apache-2.0) for HIGH/CRITICAL vulnerabilities, upload SARIF to code scanning, and sign with cosign keyless (Sigstore) on push to dev/main. Worker images contain no control-plane credentials (criterion 5): asserted by `tests/security/test_container_security.py` at the Dockerfile level. |
+| `build-scan-sign` | Build the API image with Docker Buildx (provenance + SBOM attached), scan it with Trivy (Apache-2.0) for HIGH/CRITICAL vulnerabilities — the pushed GHCR tag on push events, the locally loaded image on pull requests — upload SARIF to code scanning, and sign with cosign keyless (Sigstore) on push to dev/main. Worker images contain no control-plane credentials (criterion 5): asserted by `tests/security/test_container_security.py` at the Dockerfile level. |
 
 `tests/security/test_container_security.py` is the regression test (required for the `security` label): it checks every Dockerfile for pinned digests (DF-PIN), non-root USER (DF-NONROOT), minimal base images (DF-MINIMAL), and no custom crypto (DF-CRYPTO). Run locally with `just test-py`.
 

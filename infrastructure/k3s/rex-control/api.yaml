@@ -1,0 +1,94 @@
+# REX API — the public API service (ADR-0004), on PC 1 only (issue #97).
+#
+# Image built and signed by .github/workflows/containers.yml (ghcr.io/affan80/rex-api). The `dev`
+# tag is what the lab tracks; releases (#31) pin digests here. Database credentials come from the
+# rex-postgres-api secret (rule 9): the login role it names must be a member of the `rex_api` group
+# role the migrations create and must not own tables or hold BYPASSRLS (ADR-0004, rule 10).
+# Traces go to the in-cluster OTLP collector (#77's walking skeleton asserts the trace).
+#
+# The image runs as uid 10001 with a read-only root filesystem; /tmp is the only writable path.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: rex-control
+  labels:
+    app: api
+spec:
+  selector:
+    app: api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: rex-control
+  labels:
+    app: api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+      annotations:
+        # Trace propagation through the deployment rollouts; picked up by the OTLP collector.
+        rex.dev/telemetry: otlp
+    spec:
+      # ADR-0020: control-plane workloads carry no taint tolerations, so they never leave PC 1.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: api
+          image: ghcr.io/affan80/rex-api:dev
+          env:
+            - name: REX_ENVIRONMENT
+              value: prod
+            - name: REX_LOG_LEVEL
+              value: INFO
+            - name: REX_POSTGRES_HOST
+              value: postgres.rex-control.svc.cluster.local
+            - name: REX_POSTGRES_PORT
+              value: "5432"
+            - name: REX_POSTGRES_DB
+              value: rex
+            - name: REX_POSTGRES_USER
+              valueFrom:
+                secretKeyRef: { name: rex-postgres-api, key: username }
+            - name: REX_POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: rex-postgres-api, key: password }
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://otel-collector.rex-control.svc.cluster.local:4318
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+          resources:
+            requests: { cpu: "100m", memory: "256Mi" }
+            limits: { cpu: "2", memory: "1Gi" }
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

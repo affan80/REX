@@ -1,0 +1,90 @@
+# PostgreSQL with pgvector — the source of truth (ADR-0004, ADR-0008), on PC 1 only (issue #97).
+#
+# Same image and digest as the dev stack (infrastructure/compose/compose.yaml) so dev and the lab
+# run the same bits. Credentials come from the rex-postgres secret (rule 9: no literals here; the
+# install docs create it from the generated .env). The StatefulSet pins its data to a PVC; k3s's
+# bundled local-path provisioner stores it under /var/lib/rancher/k3s/storage on PC 1.
+#
+# Runs as uid 999 (the image's postgres user) with fsGroup so the PVC is writable without root.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: rex-control
+  labels:
+    app: postgres
+spec:
+  selector:
+    app: postgres
+  ports:
+    - name: pg
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: rex-control
+  labels:
+    app: postgres
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      # ADR-0020: no rex-worker / rex-gateway tolerations — the database never leaves PC 1.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:1.0.0-pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: { name: rex-postgres, key: username }
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef: { name: rex-postgres, key: database }
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: rex-postgres, key: password }
+            # Data lives under a subdirectory so the PVC mount root stays owned by the image init.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: pg
+              containerPort: 5432
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: "250m", memory: "512Mi" }
+            limits: { cpu: "2", memory: "2Gi" }
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "rex", "-d", "rex"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 20Gi
