@@ -21,7 +21,7 @@ images:
     license: Apache-2.0  # NATS Server; the image is built on Alpine Linux (BusyBox, musl), as a separate base layer
     source: https://github.com/nats-io/nats-server/blob/v2.15.3/LICENSE
   - image: otel/opentelemetry-collector
-    version: 0.166.0
+    version: 0.167.0
     license: Apache-2.0
     source: https://github.com/open-telemetry/opentelemetry-collector-releases/blob/main/LICENSE
   - image: prom/prometheus
