@@ -141,7 +141,7 @@ def classify(paths: list[str], root: Path = REPO) -> Result:
             result.areas.add("/".join(parts[:2]))
         elif top == "tests" and len(parts) >= 2 and parts[1] in TEST_LANGUAGES:
             result.languages |= TEST_LANGUAGES[parts[1]]
-            result.stack = result.stack or parts[1] == "integration"
+            result.stack = result.stack or parts[1] in {"integration", "end-to-end"}
         else:
             result.everything = True
     return result
