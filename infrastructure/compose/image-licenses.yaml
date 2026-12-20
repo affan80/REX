@@ -9,7 +9,7 @@ images:
     license: PostgreSQL  # PostgreSQL itself and the pgvector extension both use the PostgreSQL Licence
     source: https://github.com/pgvector/pgvector/blob/master/LICENSE and https://www.postgresql.org/about/licence/
   - image: valkey/valkey
-    version: 9.2.1-alpine
+    version: 9.2.2-alpine
     license: BSD-3-Clause
     source: https://github.com/valkey-io/valkey/blob/unstable/COPYING
   - image: versity/versitygw
