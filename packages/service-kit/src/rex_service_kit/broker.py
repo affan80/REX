@@ -37,8 +37,10 @@ from uuid import UUID
 from rex_contracts.events.event_envelope import EventEnvelope
 
 # The subject pattern: jobs.<kind>.<project> or events.<kind.subkind>.<project>
-# The kind may have multiple dot-separated parts (e.g. events.artifact.stored.<project>)
-_SUBJECT = re.compile(r"^(jobs|events)\.([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)\.([0-9a-f-]{36})$")
+# The kind may have multiple dot-separated parts (e.g. events.artifact.stored.<project>).
+# Segments may contain hyphens: the worker kinds are `reverse-engineering` (streams.py
+# declares `jobs.reverse-engineering.*`), so a subject for that kind must validate.
+_SUBJECT = re.compile(r"^(jobs|events)\.([a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*)\.([0-9a-f-]{36})$")
 
 
 def validate_subject(subject: str) -> None:

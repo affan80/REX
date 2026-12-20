@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "name": "archive",
+  "trigger": "zip",
+  "stages": [
+    {"kind": "analysis", "tool": "rex-identify"},
+    {"kind": "analysis", "tool": "rex-extract", "requires_format": "zip"}
+  ]
+}
