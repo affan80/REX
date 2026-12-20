@@ -39,7 +39,7 @@ Chosen stack, resolved against PyPI on 2026-12-03 for Python 3.15. The licences 
 
 | Concern | Choice | Version | Licence |
 |---|---|---|---|
-| Web framework | FastAPI (on Starlette) | 0.165.1 (Starlette 1.10.0) | MIT (BSD-3-Clause) |
+| Web framework | FastAPI (on Starlette) | 0.167.0 (Starlette 1.10.0) | MIT (BSD-3-Clause) |
 | ASGI server | uvicorn | 0.55.0 | BSD-3-Clause |
 | Database driver | asyncpg | 0.32.0 | Apache-2.0 |
 | Data access | SQLAlchemy Core, async, asyncpg dialect (no ORM) | 2.1.9 | MIT |
