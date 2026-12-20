@@ -13,7 +13,7 @@
   },
   "devDependencies": {
     "json-schema-to-typescript": "16.0.0",
-    "oxlint": "1.96.0",
+    "oxlint": "1.97.0",
     "typescript": "7.0.2"
   }
 }
