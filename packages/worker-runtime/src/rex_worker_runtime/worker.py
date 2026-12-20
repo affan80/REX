@@ -114,6 +114,7 @@ class WorkerRuntime:
             cpus=self.limits.cpus,
             pids_limit=self.limits.pids_limit,
             time_seconds=min(self.limits.time_seconds, remaining),
+            tmpfs_mb=self.limits.tmpfs_mb,
         )
         spec: SandboxSpec = build_spec(
             image=self.image,

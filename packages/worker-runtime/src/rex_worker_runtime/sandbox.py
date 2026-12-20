@@ -26,7 +26,6 @@ from pathlib import Path
 SANDBOX_USER = "65532:65532"  # nobody: fixed non-root uid, independent of the image's own user
 SANDBOX_INPUT_MOUNT = "/rex/input"  # the staged artifact, read-only
 SANDBOX_OUTPUT_MOUNT = "/rex/output"  # the per-run writable output directory
-TMPFS_SIZE = "64m"
 ALLOWED_ENV_KEYS = frozenset(
     {"REX_JOB_ID", "REX_PROJECT_ID", "REX_ARTIFACT_SHA256", "REX_SANDBOX_INPUT", "REX_SANDBOX_OUTPUT"}
 )
@@ -34,12 +33,18 @@ ALLOWED_ENV_KEYS = frozenset(
 
 @dataclass(frozen=True)
 class SandboxLimits:
-    """Resource limits for one sandbox run (rule 5). Time is a wall-clock cap."""
+    """Resource limits for one sandbox run (rule 5). Time is a wall-clock cap.
+
+    ``tmpfs_mb`` sizes the writable ``/tmp`` tmpfs: extraction jobs (#52) size it to
+    hold the expanded tree up to the expanded-size cap; the default covers ordinary
+    tool runs.
+    """
 
     memory_mb: int = 512
     cpus: float = 1.0
     pids_limit: int = 128
     time_seconds: int = 300
+    tmpfs_mb: int = 512
 
 
 @dataclass(frozen=True)
@@ -88,7 +93,7 @@ class SandboxSpec:
             "--cpus",
             f"{self.limits.cpus:g}",
             "--tmpfs",
-            f"/tmp:rw,size={TMPFS_SIZE},noexec,nosuid,mode=1777",
+            f"/tmp:rw,size={self.limits.tmpfs_mb}m,noexec,nosuid,mode=1777",
         ]
         for key, value in sorted(self.env):
             args += ["-e", f"{key}={value}"]
