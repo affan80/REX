@@ -14,6 +14,8 @@ WORKDIR /src
 COPY pyproject.toml uv.lock ./
 COPY packages packages
 COPY services services
+# The workspace members include the workers (#54): the resolution needs their manifests.
+COPY workers workers
 RUN uv sync --locked --no-dev --no-editable --package rex-api
 
 FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS runtime
