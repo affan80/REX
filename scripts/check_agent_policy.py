@@ -22,6 +22,8 @@ against REX's rules for AI coding agents in a malware-adjacent public repo.
   MCP-FORBIDDEN    no server is given storage, provider, worker or sample access
   MCP-PIN          npx/uvx/pnpm dlx/npm exec packages are pinned to an exact version
   MCP-TRANSPORT    remote servers use https
+  MCP-POSTGRES     the dev database server is the reviewed in-repo script run --read-only with
+                   the read-only role's ${VAR} credentials, never the app's write password
 
 Findings never echo a secret value. The hook script is executed with harmless probe inputs, so do
 not point --root at a checkout you do not trust. Output: '<path>: <CODE> <detail>' per finding;
@@ -68,7 +70,8 @@ SECRET_FLAG_INLINE = re.compile(
 VAR = r"\$\{[A-Za-z_][A-Za-z0-9_]*(:-[^}]*)?\}"
 VAR_ONLY = re.compile(rf"^(\w+ )?{VAR}$")
 FORBIDDEN_VAR = re.compile(
-    r"\$\{[^}]*(S3|MINIO|BUCKET|STORAGE|PROVIDER|ANTHROPIC|OPENAI|GEMINI|WORKER|SIGNING|PRIVATE_KEY)[^}]*\}",
+    r"\$\{[^}]*(S3|MINIO|BUCKET|STORAGE|PROVIDER|ANTHROPIC|OPENAI|GEMINI|WORKER|SIGNING|PRIVATE_KEY)[^}]*\}"
+    r"|\$\{REX_POSTGRES_PASSWORD\}",
     re.IGNORECASE,
 )
 FORBIDDEN_PATH = re.compile(r"\.rex-samples|quarantine|(^|[/\\])samples([/\\]|$)", re.IGNORECASE)
@@ -336,6 +339,26 @@ def check_server(name: str, server: object, report: Report) -> None:
     package = package_argument(str(server.get("command", "")), args)
     if package is not None and not EXACT_PIN.match(package):
         report(MCP, "MCP-PIN", f"server {name}: pin the package to an exact version (name@x.y.z or name==x.y.z)")
+    check_postgres_server(name, server, args, report)
+
+
+def check_postgres_server(name: str, server: dict, args: list[str], report: Report) -> None:
+    """MCP-POSTGRES (issue #122): the dev database is read by the reviewed in-repo script only,
+    with the read-only role's credentials — the app's write password must never reach a server."""
+    if name != "postgres":
+        return
+    if str(server.get("command")) != "uv" or args[:3] != ["run", "python", "scripts/dev_postgres_mcp.py"]:
+        report(MCP, "MCP-POSTGRES", "server postgres must run `uv run python scripts/dev_postgres_mcp.py`")
+        return
+    if "--read-only" not in args:
+        report(MCP, "MCP-POSTGRES", "server postgres must run with --read-only")
+    env = as_dict(server.get("env"))
+    if env.get("REX_POSTGRES_READONLY_PASSWORD") != "${REX_POSTGRES_READONLY_PASSWORD}":
+        report(MCP, "MCP-POSTGRES", "server postgres must take REX_POSTGRES_READONLY_PASSWORD as a ${VAR} reference")
+    if env.get("REX_POSTGRES_HOST") != "127.0.0.1":
+        report(
+            MCP, "MCP-POSTGRES", "server postgres must point at the loopback dev database (REX_POSTGRES_HOST=127.0.0.1)"
+        )
 
 
 def check_mcp(root: Path, report: Report) -> None:

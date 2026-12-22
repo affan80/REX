@@ -158,6 +158,18 @@ def enable_plugin_from_unknown_marketplace(s: dict) -> None:
     s["enabledPlugins"] = {"ponytail@official": True}
 
 
+def postgres_server_without_read_only_flag(m: dict) -> None:
+    m["mcpServers"]["postgres"]["args"] = ["run", "python", "scripts/dev_postgres_mcp.py"]
+
+
+def postgres_server_with_the_write_password(m: dict) -> None:
+    m["mcpServers"]["postgres"]["env"]["REX_POSTGRES_READONLY_PASSWORD"] = "${REX_POSTGRES_PASSWORD}"
+
+
+def postgres_server_replaced_by_a_package(m: dict) -> None:
+    m["mcpServers"]["postgres"] = {"command": "uvx", "args": ["--from", "postgres-mcp==0.3.0", "postgres-mcp"]}
+
+
 SETTINGS_BREAKS = [
     ("AGENT-DENY", drop_denies("~/.rex-samples")),
     ("AGENT-HOOK", hook_fails_open),
@@ -284,6 +296,9 @@ MCP_BREAKS = [
     ("MCP-TRANSPORT", add_server("x", {"type": "http", "url": "http://example.com/mcp"})),
     ("MCP-PIN", add_server("x", {"command": "npx", "args": ["-y", "@scope/pkg"]})),
     ("MCP-PIN", add_server("x", {"command": "npx", "args": ["-y", "@scope/pkg@latest"]})),
+    ("MCP-POSTGRES", postgres_server_without_read_only_flag),
+    ("MCP-POSTGRES", postgres_server_with_the_write_password),
+    ("MCP-POSTGRES", postgres_server_replaced_by_a_package),
 ]
 
 
