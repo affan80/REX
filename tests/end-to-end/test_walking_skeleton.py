@@ -182,7 +182,7 @@ def skeleton(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SkeletonStack
         creds = stack.credentials()
         # Real migrations against the real PostgreSQL (migrations/api: notes + evidence tables).
         migrated = subprocess.run(
-            [sys.executable, "-m", "rex_migrations", "upgrade", "--context", "api"],
+            [sys.executable, "-m", "rex_migrations", "up", "--context", "api"],
             cwd=REPO,
             env={
                 **stack.env,
