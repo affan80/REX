@@ -382,8 +382,10 @@ async def _full_slice(
             if len(evidence) >= 2:
                 break
         await asyncio.sleep(2)
-    tools = [record["tool_name"] for record in evidence]
-    assert tools[:2] == ["rex-identify", "rex-extract"], f"evidence so far: {evidence}"
+    # Both pipeline stages signed within the same second, so the API list order is not the
+    # pipeline order (the runner's stage order is pinned in the glue tests with a FakeLauncher).
+    tools = {record["tool_name"] for record in evidence}
+    assert tools >= {"rex-identify", "rex-extract"}, f"evidence so far: {evidence}"
 
     # Every record's signature verifies against the runner's evidence public key (rule 11).
     for record in evidence:
