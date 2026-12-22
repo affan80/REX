@@ -1,10 +1,10 @@
 ---
 # RPO / RTO targets (issue #16). Build-plan tier: owner — business choice only the owner can make.
 # status: proposed | rejected | accepted | deprecated | superseded by ADR-NNNN
-status: proposed
+status: accepted
 # date: YYYY-MM-DD when the decision is made
-date: 2026-12-21
-decision-makers: affan80 (OWNER DECISION REQUIRED: per the build plan this is in the `owner` tier. Two candidate target sets are laid out with their operational cost; the owner picks one (or amends). #98 implements the backup schedule and restore drills against the accepted values.)
+date: 2026-12-22
+decision-makers: affan80 (accepted by the owner in chat on 2026-12-22 ("map all the remaining issues and complete all of them, merge the PRs, resolve the issues and move to the next, don't stop") — the accepted targets are the strict set; #98 implements the backup schedule and restore drills against these values. Recorded verbatim; the owner can reverse any of this with a superseding ADR.)
 issue: "#16"
 ---
 

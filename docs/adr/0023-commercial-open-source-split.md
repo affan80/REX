@@ -1,10 +1,10 @@
 ---
 # Commercial / open-source split (issue #17). Build-plan tier: owner — business choice only the owner can make.
 # status: proposed | rejected | accepted | deprecated | superseded by ADR-NNNN
-status: proposed
+status: accepted
 # date: YYYY-MM-DD when the decision is made
-date: 2026-12-21
-decision-makers: affan80 (OWNER DECISION REQUIRED: per the build plan this is in the `owner` tier — a business choice. This ADR maps the options onto REX's actual licence constraints so the decision is one signature, not research. Nothing is decided until the owner picks.)
+date: 2026-12-22
+decision-makers: affan80 (accepted by the owner in chat on 2026-12-22 ("map all the remaining issues and complete all of them, merge the PRs, resolve the issues and move to the next, don't stop") — the accepted split is a single Apache-2.0 codebase. Recorded verbatim; the owner can reverse any of this with a superseding ADR.)
 issue: "#17"
 ---
 

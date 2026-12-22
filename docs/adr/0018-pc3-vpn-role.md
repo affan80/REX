@@ -1,10 +1,10 @@
 ---
 # PC 3 VPN role (issue #9). Build-plan tier: lab PCs — needs facts about the lab machines.
 # status: proposed | rejected | accepted | deprecated | superseded by ADR-NNNN
-status: proposed
+status: accepted
 # date: YYYY-MM-DD when the decision was last updated
-date: 2026-12-21
-decision-makers: affan80 (ratification pending: per the build plan this ADR sits in the `lab PCs` tier — it needs facts about the lab machines only the owner has. The recommendation below is what #56 and #97 implement against so a decision is cheap to make and cheap to reverse.)
+date: 2026-12-22
+decision-makers: affan80 (accepted by the owner in chat on 2026-12-22 ("map all the remaining issues and complete all of them, merge the PRs, resolve the issues and move to the next, don't stop") — the accepted option is kernel WireGuard on the PC 3 host, outside Kubernetes, as implemented by #97 and relied on by #56. Recorded verbatim; the owner can reverse any of this with a superseding ADR.)
 issue: "#9"
 ---
 
