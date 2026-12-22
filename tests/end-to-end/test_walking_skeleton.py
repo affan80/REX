@@ -134,6 +134,10 @@ class SkeletonStack:
             "REX_S3_SECRET_KEY": creds["REX_S3_SECRET_KEY"],
             "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{self.ports['REX_OTLP_HTTP_PORT']}",
         }
+        # uvicorn's output goes to a file, not a pipe: a failing request must be diagnosable
+        # (the error contract masks the traceback, so the assert messages append this log).
+        self.api_log_path = self.root / "api.log"
+        self.api_log_handle = self.api_log_path.open("w", encoding="utf-8")
         self.processes.append(
             subprocess.Popen(
                 [
@@ -149,7 +153,7 @@ class SkeletonStack:
                 ],
                 cwd=REPO,
                 env=env,
-                stdout=subprocess.PIPE,
+                stdout=self.api_log_handle,
                 stderr=subprocess.STDOUT,
                 text=True,
             )
@@ -164,11 +168,16 @@ class SkeletonStack:
                 time.sleep(0.5)
         raise RuntimeError("the API process did not become healthy")
 
+    def api_log(self) -> str:
+        """The API process output so far (the traceback the error contract masks)."""
+        return self.api_log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
+
     def stop(self) -> None:
         for process in self.processes:
             process.terminate()
         for process in self.processes:
             process.wait(timeout=15)
+        self.api_log_handle.close()
 
 
 @pytest.fixture(scope="module")
@@ -256,7 +265,7 @@ def test_upload_round_trip_reaches_broker_and_storage(skeleton: SkeletonStack) -
         elf,
         {"x-rex-artifact-id": "skeleton-elf", "Content-Type": "application/octet-stream"},
     )
-    assert status == 201, body
+    assert status == 201, f"{body}\n--- api log ---\n{skeleton.api_log()}"
     uploaded = json.loads(body)
     assert uploaded["sha256"] == hashlib.sha256(elf).hexdigest()
 
@@ -364,7 +373,7 @@ async def _full_slice(
         zip_bytes,
         {"x-rex-artifact-id": "skeleton-zip", "Content-Type": "application/octet-stream"},
     )
-    assert status == 201, body
+    assert status == 201, f"{body}\n--- api log ---\n{skeleton.api_log()}"
 
     # The evidence rows appear via the API once the runner signs them (identify + rex-extract).
     evidence: list[dict] = []
