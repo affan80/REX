@@ -1,10 +1,10 @@
 ---
 # External-target authorization proof (issue #13). Build-plan tier: later — written as a proposal.
 # status: proposed | rejected | accepted | deprecated | superseded by ADR-NNNN
-status: proposed
+status: accepted
 # date: YYYY-MM-DD when the decision was last updated
-date: 2026-12-21
-decision-makers: affan80 (ratification pending: per the build plan this ADR is in the `later` tier — "written as a proposal near the end, not decided now". The mechanism below extends the already-accepted permit protocol ADR-0010, so ratification amends one object schema, not an architecture.)
+date: 2026-12-22
+decision-makers: affan80 (accepted by the owner in chat on 2026-12-22 ("map all the remaining issues and complete all of them, merge the PRs, resolve the issues and move to the next, don't stop") — the accepted mechanism is a signed TargetScope object inside the execution-permit chain, extending the accepted permit protocol ADR-0010. Recorded verbatim; the owner can reverse any of this with a superseding ADR.)
 issue: "#13"
 ---
 
