@@ -1,6 +1,8 @@
 """The real NATS JetStream broker (ADR-0008, issue #53/#77).
 
-Implements the ``Broker`` protocol over ``nats-py`` against the compose/lab NATS:
+Implements the publish side of the ``Broker`` interface (``Publisher``) over ``nats-py``
+against the compose/lab NATS, plus its own callback-style consume API (the queue-based
+``subscribe`` of the in-memory fake needs no server; a real consumer registers a handler):
 
 - **Idempotency keys:** the envelope id becomes the ``Nats-Msg-Id``; JetStream drops
   duplicates, so a replayed publish is a no-op (condition 1 of the broker contract).
@@ -22,7 +24,9 @@ from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 import nats
-from nats.js.api import StreamConfig
+from nats.aio.client import Client as NatsClient
+from nats.js import JetStreamContext
+from nats.js.api import ConsumerConfig, StorageType, StreamConfig
 from rex_contracts.events.event_envelope import EventEnvelope
 
 from rex_service_kit.broker import Message, validate_envelope, validate_subject
@@ -39,32 +43,32 @@ class NatsBroker:
         self._user = user
         self._password = password
         self._connect_timeout = connect_timeout
-        self._nc = None
-        self._js = None
+        self._nc: NatsClient | None = None
+        self._js: JetStreamContext | None = None
         self._handlers: dict[str, list[Callable[[Message], Awaitable[None]]]] = defaultdict(list)
 
-    async def connect(self) -> None:
-        """Connect and make sure the REX stream exists."""
-        if self._nc is not None:
-            return
-        self._nc = await nats.connect(
-            servers=[self._url],
-            user=self._user,
-            password=self._password,
-            connect_timeout=self._connect_timeout,
-        )
-        self._js = self._nc.jetstream()
-        try:
-            await self._js.stream_info(REX_STREAM)
-        except Exception:  # noqa: BLE001 - nats-py raises several types for "not found"
-            await self._js.add_stream(
-                StreamConfig(
-                    name=REX_STREAM,
-                    subjects=["jobs.*.*", "events.*.*"],
-                    storage="file",
-                    max_msgs=100_000,
-                )
+    async def connect(self) -> JetStreamContext:
+        """Connect and make sure the REX stream exists; returns the JetStream context."""
+        if self._js is None:
+            self._nc = await nats.connect(
+                servers=[self._url],
+                user=self._user,
+                password=self._password,
+                connect_timeout=self._connect_timeout,
             )
+            self._js = self._nc.jetstream()
+            try:
+                await self._js.stream_info(REX_STREAM)
+            except Exception:  # noqa: BLE001 - nats-py raises several types for "not found"
+                await self._js.add_stream(
+                    StreamConfig(
+                        name=REX_STREAM,
+                        subjects=["jobs.*.*", "events.*.*"],
+                        storage=StorageType.FILE,
+                        max_msgs=100_000,
+                    )
+                )
+        return self._js
 
     async def close(self) -> None:
         if self._nc is not None:
@@ -72,15 +76,16 @@ class NatsBroker:
             self._nc = None
             self._js = None
 
-    async def _ensure_connected(self) -> None:
+    async def _ensure_connected(self) -> JetStreamContext:
         """Connect on first use (the uvicorn factory runs before the loop exists)."""
-        if self._nc is None:
-            await self.connect()
+        if self._js is None:
+            return await self.connect()
+        return self._js
 
     async def publish(self, message: Message) -> None:
         """Publish one message; a duplicate key is a no-op on the server side."""
-        await self._ensure_connected()
-        await self._js.publish(
+        js = await self._ensure_connected()
+        await js.publish(
             message.subject,
             message.payload,
             headers={"Nats-Msg-Id": message.key},
@@ -88,7 +93,7 @@ class NatsBroker:
 
     async def subscribe(self, subject: str, handler: Callable[[Message], Awaitable[None]]) -> None:
         """Subscribe with an async handler; each delivered message is handled exactly once."""
-        await self._ensure_connected()
+        js = await self._ensure_connected()
         validate_subject(subject)
         self._handlers[subject].append(handler)
 
@@ -103,12 +108,13 @@ class NatsBroker:
             await raw.ack()
 
         durable = f"rex-{subject.replace('.', '-').replace('*', 'star').replace('>', 'gt')}"
-        await self._js.subscribe(
+        # MaxDeliver=1 lives in the ConsumerConfig (condition 2: no redelivery), not a subscribe kwarg.
+        await js.subscribe(
             subject,
             cb=on_message,
             durable=durable,
             manual_ack=True,
-            max_deliver=1,
+            config=ConsumerConfig(durable_name=durable, max_deliver=1),
             flow_control=False,
         )
 

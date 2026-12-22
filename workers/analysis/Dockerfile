@@ -31,8 +31,8 @@ FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac395522
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         binwalk=2.4.3+dfsg1-2+deb13u1 \
-        ca-certificates \
-        curl \
+        ca-certificates=20250419+deb13u1 \
+        curl=8.14.1-2+deb13u7 \
         file=1:5.46-5 \
         yara=4.5.2-1 \
     && rm -rf /var/lib/apt/lists/*
@@ -41,10 +41,11 @@ RUN SYFT_VERSION=1.57.2 \
     && SYFT_CHECKSUM=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b \
     && curl -fsSL -o /tmp/syft.tar.gz \
         "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz" \
-    && echo "${SYFT_CHECKSUM}  /tmp/syft.tar.gz" | sha256sum -c - \
+    && echo "${SYFT_CHECKSUM}  /tmp/syft.tar.gz" > /tmp/syft.sha256 \
+    && sha256sum -c /tmp/syft.sha256 \
     && tar -xzf /tmp/syft.tar.gz -C /usr/local/bin syft \
-    && rm -f /tmp/syft.tar.gz \
-    && /usr/local/bin/syft version | head -2
+    && rm -f /tmp/syft.tar.gz /tmp/syft.sha256 \
+    && /usr/local/bin/syft version
 # A fixed non-root user: no shell login, nothing writable but /tmp and the output mount.
 RUN groupadd --system --gid 10001 rex && useradd --system --uid 10001 --gid rex --no-create-home --shell /usr/sbin/nologin rex
 COPY --from=build /opt/venv /opt/venv

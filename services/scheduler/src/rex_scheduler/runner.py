@@ -107,11 +107,15 @@ class SkeletonRunner:
 
     # --- broker handler --------------------------------------------------------------------------------
 
-    async def handle_artifact_stored(self, message: Message) -> None:
-        """Broker handler: run the whole slice for one uploaded artifact, then persist evidence."""
+    async def handle_artifact_stored(self, message: Message) -> list[EvidenceRow]:
+        """Run the whole slice for one uploaded artifact, then persist evidence.
+
+        Returns the evidence rows (the broker callback path ignores the return; the
+        walking-skeleton glue tests and the worker path consume it directly).
+        """
         envelope = EventEnvelope.model_validate_json(message.payload)
         if envelope.type != ARTIFACT_STORED_EVENT:
-            return
+            return []
         data = envelope.data
         trace_id = int(data.get("trace_id") or 0) or None
         parent_id = int(data.get("span_id") or 0) or None

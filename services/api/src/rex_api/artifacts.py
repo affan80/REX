@@ -23,7 +23,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from rex_contracts.events.event_envelope import EventEnvelope
-from rex_service_kit.broker import Broker, Message
+from rex_service_kit.broker import Message, Publisher
 from rex_service_kit.db import project_scope
 from rex_service_kit.ingestion import IngestionError, ingest_artifact
 from rex_service_kit.telemetry import endpoint_from_env, new_span_id, new_trace_id, span
@@ -79,7 +79,7 @@ class SpooledBody:
         return gen()
 
 
-def artifacts_router(engine: AsyncEngine, broker: Broker, storage, otel_endpoint: str | None = None) -> APIRouter:
+def artifacts_router(engine: AsyncEngine, broker: Publisher, storage, otel_endpoint: str | None = None) -> APIRouter:
     """The artifact upload + evidence view routes.
 
     ``storage`` is a StreamingStorage (the real S3Storage in prod); ``broker`` is the

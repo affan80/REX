@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 from rex_service_kit import create_app
-from rex_service_kit.broker import Broker
+from rex_service_kit.broker import Publisher
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -29,7 +29,7 @@ def create_api(
     settings: ApiSettings,
     authorizer: ProjectAuthorizer | None = None,
     *,
-    broker: Broker | None = None,
+    broker: Publisher | None = None,
     storage=None,  # noqa: ANN001 - StreamingStorage, kept optional for backwards compatibility
     otel_endpoint: str | None = None,
 ) -> FastAPI:

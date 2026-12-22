@@ -65,7 +65,7 @@ def server():
 
 
 def test_request_metadata_and_typed_response(server: str) -> None:
-    from rex_sdk import SDK_VERSION, RexClient
+    from rex_sdk import API_VERSION, SDK_VERSION, RexClient
 
     client = RexClient(server, authenticate=lambda: {"Authorization": "Bearer test-token"})
     note = client.notes_create(PROJECT, "hello", idempotency_key="key-1")
@@ -75,7 +75,7 @@ def test_request_metadata_and_typed_response(server: str) -> None:
     assert seen["path"] == f"/v1/projects/{PROJECT}/notes"
     assert seen["headers"]["Authorization"] == "Bearer test-token"
     assert seen["headers"]["Idempotency-Key"] == "key-1"
-    assert seen["headers"]["User-Agent"] == f"rex-python-sdk/{SDK_VERSION} (api 1.0.1)"
+    assert seen["headers"]["User-Agent"] == f"rex-python-sdk/{SDK_VERSION} (api {API_VERSION})"
     request_id = next(value for key, value in seen["headers"].items() if key.lower() == "x-request-id")
     assert len(request_id) == 36
 

@@ -83,9 +83,8 @@ def run_tool(argv: list[str], output_dir: Path, *, timeout_seconds: int = TOOL_T
         stdout, exit_code = done.stdout, done.returncode
     except subprocess.TimeoutExpired as exc:
         timed_out = True
-        stdout = exc.stdout or ""
-        if isinstance(stdout, bytes):
-            stdout = stdout.decode("utf-8", errors="replace")
+        raw = exc.stdout or ""
+        stdout = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
         exit_code = 137
     output_dir.mkdir(parents=True, exist_ok=True)
     payload = {
