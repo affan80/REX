@@ -272,7 +272,7 @@ def test_upload_round_trip_reaches_broker_and_storage(skeleton: SkeletonStack) -
     # The artifact is in the quarantine bucket, project-scoped (rule 10).
     key = uploaded["storage_key"]
     assert key.startswith(f"projects/{project}/")
-    assert await_wait(lambda: asyncio.run(storage.object_exists("rex-quarantine", key)))
+    assert asyncio.run(_wait_until_object_exists(storage, "rex-quarantine", key))
 
     # The stored event reached JetStream.
     asyncio.run(collect())
@@ -283,17 +283,14 @@ def test_upload_round_trip_reaches_broker_and_storage(skeleton: SkeletonStack) -
     assert status == 200 and json.loads(body) == []
 
 
-async def _wait_for(predicate, timeout: float = 60.0) -> bool:
+async def _wait_until_object_exists(storage: S3Storage, bucket: str, key: str, timeout: float = 60.0) -> bool:
+    """Poll object storage from one event loop; the predicate itself must not nest asyncio.run."""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if predicate():
+        if await storage.object_exists(bucket, key):
             return True
         await asyncio.sleep(0.5)
     return False
-
-
-def await_wait(predicate, timeout: float = 60.0) -> bool:
-    return asyncio.run(_wait_for(predicate, timeout))
 
 
 @stack_tests
