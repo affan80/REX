@@ -420,6 +420,7 @@ async def _full_slice(
         capture_output=True,
         text=True,
         check=True,
+        env=skeleton.env,  # COMPOSE_PROJECT_NAME: the logs belong to this stack's project
     )
     logs = compose_logs.stdout
     assert "rex.upload_artifact" in logs and "rex.analyze" in logs
