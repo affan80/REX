@@ -78,7 +78,20 @@ class Message:
         )
 
 
-class Broker(Protocol):
+class Publisher(Protocol):
+    """The publish-side interface: anything that can put a message on the bus.
+
+    The artifacts router (and every other producer) only needs ``publish`` — both
+    the real ``NatsBroker`` and the in-memory fake satisfy it. Consumers use the
+    full ``Broker`` protocol below.
+    """
+
+    async def publish(self, message: Message) -> None:
+        """Publish a message. A duplicate publish with the same ``key`` is a no-op."""
+        ...
+
+
+class Broker(Publisher, Protocol):
     """The internal broker interface (ADR-0008 condition 9).
 
     Services use ``publish`` to send a job or event, and ``subscribe`` to receive

@@ -34,6 +34,10 @@ from pathlib import Path
 
 COMPOSE_FILE = "infrastructure/compose/compose.yaml"
 SECRETS: dict[str, Callable[[], str]] = {
+    # Identity names are fixed values, not secrets: they land in .env so every consumer
+    # (compose, the walking-skeleton fixture) reads the same single source of truth.
+    "REX_POSTGRES_USER": lambda: "rex",
+    "REX_POSTGRES_DB": lambda: "rex",
     "REX_POSTGRES_PASSWORD": lambda: secrets.token_urlsafe(24),
     "REX_VALKEY_PASSWORD": lambda: secrets.token_urlsafe(24),
     "REX_S3_ACCESS_KEY": lambda: secrets.token_hex(10),

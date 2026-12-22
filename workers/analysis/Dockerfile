@@ -23,21 +23,36 @@ COPY workers workers
 RUN uv sync --locked --no-dev --no-editable --package rex-analysis-worker
 
 FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS runtime
-# Analysis tools from Debian trixie, versions pinned exactly (hard rule 14; hadolint DL3008).
-# radare2 and the heavier tools (Ghidra, JADX, Zeek, TShark-full) get their own per-adapter
-# images, decided per adapter (issue #60 note); this is the shared analysis substrate.
+# Analysis tools from Debian trixie, versions pinned exactly (hard rule 14; hadolint DL3008),
+# plus Syft pinned by release checksum (Apache-2.0, the #62 tool; the checksum below is from
+# the release's published checksums file, verified at build time). radare2 and the heavier
+# tools (Ghidra, JADX, Zeek, TShark-full) get their own per-adapter images, decided per
+# adapter (issue #60 note); this is the shared analysis substrate.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         binwalk=2.4.3+dfsg1-2+deb13u1 \
+        ca-certificates=20250419+deb13u1 \
+        curl=8.14.1-2+deb13u7 \
         file=1:5.46-5 \
         yara=4.5.2-1 \
     && rm -rf /var/lib/apt/lists/*
+# Syft 1.57.2 (Apache-2.0): pinned release, checksum-verified, removed from /tmp after install.
+RUN SYFT_VERSION=1.57.2 \
+    && SYFT_CHECKSUM=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b \
+    && curl -fsSL -o /tmp/syft.tar.gz \
+        "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz" \
+    && echo "${SYFT_CHECKSUM}  /tmp/syft.tar.gz" > /tmp/syft.sha256 \
+    && sha256sum -c /tmp/syft.sha256 \
+    && tar -xzf /tmp/syft.tar.gz -C /usr/local/bin syft \
+    && rm -f /tmp/syft.tar.gz /tmp/syft.sha256 \
+    && /usr/local/bin/syft version
 # A fixed non-root user: no shell login, nothing writable but /tmp and the output mount.
 RUN groupadd --system --gid 10001 rex && useradd --system --uid 10001 --gid rex --no-create-home --shell /usr/sbin/nologin rex
 COPY --from=build /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 # The mounts (/rex/input read-only, /rex/output writable) come from the launcher's argv.
 USER 10001:10001
-# The job arrives as JSON on stdin; results go to /rex/output/result.json and raw tool
-# output to stdout for the runtime to hash.
+# The job argv arrives as the docker COMMAND (sandbox.to_docker_args): __main__ dispatches
+# rex-identify / rex-extract / any pinned tool, and every path writes /rex/output/result.json.
+# Raw tool output goes to stdout for the runtime to hash.
 ENTRYPOINT ["python", "-m", "rex_analysis_worker"]

@@ -266,7 +266,7 @@ jobs:
           REX_NETWORK_TESTS: "1"
           REX_DOCKER_TESTS: "1"
           REX_FAIL_ON_SKIP: "1"
-        run: uv run pytest -rs -n auto --dist loadfile tests/integration/ tests/security/
+        run: uv run pytest -rs -n auto --dist loadfile tests/integration/ tests/end-to-end/ tests/security/
 
   # The one required check: the dev ruleset requires `CI passed`, reported by GitHub Actions (#32, #135).
   # scripts/ci_passed.py decides it from every job's result. A failed or cancelled job fails it, and so does a job

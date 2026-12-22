@@ -1,12 +1,20 @@
-"""The API app: the service kit's app factory, a database engine, and the notes resource."""
+"""The API app: the service kit's app factory, a database engine, and the notes resource.
+
+The artifacts/evidence routes (#77) join when a broker and a storage backend are provided:
+``create_api(settings, broker=..., storage=...)`` wires the real NATS broker and S3 storage
+in production; tests pass fakes. Without them the API serves health/readiness and notes only,
+so existing deployments keep working unchanged.
+"""
 
 from __future__ import annotations
 
 from fastapi import FastAPI
 from rex_service_kit import create_app
+from rex_service_kit.broker import Publisher
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from rex_api.artifacts import artifacts_router
 from rex_api.authorization import DenyAll, ProjectAuthorizer
 from rex_api.notes import notes_router
 from rex_api.settings import ApiSettings
@@ -14,10 +22,17 @@ from rex_api.settings import ApiSettings
 # The version of the public API document (docs/api/openapi.json), not of this package: SemVer, major = the /v1 path.
 # Breaking changes need a new major and additive ones a new minor (scripts/check_api_breaking.py).
 API_TITLE = "REX API"
-API_VERSION = "1.0.1"  # 1.0.1: readable operationIds and summaries; no change on the wire
+API_VERSION = "1.1.0"  # 1.1.0: additive — artifacts upload and evidence list (#77)
 
 
-def create_api(settings: ApiSettings, authorizer: ProjectAuthorizer | None = None) -> FastAPI:
+def create_api(
+    settings: ApiSettings,
+    authorizer: ProjectAuthorizer | None = None,
+    *,
+    broker: Publisher | None = None,
+    storage=None,  # noqa: ANN001 - StreamingStorage, kept optional for backwards compatibility
+    otel_endpoint: str | None = None,
+) -> FastAPI:
     engine = create_async_engine(settings.database_url, pool_size=5, max_overflow=5, pool_pre_ping=True)
 
     async def database_ready() -> None:
@@ -31,4 +46,6 @@ def create_api(settings: ApiSettings, authorizer: ProjectAuthorizer | None = Non
         on_shutdown=[engine.dispose],
     )
     app.include_router(notes_router(engine, authorizer or DenyAll()))
+    if broker is not None and storage is not None:
+        app.include_router(artifacts_router(engine, broker, storage, otel_endpoint=otel_endpoint))
     return app
