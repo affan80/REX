@@ -11,5 +11,5 @@ rex-identify = "rex_analysis_worker.identify:main"
 rex-extract = "rex_analysis_worker.extraction:main"
 
 [build-system]
-requires = ["uv_build>=0.13.12,<0.14"]
+requires = ["uv_build>=0.13.12,<0.15"]
 build-backend = "uv_build"
