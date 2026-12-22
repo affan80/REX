@@ -19,6 +19,7 @@ members = [
     "rex-service-kit",
     "rex-shared-config",
     "rex-tool-adapters",
+    "rex-validation-worker",
     "rex-worker-runtime",
     "rex-workspace",
 ]
@@ -1315,6 +1316,21 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "rex-service-kit", editable = "packages/service-kit" }]
+
+[[package]]
+name = "rex-validation-worker"
+version = "0.1.0"
+source = { editable = "workers/validation" }
+dependencies = [
+    { name = "rex-service-kit" },
+    { name = "rex-worker-runtime" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "rex-service-kit", editable = "packages/service-kit" },
+    { name = "rex-worker-runtime", editable = "packages/worker-runtime" },
+]
 
 [[package]]
 name = "rex-worker-runtime"
