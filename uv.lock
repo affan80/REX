@@ -13,6 +13,7 @@ members = [
     "rex-api",
     "rex-contracts",
     "rex-migrations",
+    "rex-plugin-sdk",
     "rex-python-sdk",
     "rex-scheduler",
     "rex-service-kit",
@@ -1218,6 +1219,17 @@ requires-dist = [
     { name = "asyncpg", specifier = "==0.32.0" },
     { name = "rex-shared-config", editable = "packages/shared-config" },
 ]
+
+[[package]]
+name = "rex-plugin-sdk"
+version = "0.1.0"
+source = { editable = "packages/plugin-sdk" }
+dependencies = [
+    { name = "rex-service-kit" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "rex-service-kit", editable = "packages/service-kit" }]
 
 [[package]]
 name = "rex-python-sdk"

@@ -38,13 +38,13 @@ uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
 | [0014](0014-service-mtls-pki.md) | Use cert-manager + trust-manager for service mTLS, with an ephemeral OpenSSL CA for local tests | accepted | #47 |
 | [0015](0015-secrets-management.md) | Use Kubernetes Secrets with sealed-secrets for runtime secret injection | accepted | #58 |
 | [0016](0016-sandbox-technology.md) | Run hostile samples in hardened Docker sandboxes with per-run argv isolation; keep gVisor and Firecracker as documented hardening paths | accepted | #6 |
-| [0017](0017-archive-extraction-limits.md) | Enforce fixed global extraction limits — the ToolLimits values — for every archive expanded in the sandbox | proposed | #10 |
-| [0018](0018-pc3-vpn-role.md) | Terminate analyst VPN on the PC 3 host with kernel WireGuard, outside Kubernetes, with no route from VPN into PC 1 or PC 2 | proposed | #9 |
-| [0019](0019-external-target-authorization-proof.md) | Prove external-target authorization with a signed TargetScope object carried in the execution-permit chain, verified by the PC 3 gateway before any egress | proposed | #13 |
-| [0020](0020-k3s-topology-3pc-lab.md) | Single k3s control plane on PC 1; PC 2 and PC 3 as tainted agents; VLAN separation with default-deny NetworkPolicies | proposed | #14 |
-| [0021](0021-backup-destination.md) | Keep encrypted restic backups on a second disk attached to PC 1, with an optional off-site copy as the documented upgrade path | proposed | #15 |
-| [0022](0022-rpo-rto-targets.md) | Per-data-class recovery targets: evidence and database near-continuous, artifacts daily, cluster state best-effort — strict set proposed as the default | proposed | #16 |
-| [0023](0023-commercial-open-source-split.md) | Keep REX a single Apache-2.0 codebase, with an optional open-core boundary documented for a future enterprise tier | proposed | #17 |
+| [0017](0017-archive-extraction-limits.md) | Enforce fixed global extraction limits — the ToolLimits values — for every archive expanded in the sandbox | accepted | #10 |
+| [0018](0018-pc3-vpn-role.md) | Terminate analyst VPN on the PC 3 host with kernel WireGuard, outside Kubernetes, with no route from VPN into PC 1 or PC 2 | accepted | #9 |
+| [0019](0019-external-target-authorization-proof.md) | Prove external-target authorization with a signed TargetScope object carried in the execution-permit chain, verified by the PC 3 gateway before any egress | accepted | #13 |
+| [0020](0020-k3s-topology-3pc-lab.md) | Single k3s control plane on PC 1; PC 2 and PC 3 as tainted agents; VLAN separation with default-deny NetworkPolicies | accepted | #14 |
+| [0021](0021-backup-destination.md) | Keep encrypted restic backups on a second disk attached to PC 1, with an optional off-site copy as the documented upgrade path | accepted | #15 |
+| [0022](0022-rpo-rto-targets.md) | Per-data-class recovery targets: evidence and database near-continuous, artifacts daily, cluster state best-effort — strict set proposed as the default | accepted | #16 |
+| [0023](0023-commercial-open-source-split.md) | Keep REX a single Apache-2.0 codebase, with an optional open-core boundary documented for a future enterprise tier | accepted | #17 |
 | [0024](0024-dev-postgres-mcp-server.md) | Ship the dev database MCP server in-tree as a stdlib script, connected as a SELECT-only role | accepted | #122 |
 
 <!-- adr-index:end -->
