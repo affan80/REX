@@ -250,7 +250,7 @@ jobs:
           REX_OIDC_REDIRECT_URI: http://127.0.0.1:3100/api/auth/callback
         run: |
           set -euo pipefail
-          pnpm --filter @rex/web start -- --port 3100 --hostname 127.0.0.1 &
+          pnpm --filter @rex/web exec next start --port 3100 --hostname 127.0.0.1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           for _ in $(seq 1 60); do

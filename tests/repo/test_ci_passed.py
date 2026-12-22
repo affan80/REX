@@ -109,9 +109,7 @@ def test_a_skip_is_allowed_only_on_an_explicit_false_from_change_detection() -> 
     assert codes(ci.problems(context, "push")) == [("integration", "CI-SKIPPED")]
 
 
-@pytest.mark.parametrize(
-    "job", [*GUARDS, "dependency-review", "python", "typescript", "integration", "web-e2e"]
-)
+@pytest.mark.parametrize("job", [*GUARDS, "dependency-review", "python", "typescript", "integration", "web-e2e"])
 def test_a_job_missing_from_the_list_fails(job: str) -> None:
     assert (job, "CI-NEEDS") in codes(ci.problems(needs({job: None}), "pull_request"))
 
