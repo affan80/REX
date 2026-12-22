@@ -73,6 +73,21 @@ def test_a_worker_and_a_package_are_smaller(fake_repo: Path) -> None:
     assert (package / "src/rex_plugin_kit/__init__.py").is_file() and not (package / "Dockerfile").exists()
 
 
+def test_service_pins_come_from_the_reference_not_the_template(fake_repo: Path) -> None:
+    """A scaffold pinned below the workspace lock makes `uv lock` unsolvable (dependabot bumping
+    fastapi broke every later `new_service.py service`, issue #134/#218): the pins must be read
+    from the reference manifests, with the template values as a fallback only."""
+    (fake_repo / "services" / "api" / "pyproject.toml").write_text(
+        '[project]\ndependencies = [\n    "fastapi==0.168.3",\n    "pydantic==2.14.4",\n    "uvicorn==0.55.0",\n]\n',
+        encoding="utf-8",
+    )
+    done = scaffold(fake_repo, "service", "demo")
+    assert done.returncode == 0, done.stderr
+    text = (fake_repo / "services" / "demo" / "pyproject.toml").read_text()
+    assert "fastapi==0.168.3" in text, text  # from the reference, not the template's 0.167.0
+    assert "0.167.0" not in text
+
+
 def test_the_workspace_member_line_is_updated(fake_repo: Path) -> None:
     scaffold(fake_repo, "service", "scheduler")
     scaffold(fake_repo, "package", "plugin-kit")

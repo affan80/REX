@@ -33,6 +33,16 @@ NAME = re.compile(r"[a-z][a-z0-9-]{0,29}")
 GROUPS = {"service": "services", "worker": "workers", "package": "packages"}
 REFERENCE = "services/api"
 
+# The template pins a scaffolded service to the versions the workspace already resolves. They are
+# read from the reference manifests at generation time: a pin that falls behind the lockfile makes
+# `uv lock` unsolvable for the whole workspace the moment dependabot bumps the reference (fastapi
+# 0.167 in the template vs 0.168 in services/api cannot coexist, #218). The fallbacks only cover a
+# fake repository without the reference manifests (the fast tests).
+PIN_PACKAGES = ("fastapi", "pydantic", "uvicorn")
+PIN_FALLBACKS = {"fastapi": "0.167.0", "pydantic": "2.14.4", "uvicorn": "0.55.0"}
+PIN_SOURCES = (f"{REFERENCE}/pyproject.toml", "packages/service-kit/pyproject.toml")
+_PIN = re.compile(r'"([a-z][a-z0-9_.-]*)(?:\[[a-z0-9_,.-]*\])?==([^",\]]+)"')
+
 PYPROJECT_HEAD = """[project]
 name = "@PROJECT@"
 version = "0.1.0"
@@ -64,20 +74,6 @@ CHANGELOG = """# Changelog
 
 FILES: dict[str, dict[str, str]] = {
     "service": {
-        "pyproject.toml": PYPROJECT_HEAD
-        + """dependencies = [
-    "fastapi==0.167.0",
-    "pydantic==2.14.4",
-    "rex-service-kit",
-    "rex-shared-config",
-    "uvicorn==0.55.0",
-]
-
-[tool.uv.sources]
-rex-service-kit = { workspace = true }
-rex-shared-config = { workspace = true }
-"""
-        + PYPROJECT_TAIL,
         "README.md": """# @PROJECT@
 
 Service created from the reference service (`services/api`, ADR-0004). It uses `rex-service-kit`: error contract,
@@ -235,6 +231,38 @@ def render(text: str, values: dict[str, str]) -> str:
     return text
 
 
+def service_pins(root: Path) -> dict[str, str]:
+    """The pinned third-party versions for a new service, read from the reference service and the
+    service kit so the scaffold resolves against exactly what the workspace already locks."""
+    pins = dict(PIN_FALLBACKS)
+    for rel in PIN_SOURCES:
+        path = root / rel
+        if not path.is_file():
+            continue  # a fake repository (the fast tests) has no reference manifest
+        for match in _PIN.finditer(path.read_text(encoding="utf-8")):
+            if match.group(1) in PIN_PACKAGES:
+                pins[match.group(1)] = match.group(2).strip()
+    return pins
+
+
+def service_pyproject(pins: dict[str, str]) -> str:
+    """The service manifest: the reference pins, the two workspace members with their sources."""
+    return (
+        PYPROJECT_HEAD
+        + "dependencies = [\n"
+        + f'    "fastapi=={pins["fastapi"]}",\n'
+        + f'    "pydantic=={pins["pydantic"]}",\n'
+        + '    "rex-service-kit",\n'
+        + '    "rex-shared-config",\n'
+        + f'    "uvicorn=={pins["uvicorn"]}",\n'
+        + "]\n"
+        + "\n[tool.uv.sources]\n"
+        + "rex-service-kit = { workspace = true }\n"
+        + "rex-shared-config = { workspace = true }\n"
+        + PYPROJECT_TAIL
+    )
+
+
 def service_dockerfile(root: Path, values: dict[str, str]) -> str:
     reference = (root / REFERENCE / "Dockerfile").read_text(encoding="utf-8")
     text = reference.replace("REX API reference service image", f"{values['@PROJECT@']} image")
@@ -276,6 +304,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     files = {render(path, values): render(text, values) for path, text in FILES[args.kind].items()}
     if args.kind == "service":
+        files["pyproject.toml"] = render(service_pyproject(service_pins(root)), values)
         files["Dockerfile"] = service_dockerfile(root, values)
 
     (root / group).mkdir(exist_ok=True)
