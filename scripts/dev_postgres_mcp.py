@@ -106,7 +106,9 @@ class Postgres:
         async with connection.transaction(readonly=True):
             records = await connection.fetch(sql, *args)
         columns = list(records[0].keys()) if records else []
-        rows = [[value if isinstance(value, (int, float, bool)) else str(value) for value in record] for record in records]
+        rows = [
+            [value if isinstance(value, (int, float, bool)) else str(value) for value in record] for record in records
+        ]
         truncated = len(rows) > MAX_ROWS
         return {"columns": columns, "rows": rows[:MAX_ROWS], "truncated": truncated, "row_count": len(rows)}
 
@@ -147,7 +149,10 @@ async def _call_tool(db: Postgres, arguments: dict[str, Any], name: str) -> dict
             return _text(await db.describe_table(str(arguments.get("table", ""))))
         if name == "list_tables":
             return _text(await db.list_tables())
-        return {**_text({"error": f"unknown tool {name!r}; the server offers list_tables, describe_table, run_query"}), "isError": True}
+        return {
+            **_text({"error": f"unknown tool {name!r}; the server offers list_tables, describe_table, run_query"}),
+            "isError": True,
+        }
     except Exception as exc:  # noqa: BLE001 - a tool error must reach the model, not kill the server
         return {**_text({"error": f"{type(exc).__name__}: {exc}"}), "isError": True}
 
@@ -161,7 +166,14 @@ async def handle(message: dict[str, Any], db: Postgres) -> dict[str, Any] | None
         return None
     if method == "initialize":
         asked = message.get("params") or {}
-        return _result(request_id, {"protocolVersion": asked.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": SERVER_INFO})
+        return _result(
+            request_id,
+            {
+                "protocolVersion": asked.get("protocolVersion", "2025-06-18"),
+                "capabilities": {"tools": {}},
+                "serverInfo": SERVER_INFO,
+            },
+        )
     if method == "tools/list":
         return _result(request_id, {"tools": TOOLS})
     if method == "tools/call":

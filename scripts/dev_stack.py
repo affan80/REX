@@ -197,19 +197,35 @@ def provision_readonly_role(root: Path, services: list[str]) -> None:
     """Apply `readonly_role_sql` through the postgres container's psql (compose --wait passed)."""
     if services and "postgres" not in services:
         return
-    compose_args = ["exec", "-T", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-U", setting(root, "REX_POSTGRES_USER", "rex"), "-d", setting(root, "REX_POSTGRES_DB", "rex")]
+    compose_args = [
+        "exec",
+        "-T",
+        "postgres",
+        "psql",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-U",
+        setting(root, "REX_POSTGRES_USER", "rex"),
+        "-d",
+        setting(root, "REX_POSTGRES_DB", "rex"),
+    ]
     docker = shutil.which("docker")
     if docker is None:
-        raise DevStackError("DEV-STACK", "docker is not installed or not on PATH; install Docker Desktop or Docker Engine with the compose plugin")
+        raise DevStackError(
+            "DEV-STACK",
+            "docker is not installed or not on PATH; install Docker Desktop or Docker Engine with the compose plugin",
+        )
     command = [docker, "compose", "--env-file", str(root / ".env"), "-f", str(root / COMPOSE_FILE), *compose_args]
     try:
-        result = subprocess.run(
-            command, input=readonly_role_sql(root), capture_output=True, text=True, check=False
-        )
+        result = subprocess.run(command, input=readonly_role_sql(root), capture_output=True, text=True, check=False)
     except OSError as exc:
         raise DevStackError("DEV-ROLE", f"could not run docker: {exc.strerror}") from exc
     if result.returncode != 0:
-        detail = (result.stderr.strip() or result.stdout.strip()).splitlines()[-1] if (result.stderr.strip() or result.stdout.strip()) else ""
+        detail = (
+            (result.stderr.strip() or result.stdout.strip()).splitlines()[-1]
+            if (result.stderr.strip() or result.stdout.strip())
+            else ""
+        )
         raise DevStackError("DEV-ROLE", f"creating the read-only role failed: {detail}")
 
 

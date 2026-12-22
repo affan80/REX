@@ -356,7 +356,9 @@ def check_postgres_server(name: str, server: dict, args: list[str], report: Repo
     if env.get("REX_POSTGRES_READONLY_PASSWORD") != "${REX_POSTGRES_READONLY_PASSWORD}":
         report(MCP, "MCP-POSTGRES", "server postgres must take REX_POSTGRES_READONLY_PASSWORD as a ${VAR} reference")
     if env.get("REX_POSTGRES_HOST") != "127.0.0.1":
-        report(MCP, "MCP-POSTGRES", "server postgres must point at the loopback dev database (REX_POSTGRES_HOST=127.0.0.1)")
+        report(
+            MCP, "MCP-POSTGRES", "server postgres must point at the loopback dev database (REX_POSTGRES_HOST=127.0.0.1)"
+        )
 
 
 def check_mcp(root: Path, report: Report) -> None:

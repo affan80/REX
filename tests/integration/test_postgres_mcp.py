@@ -79,7 +79,9 @@ async def _seed_demo_table(settings: dict[str, str]) -> None:
         database=settings["REX_POSTGRES_DB"],
     )
     try:
-        await connection.execute("CREATE TABLE rex_mcp_demo (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, label text)")
+        await connection.execute(
+            "CREATE TABLE rex_mcp_demo (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, label text)"
+        )
         await connection.execute("INSERT INTO rex_mcp_demo (label) VALUES ('first')")
     finally:
         await connection.close()
@@ -143,7 +145,12 @@ def test_the_server_serves_reads_from_the_real_database(server: McpServer) -> No
     assert [tool["name"] for tool in tools["result"]["tools"]] == ["list_tables", "describe_table", "run_query"]
 
     query = server.request(
-        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "run_query", "arguments": {"sql": "SELECT 1 AS one"}}}
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "run_query", "arguments": {"sql": "SELECT 1 AS one"}},
+        }
     )
     payload = json.loads(query["result"]["content"][0]["text"])
     assert payload["columns"] == ["one"] and payload["rows"] == [[1]] and payload["truncated"] is False
@@ -153,7 +160,12 @@ def test_the_server_serves_reads_from_the_real_database(server: McpServer) -> No
     assert any(row[0] == "rex_mcp_demo" for row in names["rows"])
 
     described = server.request(
-        {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "describe_table", "arguments": {"table": "rex_mcp_demo"}}}
+        {
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {"name": "describe_table", "arguments": {"table": "rex_mcp_demo"}},
+        }
     )
     columns = json.loads(described["result"]["content"][0]["text"])
     assert [row[0] for row in columns["rows"]] == ["id", "label"]
@@ -163,12 +175,22 @@ def test_writes_are_refused_by_the_role_and_the_transaction(server: McpServer, p
     _init(server)
 
     insert = server.request(
-        {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "run_query", "arguments": {"sql": "INSERT INTO rex_mcp_demo (label) VALUES ('nope')"}}}
+        {
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "tools/call",
+            "params": {"name": "run_query", "arguments": {"sql": "INSERT INTO rex_mcp_demo (label) VALUES ('nope')"}},
+        }
     )
     assert insert["result"]["isError"] is True
 
     ddl = server.request(
-        {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "run_query", "arguments": {"sql": "CREATE TABLE rex_mcp_hacked (id int)"}}}
+        {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {"name": "run_query", "arguments": {"sql": "CREATE TABLE rex_mcp_hacked (id int)"}},
+        }
     )
     assert ddl["result"]["isError"] is True
 
