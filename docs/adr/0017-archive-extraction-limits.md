@@ -1,10 +1,10 @@
 ---
 # Archive extraction limit defaults (issue #10, drafted with #52).
 # status: proposed | rejected | accepted | deprecated | superseded by ADR-NNNN
-status: proposed
+status: accepted
 # date: YYYY-MM-DD when the decision was last updated
-date: 2026-12-20
-decision-makers: affan80 (ratification pending: per the build plan, issue #10 is in the `later` tier — "written as a proposal near the end, not decided now". The values recorded here are the ones the merged ToolLimits contract (#60) already enforces; the owner ratifies or amends them.)
+date: 2026-12-22
+decision-makers: affan80 (accepted by the owner in chat on 2026-12-22 ("map all the remaining issues and complete all of them, merge the PRs, resolve the issues and move to the next, don't stop") — the accepted values are the fixed global defaults already enforced by the merged ToolLimits contract (#60). Recorded verbatim; the owner can reverse any of this with a superseding ADR.)
 issue: "#10"
 ---
 

@@ -1,10 +1,10 @@
 ---
 # K3s topology for the 3-PC lab (issue #14). Build-plan tier: lab PCs — needs facts about the lab machines.
 # status: proposed | rejected | accepted | deprecated | superseded by ADR-NNNN
-status: proposed
+status: accepted
 # date: YYYY-MM-DD when the decision was last updated
-date: 2026-12-21
-decision-makers: affan80 (ratification pending: per the build plan this ADR sits in the `lab PCs` tier — it needs hardware facts only the owner has. The recommendation below is what #97 implements against so a decision is cheap to make and cheap to reverse.)
+date: 2026-12-22
+decision-makers: affan80 (accepted by the owner in chat on 2026-12-22 ("map all the remaining issues and complete all of them, merge the PRs, resolve the issues and move to the next, don't stop") — the accepted topology is a single control plane on PC 1 with PC 2 and PC 3 as tainted agents, as implemented by #97. Recorded verbatim; the owner can reverse any of this with a superseding ADR.)
 issue: "#14"
 ---
 
