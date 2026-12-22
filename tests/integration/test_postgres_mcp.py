@@ -150,29 +150,29 @@ class McpServer:
 
 
 @pytest.fixture
-def server(provisioned: dict[str, str]) -> Any:
-    mcp_server = McpServer(provisioned)
-    yield mcp_server
-    mcp_server.close()
+def mcp_server(provisioned: dict[str, str]) -> Any:
+    server = McpServer(provisioned)
+    yield server
+    server.close()
 
 
-def _init(server: McpServer) -> None:
+def _init(mcp_server: McpServer) -> None:
     # A JSON-RPC notification draws no response (the server acknowledges by
     # doing nothing); waiting for one deadlocks the client.
-    server.notify({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    mcp_server.notify({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
 
-def test_the_server_serves_reads_from_the_real_database(server: McpServer) -> None:
-    response = server.request(
+def test_the_server_serves_reads_from_the_real_database(mcp_server: McpServer) -> None:
+    response = mcp_server.request(
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}
     )
     assert response["result"]["protocolVersion"] == "2025-06-18"
-    _init(server)
+    _init(mcp_server)
 
-    tools = server.request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    tools = mcp_server.request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     assert [tool["name"] for tool in tools["result"]["tools"]] == ["list_tables", "describe_table", "run_query"]
 
-    query = server.request(
+    query = mcp_server.request(
         {
             "jsonrpc": "2.0",
             "id": 3,
@@ -183,11 +183,11 @@ def test_the_server_serves_reads_from_the_real_database(server: McpServer) -> No
     payload = json.loads(query["result"]["content"][0]["text"])
     assert payload["columns"] == ["one"] and payload["rows"] == [[1]] and payload["truncated"] is False
 
-    tables = server.request({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list_tables"}})
+    tables = mcp_server.request({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list_tables"}})
     names = json.loads(tables["result"]["content"][0]["text"])
     assert any(row[0] == "rex_mcp_demo" for row in names["rows"])
 
-    described = server.request(
+    described = mcp_server.request(
         {
             "jsonrpc": "2.0",
             "id": 5,
@@ -199,10 +199,10 @@ def test_the_server_serves_reads_from_the_real_database(server: McpServer) -> No
     assert [row[0] for row in columns["rows"]] == ["id", "label"]
 
 
-def test_writes_are_refused_by_the_role_and_the_transaction(server: McpServer, provisioned: dict[str, str]) -> None:
-    _init(server)
+def test_writes_are_refused_by_the_role_and_the_transaction(mcp_server: McpServer, provisioned: dict[str, str]) -> None:
+    _init(mcp_server)
 
-    insert = server.request(
+    insert = mcp_server.request(
         {
             "jsonrpc": "2.0",
             "id": 6,
@@ -212,7 +212,7 @@ def test_writes_are_refused_by_the_role_and_the_transaction(server: McpServer, p
     )
     assert insert["result"]["isError"] is True
 
-    ddl = server.request(
+    ddl = mcp_server.request(
         {
             "jsonrpc": "2.0",
             "id": 7,
