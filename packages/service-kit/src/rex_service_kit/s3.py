@@ -196,10 +196,19 @@ class S3Storage:
             spool.seek(0)
             body = spool.read()
 
-        def job() -> tuple[int, bytes]:
-            return self._request("PUT", f"/{self._bucket}/{key}", body=body, headers={"Content-Length": str(len(body))})
+        async def job() -> tuple[int, bytes]:
+            return await asyncio.to_thread(
+                self._request,
+                "PUT",
+                f"/{self._bucket}/{key}",
+                body,
+                {"Content-Length": str(len(body))},
+            )
 
-        status, response = await asyncio.to_thread(job)
+        status, response = await job()
+        if status == 404:  # fresh volume: provision the bucket, then retry once (compose E2E #77)
+            await self.ensure_bucket(self._bucket)
+            status, response = await job()
         if status not in {200, 201}:
             raise S3Error(f"stream put {key}: status {status}: {response[:200]!r}")
         if digest.hexdigest() != hashlib.sha256(body).hexdigest():

@@ -556,3 +556,20 @@ def test_s3_put_provisions_a_missing_bucket_and_retries_once() -> None:
         assert "rex-quarantine" in _FreshVolumeS3Fake.buckets
     finally:
         server.shutdown()
+
+
+def test_s3_stream_put_provisions_a_missing_bucket_and_retries_once() -> None:
+    """The ingestion path streams into the default bucket: a fresh volume must be provisioned the
+    same way put_object is (#77 compose E2E — the API's first artifact upload 500'd)."""
+    _FreshVolumeS3Fake.buckets.clear()
+    server = HTTPServer(("127.0.0.1", 0), _FreshVolumeS3Fake)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        storage = S3Storage(f"http://127.0.0.1:{server.server_port}", "ak", "sk", default_bucket="rex-quarantine")
+        data = b"stream me"
+        written = _run(storage.stream_put("projects/p/artifact", iter([data[:4], data[4:]]), len(data)))
+        assert written == len(data)
+        assert "rex-quarantine" in _FreshVolumeS3Fake.buckets
+    finally:
+        server.shutdown()
