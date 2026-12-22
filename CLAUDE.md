@@ -81,7 +81,11 @@ Stage new files (`git add`) before `just guards`: the docs checker checks what g
 
 ## MCP servers and enforcement limits
 
-`.mcp.json` lists the GitHub server (read-only endpoint) and Playwright. Set `GITHUB_MCP_TOKEN` in your environment before starting Claude Code; if it is unset the server receives the literal text `${GITHUB_MCP_TOKEN}` and fails with HTTP 400 "Authorization header is badly formatted". No MCP server may be given object storage, sample, AI-provider or worker credentials, and none is auto-approved.
+`.mcp.json` lists the GitHub server (read-only endpoint), Playwright, and the dev Postgres server (issue #122, ADR-0024). Set `GITHUB_MCP_TOKEN` in your environment before starting Claude Code; if it is unset the server receives the literal text `${GITHUB_MCP_TOKEN}` and fails with HTTP 400 "Authorization header is badly formatted".
+
+The `postgres` server is the in-repo script `scripts/dev_postgres_mcp.py` (run with `--read-only`; the guard rejects anything else). It reads the **local dev database only**: it connects to `127.0.0.1` as the `rex_readonly` role that `just up` provisions with SELECT-only grants, and every query runs in a `READ ONLY` transaction. The app's write password is never handed to any server. Bring the stack up (`just up`) and export its `.env` before the server can connect; `uv run python scripts/dev_postgres_mcp.py --read-only` without those variables fails with a clear error.
+
+No MCP server may be given object storage, sample, AI-provider or worker credentials, and none is auto-approved.
 
 The `Bash(curl *)`-style deny rules and the sample hook read command text only; `/usr/bin/curl`, `sh -c '…'` and path-building scripts can evade text matching. Treat them as guard rails. The sandbox (network and filesystem) and the `Read` denies are the boundary, which is why the sandbox must stay enabled.
 

@@ -33,12 +33,15 @@ from collections.abc import Callable
 from pathlib import Path
 
 COMPOSE_FILE = "infrastructure/compose/compose.yaml"
+# Identity names are fixed values, not secrets: they land in .env so every consumer
+# (compose, the walking-skeleton fixture) reads the same single source of truth.
 SECRETS: dict[str, Callable[[], str]] = {
-    # Identity names are fixed values, not secrets: they land in .env so every consumer
-    # (compose, the walking-skeleton fixture) reads the same single source of truth.
     "REX_POSTGRES_USER": lambda: "rex",
     "REX_POSTGRES_DB": lambda: "rex",
     "REX_POSTGRES_PASSWORD": lambda: secrets.token_urlsafe(24),
+    # The read-only role the dev Postgres MCP server connects as (issue #122): SELECT only.
+    "REX_POSTGRES_READONLY_USER": lambda: "rex_readonly",
+    "REX_POSTGRES_READONLY_PASSWORD": lambda: secrets.token_urlsafe(24),
     "REX_VALKEY_PASSWORD": lambda: secrets.token_urlsafe(24),
     "REX_S3_ACCESS_KEY": lambda: secrets.token_hex(10),
     "REX_S3_SECRET_KEY": lambda: secrets.token_urlsafe(30),
@@ -162,6 +165,54 @@ def wait_for_collector(root: Path) -> None:
         time.sleep(1)
 
 
+READONLY_ROLE = "rex_readonly"
+
+
+def readonly_role_sql(root: Path) -> str:
+    """The idempotent SQL that creates or re-pins the SELECT-only role (issue #122).
+
+    The password travels on stdin to `psql` inside the postgres container, never on a command
+    line; the role name, user and database come from .env like every other identity.
+    """
+    password = setting(root, "REX_POSTGRES_READONLY_PASSWORD", "")
+    if not password:
+        raise DevStackError("DEV-ROLE", "REX_POSTGRES_READONLY_PASSWORD is missing; run `just dev-env`")
+    user, database = setting(root, "REX_POSTGRES_USER", "rex"), setting(root, "REX_POSTGRES_DB", "rex")
+    return f"""-- the dev Postgres MCP server connects as this role (issue #122); SELECT only
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{READONLY_ROLE}') THEN
+        CREATE ROLE {READONLY_ROLE} LOGIN;
+    END IF;
+END
+$$;
+ALTER ROLE {READONLY_ROLE} WITH LOGIN PASSWORD '{password}';
+GRANT CONNECT ON DATABASE {database} TO {READONLY_ROLE};
+GRANT USAGE ON SCHEMA public TO {READONLY_ROLE};
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO {READONLY_ROLE};
+ALTER DEFAULT PRIVILEGES FOR ROLE {user} IN SCHEMA public GRANT SELECT ON TABLES TO {READONLY_ROLE};"""
+
+
+def provision_readonly_role(root: Path, services: list[str]) -> None:
+    """Apply `readonly_role_sql` through the postgres container's psql (compose --wait passed)."""
+    if services and "postgres" not in services:
+        return
+    compose_args = ["exec", "-T", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-U", setting(root, "REX_POSTGRES_USER", "rex"), "-d", setting(root, "REX_POSTGRES_DB", "rex")]
+    docker = shutil.which("docker")
+    if docker is None:
+        raise DevStackError("DEV-STACK", "docker is not installed or not on PATH; install Docker Desktop or Docker Engine with the compose plugin")
+    command = [docker, "compose", "--env-file", str(root / ".env"), "-f", str(root / COMPOSE_FILE), *compose_args]
+    try:
+        result = subprocess.run(
+            command, input=readonly_role_sql(root), capture_output=True, text=True, check=False
+        )
+    except OSError as exc:
+        raise DevStackError("DEV-ROLE", f"could not run docker: {exc.strerror}") from exc
+    if result.returncode != 0:
+        detail = (result.stderr.strip() or result.stdout.strip()).splitlines()[-1] if (result.stderr.strip() or result.stdout.strip()) else ""
+        raise DevStackError("DEV-ROLE", f"creating the read-only role failed: {detail}")
+
+
 def endpoints(root: Path) -> str:
     port = {name: setting(root, name, default) for name, default in DEFAULT_PORTS.items()}
     user, db = setting(root, "REX_POSTGRES_USER", "rex"), setting(root, "REX_POSTGRES_DB", "rex")
@@ -197,6 +248,7 @@ def main(argv: list[str] | None = None) -> int:
             services = args.services or []
             compose(root, "up", "--detach", "--wait", "--wait-timeout", "180", *services)
             wait_for_collector(root)
+            provision_readonly_role(root, services)
             print(endpoints(root))
         else:
             compose(root, "down", *(["--volumes"] if args.volumes else []))
