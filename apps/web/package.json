@@ -14,15 +14,15 @@
     "test": "node --test --test-reporter=spec \"test/*.test.ts\""
   },
   "dependencies": {
-    "next": "16.5.1",
+    "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "oxlint": "1.97.0",
-    "typescript": "7.0.2"
+    "oxlint": "1.98.0",
+    "typescript": "7.1.2"
   }
 }
