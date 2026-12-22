@@ -1,0 +1,15 @@
+# NetworkPolicy: rex-gateway (issue #97, ADR-0020 proposal, rule 7).
+#
+# The PC 3 gateway namespace is default deny in every direction. Worker egress may arrive here
+# (see rex-workers/netpol.yaml), but nothing leaves — or enters — until #56 adds the gateway's
+# explicit allow rules, which must enforce destinations, protocols and budgets from control-plane
+# policy (never worker-supplied values, rule 7). Deployed from day one so the envelope exists
+# before the first gateway pod does.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: rex-gateway
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]

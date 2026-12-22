@@ -1,0 +1,102 @@
+# Versity S3 Gateway on its POSIX backend — object storage (ADR-0007), on PC 1 only (issue #97).
+#
+# Same image and digest as infrastructure/compose/compose.yaml, which notes: "the k3s manifests (#97)
+# add a non-root user". The image runs as root by default; here an initContainer fixes /data
+# ownership, and the gateway itself runs as uid 10001 with no capabilities and a read-only root
+# filesystem. Admin port stays on a Unix socket inside the pod (compose parity); the health probe
+# uses the --health endpoint. Credentials come from the rex-s3 secret (rule 9).
+apiVersion: v1
+kind: Service
+metadata:
+  name: versitygw
+  namespace: rex-control
+  labels:
+    app: versitygw
+spec:
+  selector:
+    app: versitygw
+  ports:
+    - name: s3
+      port: 7070
+      targetPort: 7070
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: versitygw
+  namespace: rex-control
+  labels:
+    app: versitygw
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: versitygw
+  template:
+    metadata:
+      labels:
+        app: versitygw
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: versitygw
+          image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+          # Compose parity: create the POSIX layout the gateway expects, then exec it with S3 on
+          # :7070, the admin API on a Unix socket inside the pod, versioning enabled and the
+          # health endpoint on. The fsGroup makes /data group-writable for the non-root user.
+          command: ["/bin/sh", "-c"]
+          args:
+            - >-
+              mkdir -p /data/objects /data/versions /data/iam &&
+              exec versitygw --port :7070 --admin-port /tmp/vgw-admin.sock --iam-dir /data/iam
+              --health /health posix --versioning-dir /data/versions /data/objects
+          env:
+            - name: ROOT_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef: { name: rex-s3, key: access-key }
+            - name: ROOT_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: rex-s3, key: secret-key }
+          ports:
+            - name: s3
+              containerPort: 7070
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+          resources:
+            requests: { cpu: "100m", memory: "256Mi" }
+            limits: { cpu: "2", memory: "1Gi" }
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 7070
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: versitygw-data
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: versitygw-data
+  namespace: rex-control
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 100Gi

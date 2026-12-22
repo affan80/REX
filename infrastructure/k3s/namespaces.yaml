@@ -1,0 +1,36 @@
+# REX on k3s — namespaces (issue #97, ADR-0020 proposal).
+#
+# One namespace per trust zone:
+#   rex-control — control-plane services and state stores, scheduled only on PC 1 (no taint tolerations).
+#   rex-workers — sandbox workers, scheduled only on PC 2 (nodeSelector + rex-worker taint toleration).
+#   rex-gateway — the PC 3 security gateway (#56), scheduled only on PC 3 (nodeSelector + rex-gateway
+#                 taint toleration). Empty until #56 lands; the default-deny NetworkPolicy applies
+#                 from day one so nothing here can talk anywhere until the gateway design adds
+#                 explicit allow rules.
+#
+# Node identity comes from labels set by the install scripts (infrastructure/pc*/):
+#   topology.kubernetes.io/hostname is not used — the REX role labels are
+#   rex.dev/role: control-plane | workers | gateway
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rex-control
+  labels:
+    app.kubernetes.io/part-of: rex
+    rex.dev/pod-security: baseline
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rex-workers
+  labels:
+    app.kubernetes.io/part-of: rex
+    rex.dev/pod-security: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rex-gateway
+  labels:
+    app.kubernetes.io/part-of: rex
+    rex.dev/pod-security: restricted
