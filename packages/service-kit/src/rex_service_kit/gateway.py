@@ -18,9 +18,10 @@ from __future__ import annotations
 
 import ipaddress
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 from uuid import UUID, uuid4
 
 PROTOCOLS: frozenset[str] = frozenset({"tcp", "udp", "icmp"})
