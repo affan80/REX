@@ -491,3 +491,25 @@ def test_skeleton_credentials_parses_the_whole_env_file(tmp_path: Path) -> None:
     assert creds["REX_POSTGRES_USER"] == "rex"
     assert creds["REX_NATS_PASSWORD"].startswith("n")
     assert len(creds) == 3
+
+
+def test_nats_stream_subjects_reach_every_valid_subject() -> None:
+    """Regression (#77, compose E2E): the stream declared `events.*.*`, but the artifact kind is
+    multi-part (events.artifact.stored.<project>) and `*` matches exactly one token — publish and
+    subscribe both failed with NotFoundError. The stream must use `>` tails covering everything
+    validate_subject allows."""
+    from rex_service_kit.nats_broker import REX_STREAM_SUBJECTS, _matches
+
+    samples = [
+        f"events.artifact.stored.{uuid.uuid4()}",
+        f"events.evidence.recorded.{uuid.uuid4()}",
+        f"events.dead-letter.{uuid.uuid4()}",
+        f"jobs.analysis.{uuid.uuid4()}",
+        f"jobs.reverse-engineering.{uuid.uuid4()}",
+    ]
+    for subject in samples:
+        covered = any(_matches(pattern, subject) for pattern in REX_STREAM_SUBJECTS)
+        assert covered, f"{subject} is not covered by {REX_STREAM_SUBJECTS}"
+        # The old 3-token shape cannot reach the multi-part kind (this is the bug being pinned).
+        if subject.count(".") > 2:
+            assert not _matches("events.*.*", subject)

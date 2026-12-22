@@ -12,8 +12,8 @@ against the compose/lab NATS, plus its own callback-style consume API (the queue
 - **Versioned events:** every payload is an ``EventEnvelope`` (``rex.*.vN``), validated by
   ``Message.from_envelope`` on publish and re-validated on receive.
 
-Streams: one REX stream covers ``jobs.*.*`` and ``events.*.*`` (the subject shape the
-in-memory fake validates). Storage is file-based in the compose/lab server config.
+Streams: one REX stream covers ``jobs.>`` and ``events.>`` — the kind may be multi-part
+(``events.artifact.stored.<project>``), which ``*`` wildcards (one token) cannot reach. Storage is file-based in the compose/lab server config.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from rex_contracts.events.event_envelope import EventEnvelope
 from rex_service_kit.broker import Message, validate_envelope, validate_subject
 
 REX_STREAM = "REX"
+REX_STREAM_SUBJECTS = ["jobs.>", "events.>"]  # `>`: the kind is multi-part, `*` reaches one token only
 DEAD_LETTER_SUFFIX = ".dead-letter"
 
 
@@ -63,7 +64,7 @@ class NatsBroker:
                 await self._js.add_stream(
                     StreamConfig(
                         name=REX_STREAM,
-                        subjects=["jobs.*.*", "events.*.*"],
+                        subjects=REX_STREAM_SUBJECTS,
                         storage=StorageType.FILE,
                         max_msgs=100_000,
                     )
