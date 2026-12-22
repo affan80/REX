@@ -4,7 +4,10 @@ Boots the compose subset the API needs (PostgreSQL, NATS, Versity, the collector
 API process, and measures how long artifact uploads take through the whole HTTP path: body limit
 middleware, streaming SHA-256, S3 write, JetStream publish (the ack the API waits for).
 
-Gated behind ``REX_PERF_TESTS=1``: normal suites never run it (the compose stack is slow to boot).
+Gated behind ``REX_PERF_TESTS=1`` and the registered ``perf`` marker: normal suites never run it
+(the compose stack is slow to boot), and the PR gates deselect the marker (``-m 'not perf'``) so a
+collected-but-skipped test cannot trip the fail-on-skip rule (conftest.py, REX_FAIL_ON_SKIP). The
+nightly workflow (.github/workflows/performance.yml) runs the path for real.
 Every duration is compared against the committed budget in ``baselines/upload.json``; with
 ``REX_PERF_OUT`` set, the measured values are written as JSON for the nightly workflow artifact.
 
@@ -32,7 +35,10 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 PERF_TESTS = os.environ.get("REX_PERF_TESTS") == "1"
 
-pytestmark = pytest.mark.skipif(not PERF_TESTS, reason="set REX_PERF_TESTS=1 to run the performance suite")
+pytestmark = [
+    pytest.mark.perf,  # the PR gates deselect this marker; the nightly workflow runs it
+    pytest.mark.skipif(not PERF_TESTS, reason="set REX_PERF_TESTS=1 to run the performance suite"),
+]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:  # the walking-skeleton harness lives in tests/end-to-end

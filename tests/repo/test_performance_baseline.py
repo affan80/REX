@@ -58,3 +58,26 @@ def test_the_perf_suite_never_runs_without_the_explicit_gate() -> None:
     assert module.PERF_TESTS is False  # the import runs without REX_PERF_TESTS set
     marks = module.pytestmark if isinstance(module.pytestmark, list) else [module.pytestmark]
     assert "skipif" in [mark.name for mark in marks]
+
+
+def test_the_pr_gate_deselects_the_nightly_suite_instead_of_skipping_it() -> None:
+    """REX_FAIL_ON_SKIP=1 turns any collected-and-skipped test into a failed run (conftest.py),
+    and the nightly suite always skips outside REX_PERF_TESTS=1 — so the gate that runs the whole
+    tree must exclude the suite from collection with the registered `perf` marker (-m 'not perf').
+    A deselection is an explicit exclusion; a skip would silently not run, exactly what the
+    fail-on-skip rule exists to prevent. The nightly workflow still runs the path for real."""
+    module = load_performance_test_module()
+    marks = module.pytestmark if isinstance(module.pytestmark, list) else [module.pytestmark]
+    assert any(mark.name == "perf" for mark in marks), marks
+
+    recipe = (REPO / "justfile").read_text(encoding="utf-8").split("test-py:", 1)[1].split("\n\n", 1)[0]
+    assert "-m 'not perf'" in recipe, recipe
+
+    pytest_section = (REPO / "pyproject.toml").read_text(encoding="utf-8").split("[tool.pytest.ini_options]", 1)[1]
+    assert "markers" in pytest_section, pytest_section
+    assert "perf:" in pytest_section, pytest_section
+
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["upload-baseline"]["steps"]
+    run = next(step for step in steps if "REX_PERF_TESTS" in str(step.get("env", {})))
+    assert "-m 'not perf'" not in run["run"], run["run"]
