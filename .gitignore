@@ -34,6 +34,11 @@ node_modules/
 dist/
 build/
 .next/
+# Generated per-checkout: next build writes next-env.d.ts, tsc the incremental cache,
+# playwright its test-results (issue #30's browser E2E).
+apps/web/next-env.d.ts
+*.tsbuildinfo
+test-results/
 coverage/
 
 # Editors and OS

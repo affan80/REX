@@ -222,6 +222,46 @@ jobs:
       - name: Test
         run: just test-ts
 
+  # Browser E2E for the web app (issue #30): Playwright chromium against the built app. The OIDC
+  # issuer points at a path of the app itself, so the sign-in redirect is assertable without a
+  # Keycloak running; the URL shape (client_id, response_type) is what the test pins.
+  web-e2e:
+    name: Web E2E (Playwright)
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Build the web app
+        run: pnpm --filter @rex/web build
+      - name: Install the pinned chromium build
+        run: pnpm --filter @rex/web exec playwright install --with-deps chromium
+      - name: Run the browser E2E against the built app
+        shell: bash
+        env:
+          REX_WEB_E2E_BASE_URL: http://127.0.0.1:3100
+          REX_OIDC_ISSUER: http://127.0.0.1:3100/oidc-fake
+          REX_OIDC_REDIRECT_URI: http://127.0.0.1:3100/api/auth/callback
+        run: |
+          set -euo pipefail
+          pnpm --filter @rex/web exec next start --port 3100 --hostname 127.0.0.1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3100/healthz >/dev/null 2>&1 || curl -fsS http://127.0.0.1:3100/ >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3100/ >/dev/null
+          pnpm --filter @rex/web exec playwright test
+
   # Enforce Conventional Commit syntax for pull request titles. Pass the untrusted title through env.
   pr-title:
     name: Pull request title
@@ -274,7 +314,7 @@ jobs:
   # quality gate whose area changed. Jobs skipped because their area did not change are fine.
   ci-ok:
     name: CI passed
-    needs: [changes, guards, pr-policy, secrets, dependencies, dependency-review, pr-title, python, typescript, integration]
+    needs: [changes, guards, pr-policy, secrets, dependencies, dependency-review, pr-title, python, typescript, integration, web-e2e]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

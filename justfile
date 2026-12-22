@@ -65,6 +65,9 @@ build-ts:
 # Run the test suites. Python runs on every CPU core (pytest-xdist; one test file per worker, so a file's
 # fixtures are shared) with a coverage report (terminal and coverage.xml).
 # REX_STACK_TESTS=1 also runs the tests that start the real dev stack (they pull images and bind local ports).
+# The nightly-only performance suites carry the registered `perf` marker and are DEselected here, not skipped:
+# a collected-but-skipped test would fail the run in CI (REX_FAIL_ON_SKIP, conftest.py). The nightly workflow
+# (.github/workflows/performance.yml) runs the marked paths for real with REX_PERF_TESTS=1.
 test: test-py test-ts test-go
 
 # Run Go tests (ADR-0006 condition 4).
@@ -72,7 +75,7 @@ test-go:
     cd packages/cli && go test ./...
 
 test-py:
-    uv run pytest -rs -n auto --dist loadfile --cov --cov-report=term --cov-report=xml:coverage.xml
+    uv run pytest -rs -m 'not perf' -n auto --dist loadfile --cov --cov-report=term --cov-report=xml:coverage.xml
 
 test-ts:
     pnpm -r --if-present run test

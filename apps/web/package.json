@@ -11,7 +11,8 @@
     "start": "next start",
     "lint": "oxlint -c ../../.oxlintrc.json --deny-warnings .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-reporter=spec \"test/*.test.ts\""
+    "test": "node --test --test-reporter=spec \"test/*.test.ts\"",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "next": "16.5.3",
@@ -23,6 +24,8 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "oxlint": "1.98.0",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "@playwright/test": "1.66.1",
+    "playwright": "1.66.1"
   }
 }

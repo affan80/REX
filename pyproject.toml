@@ -54,6 +54,12 @@ ignore = ["E501"]  # no formatter yet; long lines are tolerated
 testpaths = ["tests", "apps", "packages", "services", "workers"]
 addopts = ["--import-mode=importlib"]
 norecursedirs = ["node_modules", ".venv", "*.egg-info"]
+# Nightly-only suites carry this marker so the PR gates can deselect them (-m 'not perf') instead of
+# collecting a skip, which would fail the run (REX_FAIL_ON_SKIP, conftest.py). The nightly workflow
+# (.github/workflows/performance.yml) runs the marked paths for real with REX_PERF_TESTS=1.
+markers = [
+    "perf: nightly-only performance suite, run by .github/workflows/performance.yml (tests/performance)",
+]
 
 [tool.coverage.run]
 branch = true
