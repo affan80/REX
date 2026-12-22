@@ -116,15 +116,32 @@ class S3Storage:
     # --- ObjectStorage protocol -----------------------------------------------------------------------
 
     async def put_object(self, bucket: str, key: str, data: bytes) -> str:
-        """Store bytes; returns the SHA-256 of the bytes (the address the API hands around)."""
+        """Store bytes; returns the SHA-256 of the bytes (the address the API hands around).
 
-        def job() -> tuple[int, bytes]:
-            return self._request("PUT", f"/{bucket}/{key}", body=data)
+        A fresh volume has no product buckets yet: a 404 NoSuchBucket provisions the bucket once
+        and retries the put (first upload into an empty Versity otherwise fails, compose E2E #77).
+        """
 
-        status, body = await asyncio.to_thread(job)
+        async def put() -> tuple[int, bytes]:
+            return await asyncio.to_thread(self._request, "PUT", f"/{bucket}/{key}", data)
+
+        status, body = await put()
+        if status == 404:
+            await self.ensure_bucket(bucket)
+            status, body = await put()
         if status not in {200, 201}:
             raise S3Error(f"put {bucket}/{key}: status {status}: {body[:200]!r}")
         return hashlib.sha256(data).hexdigest()
+
+    async def ensure_bucket(self, bucket: str) -> None:
+        """Create the bucket (PUT /<bucket>); idempotent, an existing bucket answers 409."""
+
+        async def job() -> tuple[int, bytes]:
+            return await asyncio.to_thread(self._request, "PUT", f"/{bucket}")
+
+        status, body = await job()
+        if status not in {200, 201, 409}:
+            raise S3Error(f"create bucket {bucket}: status {status}: {body[:200]!r}")
 
     async def get_object(self, bucket: str, key: str) -> bytes:
         status, body = await asyncio.to_thread(self._request, "GET", f"/{bucket}/{key}")

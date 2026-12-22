@@ -513,3 +513,46 @@ def test_nats_stream_subjects_reach_every_valid_subject() -> None:
         # The old 3-token shape cannot reach the multi-part kind (this is the bug being pinned).
         if subject.count(".") > 2:
             assert not _matches("events.*.*", subject)
+
+
+class _FreshVolumeS3Fake(BaseHTTPRequestHandler):
+    """A versitygw with no buckets yet: object PUTs answer 404 NoSuchBucket until the bucket exists."""
+
+    protocol_version = "HTTP/1.0"
+    buckets: set[str] = set()
+
+    def do_PUT(self) -> None:  # noqa: N802
+        length = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(length)
+        parts = self.path.strip("/").split("/", 1)
+        if len(parts) == 1:  # PUT /<bucket> — create bucket
+            _FreshVolumeS3Fake.buckets.add(parts[0])
+            self.send_response(200)
+            self.end_headers()
+        elif parts[0] not in _FreshVolumeS3Fake.buckets:
+            self.send_response(404)
+            self.end_headers()
+            self.wfile.write(b"<Error><Code>NoSuchBucket</Code></Error>")
+        else:
+            self.send_response(200)
+            self.end_headers()
+
+    def log_message(self, *args) -> None:  # noqa: N802
+        pass
+
+
+def test_s3_put_provisions_a_missing_bucket_and_retries_once() -> None:
+    """Regression (#77, compose E2E): the API uploaded into a fresh versitygw volume where no
+    bucket existed; put_object answered 404 NoSuchBucket and the upload route 500'd. A fresh
+    environment must be provisioned on first use: create the bucket, then retry the put once."""
+    _FreshVolumeS3Fake.buckets.clear()
+    server = HTTPServer(("127.0.0.1", 0), _FreshVolumeS3Fake)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        storage = S3Storage(f"http://127.0.0.1:{server.server_port}", "ak", "sk")
+        sha = _run(storage.put_object("rex-quarantine", "projects/p/a", b"payload"))
+        assert sha == hashlib.sha256(b"payload").hexdigest()
+        assert "rex-quarantine" in _FreshVolumeS3Fake.buckets
+    finally:
+        server.shutdown()
