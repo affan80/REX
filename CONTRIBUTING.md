@@ -228,7 +228,7 @@ Pin versions through the lockfiles (`uv.lock`, `pnpm-lock.yaml`) and commit them
 AI coding agents follow the same rules as people, plus these:
 - `CLAUDE.md` holds the project rules. Repository settings in `.claude/` (permissions, sandbox, hooks; added with #35) enforce the safety-critical ones. Agents must not weaken them; only humans edit `.claude/`.
 - Agents post their plan on the issue before coding, and report at the end what changed, which tests ran with their results, and any open risks.
-- Optional personal plugins (for example *superpowers* or *ponytail*) are each contributor's choice and are not configured in the repository. Install ponytail only from `DietrichGebert/ponytail`, and **leave its webhook URL empty** so task data never leaves your machine. `CLAUDE.md` and these rules override any plugin's defaults.
+- `ponytail` (v5.3.3) is adopted for the repository from its official source `DietrichGebert/ponytail` (`.claude/settings.json`), with its **webhook URL left empty** so task data never leaves your machine. `CLAUDE.md` and these rules override any plugin's defaults. Any other plugin is not configured; adopting one needs an owner-approved review (the approved list lives in `scripts/check_agent_policy.py`).
 
 ## 10. Reporting security problems
 

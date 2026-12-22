@@ -85,6 +85,8 @@ Stage new files (`git add`) before `just guards`: the docs checker checks what g
 
 The `Bash(curl *)`-style deny rules and the sample hook read command text only; `/usr/bin/curl`, `sh -c '…'` and path-building scripts can evade text matching. Treat them as guard rails. The sandbox (network and filesystem) and the `Read` denies are the boundary, which is why the sandbox must stay enabled.
 
-## Optional plugins
+## Plugins
 
-`superpowers` and `ponytail` are each contributor's personal choice and are not configured in the repository. Install ponytail only from `DietrichGebert/ponytail` and leave its webhook URL empty. This file and `CONTRIBUTING.md` override any plugin's defaults.
+`ponytail` (v5.3.3, MIT) is enabled for this repository from its only official source, the GitHub marketplace `DietrichGebert/ponytail` (`.claude/settings.json`, no background auto-update: upgrades are re-reviewed). Its webhook URL stays **empty** — the default — so task names, costs and tokens never leave the machine (hard rules 9, 10). Hook review at adoption: `SessionStart`, `SubagentStart` and `UserPromptSubmit` run local `node` scripts from the plugin directory; their only subprocesses are read-only git queries (`git ls-files`, `git rev-parse --path-format=absolute --git-common-dir`) and the plugin's own scripts; the task board writes to `~/.config/ponytail/` locally; the hook scripts make no network calls. `/ponytail-review` and `/ponytail-audit` are available in sessions.
+
+Precedence: the hard rules above, this file and `CONTRIBUTING.md` override any plugin's defaults — including ponytail's brevity defaults. TDD, ADRs and the security-approval flow are never skipped for brevity. Any other plugin stays unconfigured; enabling one requires an owner-approved review and an update to `scripts/check_agent_policy.py`'s approved list.

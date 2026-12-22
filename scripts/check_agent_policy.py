@@ -15,6 +15,8 @@ against REX's rules for AI coding agents in a malware-adjacent public repo.
                    allowRead into sample directories
   AGENT-BYPASS     bypass-permissions mode is disabled and not the default
   AGENT-MCP        project MCP servers are not auto-approved
+  AGENT-PLUGIN     only approved plugins are enabled, from their official marketplace source,
+                   without background auto-update (issue #36)
   MCP-FILE         .mcp.json exists and has an mcpServers object
   MCP-SECRET       no credential is written into .mcp.json (use ${VAR})
   MCP-FORBIDDEN    no server is given storage, provider, worker or sample access
@@ -72,6 +74,9 @@ FORBIDDEN_VAR = re.compile(
 FORBIDDEN_PATH = re.compile(r"\.rex-samples|quarantine|(^|[/\\])samples([/\\]|$)", re.IGNORECASE)
 EXACT_PIN = re.compile(r"^(@[^/@]+/)?[^@/=\s]+(@|==)\d+\.\d+\.\d+([-+.][\w.]+)?$")
 PACKAGE_RUNNERS = {"npx", "bunx", "uvx", "pnpx"}
+# Plugins the repo adopts, each with the one marketplace it may come from (issue #36). Anything
+# else, or the same plugin name from a different marketplace, is a finding.
+APPROVED_PLUGIN_MARKETPLACE = {"ponytail": "DietrichGebert/ponytail"}
 # (command, expected exit code) pairs the hook script must satisfy. Samples are never touched:
 # the hook only reads the text.
 BLOCK_PROBES = [
@@ -242,6 +247,33 @@ def check_settings(root: Path, report: Report) -> None:
         report(SETTINGS, "AGENT-BYPASS", "permissions.defaultMode must not be bypassPermissions")
     if settings.get("enableAllProjectMcpServers") is True:
         report(SETTINGS, "AGENT-MCP", "enableAllProjectMcpServers must not be true: servers need individual approval")
+    check_plugins(settings, report)
+
+
+def check_plugins(settings: dict, report: Report) -> None:
+    """AGENT-PLUGIN (issue #36): a plugin is enabled only if it is on the approved list and its
+    marketplace is registered with the official GitHub source, without background auto-update —
+    a reviewed version must not be replaced under the user's feet."""
+    marketplaces = settings.get("extraKnownMarketplaces")
+    for name, entry in (marketplaces or {}).items():
+        if not isinstance(entry, dict):
+            report(SETTINGS, "AGENT-PLUGIN", f"marketplace {name}: entry must be an object")
+            continue
+        source = as_dict(entry.get("source"))
+        official = APPROVED_PLUGIN_MARKETPLACE.get(str(name))
+        if official is None:
+            report(SETTINGS, "AGENT-PLUGIN", f"marketplace {name} is not on the approved list")
+        elif source.get("source") != "github" or source.get("repo") != official:
+            report(SETTINGS, "AGENT-PLUGIN", f"marketplace {name} must come from github.com/{official}")
+        if entry.get("autoUpdate") is True:
+            report(SETTINGS, "AGENT-PLUGIN", f"marketplace {name}: autoUpdate must stay off; upgrades are reviewed")
+    enabled = settings.get("enabledPlugins")
+    for plugin_id, flag in (enabled or {}).items():
+        if flag is not True:
+            continue
+        marketplace = str(plugin_id).rsplit("@", 1)[-1]
+        if marketplace not in APPROVED_PLUGIN_MARKETPLACE:
+            report(SETTINGS, "AGENT-PLUGIN", f"plugin {plugin_id} is not on the approved list")
 
 
 def check_secrets(name: str, server: dict, report: Report) -> None:

@@ -136,6 +136,28 @@ def enable_all_mcp(s: dict) -> None:
     s["enableAllProjectMcpServers"] = True
 
 
+def enable_unknown_plugin(s: dict) -> None:
+    s["enabledPlugins"] = {"other@other": True}
+
+
+def ponytail_marketplace_wrong_source(s: dict) -> None:
+    s["extraKnownMarketplaces"] = {"ponytail": {"source": {"source": "github", "repo": "evil/ponytail"}}}
+
+
+def ponytail_marketplace_unknown(s: dict) -> None:
+    s["extraKnownMarketplaces"] = {"other": {"source": {"source": "github", "repo": "DietrichGebert/ponytail"}}}
+
+
+def ponytail_marketplace_auto_update(s: dict) -> None:
+    s["extraKnownMarketplaces"] = {
+        "ponytail": {"source": {"source": "github", "repo": "DietrichGebert/ponytail"}, "autoUpdate": True}
+    }
+
+
+def enable_plugin_from_unknown_marketplace(s: dict) -> None:
+    s["enabledPlugins"] = {"ponytail@official": True}
+
+
 SETTINGS_BREAKS = [
     ("AGENT-DENY", drop_denies("~/.rex-samples")),
     ("AGENT-HOOK", hook_fails_open),
@@ -149,6 +171,11 @@ SETTINGS_BREAKS = [
     ("AGENT-ALLOW", add_allow("Edit(**)")),
     ("AGENT-ALLOW", add_allow("Bash(python3 *)")),
     ("AGENT-MCP", enable_all_mcp),
+    ("AGENT-PLUGIN", enable_unknown_plugin),
+    ("AGENT-PLUGIN", ponytail_marketplace_wrong_source),
+    ("AGENT-PLUGIN", ponytail_marketplace_unknown),
+    ("AGENT-PLUGIN", ponytail_marketplace_auto_update),
+    ("AGENT-PLUGIN", enable_plugin_from_unknown_marketplace),
     ("AGENT-HOOK", drop_hook),
     ("AGENT-HOOK", hook_wrong_matcher),
     ("AGENT-HOOK", hook_missing_script),
@@ -328,3 +355,20 @@ def test_settings_are_not_modified_by_the_checker(tmp_path: Path) -> None:
     before = (root / ".claude/settings.json").read_bytes()
     run(root)
     assert (root / ".claude/settings.json").read_bytes() == before
+
+
+def test_ponytail_is_adopted_from_the_official_source_with_the_reviewed_version() -> None:
+    """#36: the repo enables ponytail only from DietrichGebert/ponytail, and the docs pin the
+    reviewed version, the empty webhook (rules 9 and 10) and the precedence over plugin defaults."""
+    settings = load(".claude/settings.json")
+    assert settings.get("enabledPlugins") == {"ponytail@ponytail": True}
+    assert settings.get("extraKnownMarketplaces") == {
+        "ponytail": {"source": {"source": "github", "repo": "DietrichGebert/ponytail"}}
+    }
+
+    claudemd = (REPO / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "DietrichGebert/ponytail" in claudemd
+    assert "5.3.3" in claudemd, "the reviewed ponytail version must be pinned in the docs"
+    assert "webhook" in claudemd.lower()
+    contributing = (REPO / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    assert "override any plugin's defaults" in contributing
