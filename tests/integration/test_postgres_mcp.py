@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 import secrets
+import select
 import subprocess
 import sys
 from pathlib import Path
@@ -109,18 +110,43 @@ class McpServer:
             env=env,
         )
 
-    def request(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def request(self, payload: dict[str, Any], timeout_seconds: float = 30.0) -> dict[str, Any]:
+        """Send one JSON-RPC request and read its response, with a hard timeout.
+
+        A request with an ``id`` always gets exactly one response; the timeout
+        turns a wedged server into a fast, diagnosable failure instead of a
+        CI job that eats its whole 30-minute budget (the regression this
+        replaces: a blocking ``readline`` with no timeout hung the suite).
+        """
         assert self.process.stdin is not None and self.process.stdout is not None
         self.process.stdin.write(json.dumps(payload) + "\n")
         self.process.stdin.flush()
+        ready, _, _ = select.select([self.process.stdout], [], [], timeout_seconds)
+        if not ready:
+            self.process.kill()
+            stderr = self.process.stderr.read() if self.process.stderr else ""
+            raise AssertionError(f"server did not respond within {timeout_seconds}s; stderr: {stderr[-2000:]}")
         line = self.process.stdout.readline()
         assert line, self.process.stderr.read() if self.process.stderr else "server exited"
         return json.loads(line)
 
+    def notify(self, payload: dict[str, Any]) -> None:
+        """Send a JSON-RPC notification: fire and forget, no response ever comes."""
+        assert self.process.stdin is not None
+        self.process.stdin.write(json.dumps(payload) + "\n")
+        self.process.stdin.flush()
+
     def close(self) -> None:
         if self.process.stdin:
-            self.process.stdin.close()
-        self.process.wait(timeout=10)
+            try:
+                self.process.stdin.close()
+            except OSError:
+                pass
+        try:
+            self.process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait(timeout=10)
 
 
 @pytest.fixture
@@ -131,7 +157,9 @@ def server(provisioned: dict[str, str]) -> Any:
 
 
 def _init(server: McpServer) -> None:
-    server.request({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    # A JSON-RPC notification draws no response (the server acknowledges by
+    # doing nothing); waiting for one deadlocks the client.
+    server.notify({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
 
 def test_the_server_serves_reads_from_the_real_database(server: McpServer) -> None:
