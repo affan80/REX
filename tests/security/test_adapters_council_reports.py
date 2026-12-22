@@ -14,9 +14,9 @@ from rex_tool_adapters.adapters.binwalk import BinwalkAdapter
 from rex_tool_adapters.adapters.frida import FridaAdapter
 from rex_tool_adapters.adapters.gdb import GdbAdapter
 from rex_tool_adapters.adapters.ghidra import GhidraAdapter
-from rex_tool_adapters.adapters.lldb import LldbAdapter
 from rex_tool_adapters.adapters.grype import GrypeAdapter
 from rex_tool_adapters.adapters.jadx import JadxAdapter
+from rex_tool_adapters.adapters.lldb import LldbAdapter
 from rex_tool_adapters.adapters.radare2 import Radare2Adapter
 from rex_tool_adapters.adapters.semgrep import SemgrepAdapter
 from rex_tool_adapters.adapters.syft import SyftAdapter
