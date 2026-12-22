@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import secrets
 import uuid
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -463,3 +464,30 @@ def test_evidence_row_mirrors_the_signed_record(tmp_path: Path) -> None:
     row = EvidenceRow.from_record(record)
     assert row.tool_name == "yara" and row.permit_jti == str(record.permit_jti)
     assert row.result_hash
+
+
+def test_skeleton_credentials_parses_the_whole_env_file(tmp_path: Path) -> None:
+    """Regression (#77, CI): the fixture's credentials() used a `len(value) == 2` filter AFTER the
+    tuple unpacking, so it compared the VALUE string length to 2 and dropped every real credential
+    from .env — REX_POSTGRES_USER ('rex') and all the generated passwords are longer than 2."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "rex_test_walking_skeleton", REPO / "tests" / "end-to-end" / "test_walking_skeleton.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    env = tmp_path / ".env"
+    env.write_text(
+        "REX_POSTGRES_USER=rex\n"
+        f"REX_NATS_PASSWORD=n{secrets.token_hex(24)}\n"
+        f"REX_S3_ACCESS_KEY={secrets.token_hex(10)}\n",
+        encoding="utf-8",
+    )
+    stack = module.SkeletonStack(tmp_path, "rex-skel-regression", {})
+    creds = stack.credentials()
+    assert creds["REX_POSTGRES_USER"] == "rex"
+    assert creds["REX_NATS_PASSWORD"].startswith("n")
+    assert len(creds) == 3

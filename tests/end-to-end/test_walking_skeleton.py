@@ -108,7 +108,10 @@ class SkeletonStack:
         pairs = (
             line.split("=", 1) for line in (self.root / ".env").read_text(encoding="utf-8").splitlines() if "=" in line
         )
-        return {key.strip(): value.strip() for key, value in pairs if len(value) == 2}
+        # No length filter: after the unpacking below, a stray `len(value) == 2` would compare the
+        # VALUE string length against 2 and drop every real credential (the compose-stack helper
+        # in tests/integration/test_compose_stack.py does the same parse without it).
+        return {key.strip(): value.strip() for key, value in pairs}
 
     def api_url(self) -> str:
         return f"http://127.0.0.1:{self.ports[API_PORT_NAME]}"
