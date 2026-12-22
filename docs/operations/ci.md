@@ -38,7 +38,7 @@ The first job runs `python3 scripts/release.py preflight` and fails before any p
 - `packages/python-sdk/pyproject.toml`: project name `rex-python-sdk` and API-major-aligned SemVer.
 - `packages/cli/go.mod`, `packages/cli/cmd/rex/main.go`, and `packages/cli/version.txt`: static Go CLI entry point and API-major-aligned SemVer.
 
-The Python SDK (#87) and Go CLI (#89) are not yet present in the repository, and the TypeScript SDK is currently private and has no build script. Therefore **the release workflow is intentionally blocked today**. Do not remove or weaken the preflight to get a green tag run; finish those package issues first. The Go CLI is released as platform binaries, not as an npm package.
+All three packages shipped (#87, #88, #89) and the preflight accepts the repository today; `tests/repo/test_release.py::test_release_preflight_passes_on_this_repository` fails when a prerequisite regresses. Until the owner setup below is done there is no protected `v*` tag, so nothing can publish. Do not remove or weaken the preflight to get a green tag run. The Go CLI is released as platform binaries, not as an npm package.
 
 ### Owner setup required once
 

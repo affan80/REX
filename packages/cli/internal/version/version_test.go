@@ -1,6 +1,11 @@
 package version
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestMajorMatchesAPI(t *testing.T) {
 	// Condition 8: the CLI's major version equals the API major version.
@@ -32,5 +37,17 @@ func TestMajorParsesVersion(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("Major(%q) = %d, want %d", tt.input, got, tt.want)
 		}
+	}
+}
+
+func TestVersionFileMatchesConst(t *testing.T) {
+	// The release preflight (scripts/release.py) reads packages/cli/version.txt; it must carry
+	// exactly the version compiled into the binary, or a release would ship a stale manifest.
+	data, err := os.ReadFile(filepath.Join("..", "..", "version.txt"))
+	if err != nil {
+		t.Fatalf("version.txt is missing: %v", err)
+	}
+	if got := strings.TrimSpace(string(data)); got != Version {
+		t.Errorf("version.txt holds %q but the binary reports %q", got, Version)
 	}
 }
