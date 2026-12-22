@@ -35,6 +35,7 @@ AREA_GATED = {
     "python": "python",
     "typescript": "typescript",
     "integration": "stack",
+    "web-e2e": "typescript",
 }  # job -> the change-detection output that runs it
 REQUIRED = (*ALWAYS, *PULL_REQUEST_ONLY, *AREA_GATED)
 

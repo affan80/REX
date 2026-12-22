@@ -1,0 +1,47 @@
+name: performance
+
+# Nightly upload-throughput baseline against the real compose stack (issue #30). The committed
+# budget (tests/performance/baselines/upload.json) is the pass/fail line; the measured p50/p95 is
+# uploaded as a workflow artifact so trends can be read without giving the job any write token.
+# Separate from ci.yml on purpose: a slow night must not block the `CI passed` gate, and scheduled
+# runs have no pull-request context to gate on.
+#
+# Supply-chain rules enforced by scripts/check_workflows.py: no default permissions, every action
+# pinned to a commit SHA, superseded runs cancelled, no secrets, every job sets a timeout.
+
+on:
+  schedule:
+    - cron: "7 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: performance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upload-baseline:
+    name: Upload throughput vs stored baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Run the upload baseline against the compose stack
+        env:
+          REX_PERF_TESTS: "1"
+          REX_PERF_OUT: /tmp/rex-perf-upload.json
+        run: uv run pytest -rs tests/performance/
+      - name: Store the measured values as an artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-upload-${{ github.run_id }}
+          path: /tmp/rex-perf-upload.json
+          retention-days: 90
+          if-no-files-found: ignore
