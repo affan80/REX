@@ -1,4 +1,4 @@
-"""Regression tests for adapters (#61-72), AI Council (#81), and reports (#84)."""
+"""Regression tests for adapters (#61-75), AI Council (#81), and reports (#84)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,10 @@ from rex_service_kit.reports import generate_report
 from rex_tool_adapters import ToolLimits
 from rex_tool_adapters.adapters.apktool import ApktoolAdapter
 from rex_tool_adapters.adapters.binwalk import BinwalkAdapter
+from rex_tool_adapters.adapters.frida import FridaAdapter
+from rex_tool_adapters.adapters.gdb import GdbAdapter
 from rex_tool_adapters.adapters.ghidra import GhidraAdapter
+from rex_tool_adapters.adapters.lldb import LldbAdapter
 from rex_tool_adapters.adapters.grype import GrypeAdapter
 from rex_tool_adapters.adapters.jadx import JadxAdapter
 from rex_tool_adapters.adapters.radare2 import Radare2Adapter
@@ -30,6 +33,9 @@ ALL_ADAPTERS = [
     GrypeAdapter,
     SemgrepAdapter,
     TrivyAdapter,
+    FridaAdapter,
+    GdbAdapter,
+    LldbAdapter,
     BinwalkAdapter,
     TsharkAdapter,
     ZeekAdapter,
@@ -94,6 +100,15 @@ def test_report_only_includes_confirmed_findings() -> None:
     report = generate_report(PROJECT_A, findings)
     assert len(report.findings) == 1
     assert report.findings[0].title == "confirmed"
+
+
+@pytest.mark.parametrize("adapter_cls", [FridaAdapter, GdbAdapter, LldbAdapter], ids=lambda c: c.__name__)
+def test_debugger_versions_are_pinned(adapter_cls) -> None:
+    """Debuggers pin a tool version recorded in evidence (issues #73-75)."""
+    tv = adapter_cls().tool_version
+    assert tv.name
+    assert tv.version
+    assert tv.version != "unknown"
 
 
 def test_report_sorts_by_severity() -> None:
