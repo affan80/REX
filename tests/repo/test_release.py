@@ -12,6 +12,25 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from release import ReleaseError, changelog_text, release_preflight, validate_tag, write_checksums  # noqa: E402
 
+REPO = Path(__file__).resolve().parents[2]
+
+
+def test_release_preflight_passes_on_this_repository() -> None:
+    """The fail-closed preflight must accept the real tree: #87/#88/#89 shipped all three public
+    packages, so a v* tag run is blocked only by the owner-side prerequisites (the protected v*
+    tag ruleset and the npm/PyPI trusted publishers, documented in docs/operations/ci.md and
+    tracked by #100). A prerequisite this test can see must not silently regress."""
+    result = subprocess.run(
+        [sys.executable, "scripts/release.py", "preflight"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "REL-PREREQUISITE" not in result.stderr, result.stderr
+
 
 def test_only_stable_semver_tags_are_accepted() -> None:
     assert validate_tag("refs/tags/v1.2.3", "true", True) == "v1.2.3"
