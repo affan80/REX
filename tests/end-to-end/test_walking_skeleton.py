@@ -415,6 +415,9 @@ async def _full_slice(
             "--no-color",
             "otel-collector",
         ],
+        capture_output=True,
+        text=True,
+        check=True,
     )
     logs = compose_logs.stdout
     assert "rex.upload_artifact" in logs and "rex.analyze" in logs
