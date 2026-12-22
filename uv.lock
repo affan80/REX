@@ -12,6 +12,7 @@ members = [
     "rex-analysis-worker",
     "rex-api",
     "rex-contracts",
+    "rex-integration-service",
     "rex-migrations",
     "rex-plugin-sdk",
     "rex-python-sdk",
@@ -1205,6 +1206,17 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "pydantic", specifier = "==2.14.4" }]
+
+[[package]]
+name = "rex-integration-service"
+version = "0.1.0"
+source = { editable = "services/integration-service" }
+dependencies = [
+    { name = "rex-service-kit" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "rex-service-kit", editable = "packages/service-kit" }]
 
 [[package]]
 name = "rex-migrations"
