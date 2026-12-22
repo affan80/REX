@@ -93,9 +93,7 @@ def test_disallowed_or_missing_licence_rejected(license_id: str) -> None:
     assert exc.value.code == "LIC-DISALLOWED"
 
 
-@pytest.mark.parametrize(
-    "license_id", ["Apache-2.0", "MIT", "BSD-3-Clause", "MPL-2.0", "ISC"]
-)
+@pytest.mark.parametrize("license_id", ["Apache-2.0", "MIT", "BSD-3-Clause", "MPL-2.0", "ISC"])
 def test_allowed_licences_accepted(license_id: str) -> None:
     validate_manifest(make_manifest(license=license_id))
 
@@ -120,9 +118,7 @@ def test_run_without_permit_rejected() -> None:
 def test_run_with_unverified_token_rejected() -> None:
     """A forged token string is not a permit: it must verify before use."""
     manifest = make_manifest()
-    request = PluginRunRequest(
-        plugin_id=manifest.plugin_id, artifact_sha256=ARTIFACT, token="forged-token"
-    )
+    request = PluginRunRequest(plugin_id=manifest.plugin_id, artifact_sha256=ARTIFACT, token="forged-token")
     with pytest.raises(PluginError) as exc:
         authorize_plugin_run(manifest, request, worker_kind="dynamic")
     assert exc.value.code == "PERMIT-REQUIRED"
@@ -131,9 +127,7 @@ def test_run_with_unverified_token_rejected() -> None:
 def test_run_bound_to_wrong_artifact_rejected() -> None:
     manifest = make_manifest()
     claims = verified_claims(artifact="cd" * 32)
-    request = PluginRunRequest(
-        plugin_id=manifest.plugin_id, artifact_sha256=ARTIFACT, claims=claims
-    )
+    request = PluginRunRequest(plugin_id=manifest.plugin_id, artifact_sha256=ARTIFACT, claims=claims)
     with pytest.raises(PluginError) as exc:
         authorize_plugin_run(manifest, request, worker_kind="dynamic")
     assert exc.value.code == "PROJECT-SCOPE"
@@ -143,9 +137,7 @@ def test_run_in_wrong_worker_kind_rejected() -> None:
     """The permit's aud binds it to one worker kind; reuse elsewhere fails."""
     manifest = make_manifest()
     claims = verified_claims(aud="analysis")
-    request = PluginRunRequest(
-        plugin_id=manifest.plugin_id, artifact_sha256=ARTIFACT, claims=claims
-    )
+    request = PluginRunRequest(plugin_id=manifest.plugin_id, artifact_sha256=ARTIFACT, claims=claims)
     with pytest.raises(PluginError) as exc:
         authorize_plugin_run(manifest, request, worker_kind="dynamic")
     assert exc.value.code == "PERMIT-AUD"
@@ -154,9 +146,7 @@ def test_run_in_wrong_worker_kind_rejected() -> None:
 def test_authorized_run_returns_claims() -> None:
     manifest = make_manifest()
     claims = verified_claims()
-    request = PluginRunRequest(
-        plugin_id=manifest.plugin_id, artifact_sha256=ARTIFACT, claims=claims
-    )
+    request = PluginRunRequest(plugin_id=manifest.plugin_id, artifact_sha256=ARTIFACT, claims=claims)
     authorized = authorize_plugin_run(manifest, request, worker_kind="dynamic")
     assert authorized.artifact_sha256 == ARTIFACT
     assert authorized.aud == "dynamic"
