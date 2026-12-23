@@ -46,8 +46,8 @@ def test_the_notes_create_route_commits_before_returning() -> None:
     assert len(body) >= 2, "the create handler must write, commit, then return"
     final, before = body[-1], body[-2]
     assert isinstance(final, ast.Return), "the create handler must end with a return"
-    assert isinstance(before, ast.Expr) and isinstance(before.value, ast.Await) and isinstance(
-        before.value.value, ast.Call
+    assert (
+        isinstance(before, ast.Expr) and isinstance(before.value, ast.Await) and isinstance(before.value.value, ast.Call)
     ), "the statement before the return must be an await expression (the commit)"
     call = before.value.value
     assert isinstance(call.func, ast.Attribute) and call.func.attr == "commit", (
