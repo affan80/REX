@@ -82,9 +82,7 @@ def _settings() -> ApiSettings:
 
 
 def _client(storage: _FakeStorage, authorizer, audit: AuditSink | None = None) -> TestClient:
-    return TestClient(
-        create_api(_settings(), authorizer, broker=InMemoryBroker(), storage=storage, audit_sink=audit)
-    )
+    return TestClient(create_api(_settings(), authorizer, broker=InMemoryBroker(), storage=storage, audit_sink=audit))
 
 
 def test_upload_and_evidence_are_denied_by_the_default_deny_all() -> None:
@@ -166,7 +164,9 @@ def test_a_wrong_project_is_refused_before_the_body_is_read() -> None:
 
 def test_an_unauthorized_request_never_reaches_storage() -> None:
     storage = _FakeStorage()
-    client = _client(storage, RecordingAuthorizer(unauthorized={"artifact.ingest", "evidence.read"}), RecordingAuditSink())
+    client = _client(
+        storage, RecordingAuthorizer(unauthorized={"artifact.ingest", "evidence.read"}), RecordingAuditSink()
+    )
     upload = client.post(
         f"/v1/projects/{PROJECT}/artifacts", content=b"\x7fELF", headers={"x-rex-artifact-id": "art-1"}
     )

@@ -322,9 +322,7 @@ def verify_permit(
         aud = message["aud"]
         is_validation_job = aud == "validation" and "target" in message
         if not is_validation_job and exp - iat > PERMIT_LIFETIME_SECONDS + CLOCK_TOLERANCE_SECONDS:
-            raise PermitError(
-                f"permit claims a {exp - iat}s lifetime, beyond the {PERMIT_LIFETIME_SECONDS}s cap"
-            )
+            raise PermitError(f"permit claims a {exp - iat}s lifetime, beyond the {PERMIT_LIFETIME_SECONDS}s cap")
 
         # Condition 7 (issue #250): key_epoch must EQUAL the epoch of the key whose
         # signature verified. A `>=` check let a stolen old-epoch key mint tokens claiming
