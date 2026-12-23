@@ -80,7 +80,7 @@ def test_the_documented_login_role_can_use_every_granted_table(database) -> None
 
     async def live() -> None:
         login, password = f"grants_{secrets.token_hex(4)}", secrets.token_hex(12)
-        owner = asyncpg.connect(
+        owner_conn = await asyncpg.connect(
             host=database["REX_POSTGRES_HOST"],
             port=int(database["REX_POSTGRES_PORT"]),
             user=database["REX_POSTGRES_USER"],
@@ -89,7 +89,6 @@ def test_the_documented_login_role_can_use_every_granted_table(database) -> None
         )
         connection = None
         try:
-            owner_conn = await owner
             from rex_migrations import DatabaseSettings, connect, discover, upgrade
 
             owner_settings = DatabaseSettings(**{k.removeprefix("REX_").lower(): v for k, v in database.items()})
@@ -162,6 +161,6 @@ def test_the_documented_login_role_can_use_every_granted_table(database) -> None
         finally:
             if connection is not None:
                 await connection.close()
-            await owner.close()
+            await owner_conn.close()
 
     asyncio.run(live())
