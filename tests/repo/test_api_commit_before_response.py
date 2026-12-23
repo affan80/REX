@@ -47,7 +47,9 @@ def test_the_notes_create_route_commits_before_returning() -> None:
     final, before = body[-1], body[-2]
     assert isinstance(final, ast.Return), "the create handler must end with a return"
     assert (
-        isinstance(before, ast.Expr) and isinstance(before.value, ast.Await) and isinstance(before.value.value, ast.Call)
+        isinstance(before, ast.Expr)
+        and isinstance(before.value, ast.Await)
+        and isinstance(before.value.value, ast.Call)
     ), "the statement before the return must be an await expression (the commit)"
     call = before.value.value
     assert isinstance(call.func, ast.Attribute) and call.func.attr == "commit", (
@@ -80,7 +82,11 @@ def test_the_transaction_is_the_only_engine_begin_in_the_api() -> None:
             if isinstance(node, ast.AsyncWith):
                 for item in node.items:
                     call = item.context_expr
-                    if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "begin":
+                    if (
+                        isinstance(call, ast.Call)
+                        and isinstance(call.func, ast.Attribute)
+                        and call.func.attr == "begin"
+                    ):
                         receiver = call.func.value
                         if isinstance(receiver, ast.Name):
                             sites.append(f"{path.name}: {receiver.id}.begin()")
