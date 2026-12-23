@@ -12,14 +12,16 @@ Format (condition 1):
   - Ed25519 is the only allowed algorithm; the key type fixes it at the API
 
 Claims (condition 2, strict mode — unknown claims fail):
-  - ``jti``: UUID v4 nonce, single-use marker
+  - ``jti``: UUID v4 nonce, single-use marker (consumed by the evidence service:
+    ``api.evidence.permit_jti`` is UNIQUE, migration 0007 — issue #263)
   - ``job_id``: the job this permit is for
   - ``project_id``: project scope (never from the worker)
   - ``artifact_sha256``: the artifact hash the job may touch
   - ``aud``: worker kind (analysis, reverse-engineering, dynamic, validation)
   - ``iss``: ``rex-pc1`` (production) or ``rex-dev`` (dev-only; production refuses)
   - ``iat``, ``exp``: issued-at and expiry, Unix seconds
-  - ``key_epoch``: monotonically increasing signing-key epoch
+  - ``key_epoch``: signing-key epoch, must equal the matching verifier key's epoch
+    (issue #250: a stolen old-epoch key cannot claim a newer one)
   - ``target``: present only for validation jobs (external target scope)
 
 Revocation (condition 5):
@@ -28,9 +30,13 @@ Revocation (condition 5):
 
 Clock tolerance (condition 8): +/-60 seconds, a named constant.
 
-Lifetime (condition 9): 5 minutes for offline jobs; job deadline for validation jobs.
+Lifetime (condition 9): 5 minutes for offline jobs, enforced by the verifier (issue
+#263); job deadline for validation jobs (``aud=validation`` with a ``target``).
 
-Dev keys (condition 12): ``iss=rex-dev``, generated at test time, refused by production verifiers.
+Dev keys (condition 12): ``iss=rex-dev``, generated at test time, refused by production
+verifiers — and by every verifier that uses the library default (issue #266: the
+default is ``allow_dev=False``, fail-closed; dev wiring passes ``allow_dev=True``
+explicitly).
 """
 
 from __future__ import annotations
@@ -235,27 +241,31 @@ def verify_permit(
     verifier_keys: list[VerifierKey],
     *,
     now: int | None = None,
-    allow_dev: bool = True,
+    allow_dev: bool = False,
 ) -> PermitClaims:
-    """Verify a PASETO v4.public permit token (conditions 1, 2, 8, 11, 12).
+    """Verify a PASETO v4.public permit token (conditions 1, 2, 8, 9, 11, 12).
 
     Args:
         token: the PASETO v4.public token string
         verifier_keys: the pinned public keys to verify against
         now: current Unix timestamp (for testing); defaults to time.time()
-        allow_dev: if False, reject dev-only permits (condition 12: production refuses dev)
+        allow_dev: if True, accept dev-only permits. The default is False (fail-closed,
+            issue #266): production refuses dev permits unless a verifier opts in
+            explicitly, and only dev wiring/tests should ever pass True.
 
     Returns:
         The verified PermitClaims
 
     Raises:
-        PermitError: if the token is expired, revoked, forged, or malformed
+        PermitError: if the token is expired, overlong-lived, revoked, forged, or malformed
     """
     now = now if now is not None else int(time.time())
 
     try:
-        # Try each verifier key until one works
+        # Try each verifier key until one works; track the key whose signature verified
+        # AND whose kid matched (issue #271: both, or neither).
         decoded = None
+        matched_key: VerifierKey | None = None
         for vk in verifier_keys:
             try:
                 # pyseto expects PEM-encoded public key for v4.public
@@ -266,22 +276,22 @@ def verify_permit(
                 key = Key.new(version=4, purpose="public", key=pem_public)
                 # pyseto validates exp/iat automatically; we catch the error and do our own
                 # tolerance check (condition 8: +/-60 seconds)
-                decoded = pyseto.decode(
+                candidate = pyseto.decode(
                     keys=[key],
                     token=token,
                     deserializer=json,
                 )
                 # Check the footer's kid matches
-                footer = decoded.footer if isinstance(decoded.footer, dict) else {}
+                footer = candidate.footer if isinstance(candidate.footer, dict) else {}
                 if footer.get("kid") != vk.kid:
                     continue
-                # Found the right key
-                _verifier_key = vk
+                decoded = candidate
+                matched_key = vk
                 break
             except PysetoError:
                 continue
 
-        if decoded is None:
+        if decoded is None or matched_key is None:
             raise PermitError("signature verification failed: no key matched")
 
         # payload is already deserialized to a dict if deserializer=json was passed
@@ -305,17 +315,30 @@ def verify_permit(
         if iat > now + CLOCK_TOLERANCE_SECONDS:
             raise PermitError("permit issued in the future")
 
-        # Condition 7: key_epoch must match the verifier's pinned epoch
+        # Condition 9 (issue #263): a permit may not claim a lifetime beyond the 5-minute
+        # cap; only validation jobs (aud=validation with a target claim) may carry their
+        # job-deadline lifetime. A compromised or misbehaving issuer cannot mint
+        # effectively unlimited permits.
+        aud = message["aud"]
+        is_validation_job = aud == "validation" and "target" in message
+        if not is_validation_job and exp - iat > PERMIT_LIFETIME_SECONDS + CLOCK_TOLERANCE_SECONDS:
+            raise PermitError(f"permit claims a {exp - iat}s lifetime, beyond the {PERMIT_LIFETIME_SECONDS}s cap")
+
+        # Condition 7 (issue #250): key_epoch must EQUAL the epoch of the key whose
+        # signature verified. A `>=` check let a stolen old-epoch key mint tokens claiming
+        # any newer epoch during a rotation grace window.
         key_epoch = message["key_epoch"]
-        if key_epoch < _verifier_key.key_epoch:
-            raise PermitError(f"permit key_epoch {key_epoch} is older than pinned {_verifier_key.key_epoch}")
+        if key_epoch != matched_key.key_epoch:
+            raise PermitError(
+                f"permit key_epoch {key_epoch} does not match the pinned key's epoch {matched_key.key_epoch}"
+            )
 
         return PermitClaims(
             jti=UUID(message["jti"]),
             job_id=message["job_id"],
             project_id=UUID(message["project_id"]),
             artifact_sha256=message["artifact_sha256"],
-            aud=message["aud"],
+            aud=aud,
             iss=iss,
             iat=iat,
             exp=exp,

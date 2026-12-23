@@ -358,6 +358,7 @@ async def _full_slice(
         work_root=work_root,
         artifact_fetcher=lambda key: asyncio.run(s3.get_object("rex-quarantine", key)),
         otel_endpoint=otlp,
+        allow_dev=True,  # the E2E uses ephemeral dev keys (issue #266)
         evidence_dsn=(
             f"postgresql://{creds['REX_POSTGRES_USER']}:{creds['REX_POSTGRES_PASSWORD']}"
             f"@127.0.0.1:{skeleton.ports['REX_POSTGRES_PORT']}/{creds['REX_POSTGRES_DB']}"

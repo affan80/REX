@@ -132,7 +132,7 @@ def run_with(scope_token_str, gateway=None, transport=None, check=None, owner_ke
         lifetime_seconds=3600,
         now=now,
     )
-    claims = verify_permit(permit, [public_key_to_verifier_key(key)], now=now)
+    claims = verify_permit(permit, [public_key_to_verifier_key(key)], now=now, allow_dev=True)
     return run_validation(
         claims,
         signer=signer or EvidenceSigner.generate(),

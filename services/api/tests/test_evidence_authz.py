@@ -68,9 +68,11 @@ def seed_evidence(database) -> None:  # noqa: ANN001 - the `database` fixture ma
     async def seed() -> None:
         await owner_fetch(
             database,
+            # Each row carries its own permit jti: one permit, one evidence row
+            # (api.evidence.permit_jti is UNIQUE since migration 0007, issue #263).
             "INSERT INTO api.evidence (evidence_id, project_id, permit_jti, artifact_sha256, tool_name, "
             "result_hash, signed_at, signature, signer_kid) VALUES ($1, $2, $3, $4, $5, $6, 1, $7::bytea, 'kid'), "
-            "($8, $9, $3, $4, $5, $6, 1, $7::bytea, 'kid')",
+            "($8, $9, gen_random_uuid(), $4, $5, $6, 1, $7::bytea, 'kid')",
             uuid.uuid4(),
             P1,
             uuid.uuid4(),
