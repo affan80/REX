@@ -81,6 +81,58 @@ def test_changelog_rejects_non_conventional_commit_subjects(tmp_path: Path) -> N
         changelog_text(tmp_path, "v1.0.0")
 
 
+def test_changelog_skips_generated_merge_commits(tmp_path: Path) -> None:
+    """Merge commits are structural, not changelog entries (issue #100): the
+    dev→main promotion lands as `Merge dev into main`, and `git log` on main
+    walks both parents — the merge subject must not fail the parser."""
+    git(tmp_path, "init", "-b", "main")
+    git(tmp_path, "config", "user.email", "test@example.invalid")
+    git(tmp_path, "config", "user.name", "Test")
+    (tmp_path / "file").write_text("one", encoding="utf-8")
+    git(tmp_path, "add", "file")
+    git(tmp_path, "commit", "-m", "feat(api): add reports")
+    git(tmp_path, "checkout", "-b", "dev")
+    (tmp_path / "file").write_text("two", encoding="utf-8")
+    git(tmp_path, "commit", "-am", "feat(api): add exports")
+    git(tmp_path, "checkout", "main")
+    git(tmp_path, "merge", "dev", "--no-ff", "-m", "Merge dev into main")
+    result = changelog_text(tmp_path, "v1.0.0")
+    assert "add reports" in result
+    assert "add exports" in result
+    assert "Merge dev into main" not in result
+
+
+def test_changelog_skips_the_root_commit(tmp_path: Path) -> None:
+    """The repository's root commit predates the conventional-commit policy
+    (issue #100): the real history starts with `first commit`."""
+    git(tmp_path, "init", "-b", "main")
+    git(tmp_path, "config", "user.email", "test@example.invalid")
+    git(tmp_path, "config", "user.name", "Test")
+    (tmp_path / "file").write_text("bootstrap", encoding="utf-8")
+    git(tmp_path, "add", "file")
+    git(tmp_path, "commit", "-m", "first commit")
+    (tmp_path / "file").write_text("two", encoding="utf-8")
+    git(tmp_path, "commit", "-am", "fix(api): handle empty response")
+    result = changelog_text(tmp_path, "v1.0.0")
+    assert "handle empty response" in result
+    assert "first commit" not in result
+
+
+def test_changelog_still_rejects_non_conventional_work(tmp_path: Path) -> None:
+    """Only generated merges and the root commits are exempt: a stray
+    non-conventional commit made after the policy still fails the release."""
+    git(tmp_path, "init", "-b", "main")
+    git(tmp_path, "config", "user.email", "test@example.invalid")
+    git(tmp_path, "config", "user.name", "Test")
+    (tmp_path / "file").write_text("one", encoding="utf-8")
+    git(tmp_path, "add", "file")
+    git(tmp_path, "commit", "-m", "first commit")
+    (tmp_path / "file").write_text("two", encoding="utf-8")
+    git(tmp_path, "commit", "-am", "misc changes")
+    with pytest.raises(ReleaseError, match="REL-COMMIT"):
+        changelog_text(tmp_path, "v1.0.0")
+
+
 def test_release_preflight_fails_closed_for_missing_public_packages(tmp_path: Path) -> None:
     (tmp_path / "services/api/src/rex_api").mkdir(parents=True)
     (tmp_path / "services/api/src/rex_api/app.py").write_text('API_VERSION = "1.0.0"\n', encoding="utf-8")
