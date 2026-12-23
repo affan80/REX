@@ -36,7 +36,7 @@ class PinnedDestination:
 
 def _default_resolver(destination: str) -> tuple[str, ...]:
     answers = socket.getaddrinfo(destination, None)
-    return tuple(sorted({answer[4][0] for answer in answers}))
+    return tuple(sorted({str(answer[4][0]) for answer in answers}))
 
 
 def pin_destination(
