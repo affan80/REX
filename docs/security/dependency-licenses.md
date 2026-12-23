@@ -104,6 +104,10 @@ Analysis tools that REX's workers run on samples (Ghidra, radare2, TShark and th
 | `pkg:npm/@img/sharp-win32-ia32@0.35.6` | Sharp Windows variant (Apache-2.0 AND LGPL-3.0-or-later), same justification. | #91 |
 | `pkg:npm/@img/sharp-win32-x64@0.35.6` | Sharp Windows variant (Apache-2.0 AND LGPL-3.0-or-later), same justification. | #91 |
 | `pkg:npm/caniuse-lite@1.0.30001832` | caniuse-lite (CC-BY-4.0) is a transitive dependency of Next.js, providing browser compatibility data at build time (issue #91). It is data, not code, and is never linked into or distributed with REX. The dev-tool category above pre-approved this use. | #91 |
+| `pkg:pypi/typing-extensions@4.16.0` | typing-extensions (`Python-2.0.1`, the SPDX name of the permissive PSF licence family that `PSF-2.0` — already on the allowlist — belongs to) is a dev-only dependency providing `TypeAlias` backports for the Python type checker. It is never linked into any distributed REX artifact. The owner can replace this exception by adding `Python-2.0.1` to the allowlist. | #100 |
+| `pkg:npm/%40apidevtools/json-schema-ref-parser@11.9.3` | `@apidevtools/json-schema-ref-parser` resolves as `JSON AND MIT` in GitHub's dependency graph, but the package manifest and npm registry say MIT; the JSON clause comes from bundled JSON Schema test-suite documents in the repository, not the shipped runtime. It is a dev dependency of the contracts codegen (`scripts/gen_contracts.py`) and never shipped in a REX artifact. | #100 |
+| `pkg:npm/@apidevtools/json-schema-ref-parser@11.9.3` | Same as above (alternate purl format for the dependency-review action). | #100 |
+| `pkg:pypi/license-expression@30.4.4` | license-expression (Apache-2.0 upstream, which is on the allowlist) carries no licence field in `uv.lock`, so the dependency graph cannot detect it. It is a dev tooling dependency of `scripts/license_policy.py` and never shipped in a REX artifact. | #100 |
 
 To add one:
 1. Open an issue explaining the need.

@@ -48,3 +48,7 @@ allow-dependencies-licenses:
   - pkg:npm/@img/sharp-win32-ia32@0.35.6
   - pkg:npm/@img/sharp-win32-x64@0.35.6
   - pkg:npm/caniuse-lite@1.0.30001832
+  - pkg:pypi/typing-extensions@4.16.0
+  - pkg:npm/%40apidevtools/json-schema-ref-parser@11.9.3
+  - pkg:npm/@apidevtools/json-schema-ref-parser@11.9.3
+  - pkg:pypi/license-expression@30.4.4
