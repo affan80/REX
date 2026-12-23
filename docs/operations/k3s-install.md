@@ -84,7 +84,10 @@ kubectl -n rex-control create secret generic rex-s3 \
   --from-literal=access-key="$REX_S3_ACCESS_KEY" \
   --from-literal=secret-key="$REX_S3_SECRET_KEY"
 kubectl -n rex-control create secret generic rex-nats \
-  --from-literal=password="$REX_NATS_PASSWORD"
+  --from-literal=password="$REX_NATS_PASSWORD" \
+  --from-literal=password-api="$REX_NATS_PASSWORD_API" \
+  --from-literal=password-scheduler="$REX_NATS_PASSWORD_SCHEDULER" \
+  --from-literal=password-worker="$REX_NATS_PASSWORD_WORKER"
 ```
 
 `rex-postgres-api` (the API's own login) is created after the database is up — the login role it

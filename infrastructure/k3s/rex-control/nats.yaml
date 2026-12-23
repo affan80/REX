@@ -118,6 +118,16 @@ spec:
             - name: NATS_PASSWORD
               valueFrom:
                 secretKeyRef: { name: rex-nats, key: password }
+            # The per-service users the config declares (issue #267).
+            - name: NATS_PASSWORD_API
+              valueFrom:
+                secretKeyRef: { name: rex-nats, key: password-api }
+            - name: NATS_PASSWORD_SCHEDULER
+              valueFrom:
+                secretKeyRef: { name: rex-nats, key: password-scheduler }
+            - name: NATS_PASSWORD_WORKER
+              valueFrom:
+                secretKeyRef: { name: rex-nats, key: password-worker }
           ports:
             - name: client
               containerPort: 4222
