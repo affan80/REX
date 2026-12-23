@@ -182,7 +182,7 @@ class ConformanceStack:
 
 
 @pytest.fixture(scope="module")
-def api_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+def stack_ref(tmp_path_factory: pytest.TempPathFactory) -> Iterator[ConformanceStack]:
     root = tmp_path_factory.mktemp("conformance")
     shutil.copytree(REPO / "infrastructure" / "compose", root / "infrastructure" / "compose")
     stack = ConformanceStack(root)
@@ -207,10 +207,15 @@ def api_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         )
         assert migrated.returncode == 0, migrated.stdout + migrated.stderr
         stack.start_api(creds)
-        yield f"http://127.0.0.1:{stack.port}"
+        yield stack
     finally:
         stack.stop()
         stack.script("down", "--volumes")
+
+
+@pytest.fixture(scope="module")
+def api_url(stack_ref: ConformanceStack) -> str:
+    return f"http://127.0.0.1:{stack_ref.port}"
 
 
 def matrix_env(api_url: str) -> dict[str, str]:
@@ -344,7 +349,7 @@ def test_the_python_sdk_matches_the_reference(api_url: str) -> None:
 # --- legs 3 and 4: the TypeScript SDK and the Go CLI client -------------------
 
 
-def run_node_suite(api_url: str) -> None:
+def run_node_suite(api_url: str, stack_ref: ConformanceStack) -> None:
     result = subprocess.run(
         ["node", "--test", "test/authz-conformance.test.ts"],
         cwd=REPO / "packages" / "typescript-sdk",
@@ -353,10 +358,12 @@ def run_node_suite(api_url: str) -> None:
         text=True,
         check=False,
     )
-    assert result.returncode == 0, f"the TypeScript SDK matrix diverged:\n{result.stdout}\n{result.stderr}"
+    assert result.returncode == 0, (
+        f"the TypeScript SDK matrix diverged:\n{result.stdout}\n{result.stderr}\nAPI LOG:\n{stack_ref.api_log()}"
+    )
 
 
-def run_go_suite(api_url: str) -> None:
+def run_go_suite(api_url: str, stack_ref: ConformanceStack) -> None:
     go = shutil.which("go")
     assert go, "go is not installed; the Python quality gate installs it via the setup action"
     result = subprocess.run(
@@ -371,17 +378,20 @@ def run_go_suite(api_url: str) -> None:
         text=True,
         check=False,
     )
-    assert result.returncode == 0, f"the Go CLI matrix diverged:\n{result.stdout}\n{result.stderr}"
+    assert result.returncode == 0, (
+        f"the Go CLI matrix diverged:\n{result.stdout}\n{result.stderr}\nAPI LOG:\n{stack_ref.api_log()}"
+    )
 
 
-def test_every_client_sees_the_same_enforcement(api_url: str) -> None:
+def test_every_client_sees_the_same_enforcement(stack_ref: ConformanceStack) -> None:
     """The gate: one API, one matrix, four clients, identical outcomes."""
+    api_url = f"http://127.0.0.1:{stack_ref.port}"
     reference = raw_matrix(api_url)
     assert reference == REFERENCE
     sdk = sdk_matrix(api_url)
     assert sdk == reference, f"the Python SDK diverged: {sdk} != {reference}"
-    run_node_suite(api_url)
-    run_go_suite(api_url)
+    run_node_suite(api_url, stack_ref)
+    run_go_suite(api_url, stack_ref)
 
 
 # --- the web leg: same enforcement for browser-originated requests ------------
