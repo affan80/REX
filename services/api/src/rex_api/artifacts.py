@@ -15,6 +15,7 @@ import asyncio
 import json
 import uuid
 from datetime import UTC, datetime
+from typing import Protocol
 from uuid import UUID
 
 from cryptography.hazmat.primitives import serialization
@@ -39,22 +40,38 @@ UPLOAD_TIMEOUT_SECONDS = 3600  # 2 GB over a slow LAN; the cap, not a watch-dog,
 AUDIT_ACTOR = "rex-api"  # the OIDC identity (#3) is not wired yet; the service is the actor
 
 
-async def _audit(engine: AsyncEngine, project_id: UUID, action: str, result: str, detail: dict) -> None:
-    """Append one audit record in the project's scope (issue #270).
+class AuditSink(Protocol):
+    """Where the routes' audit records go (issue #270).
+
+    The default sink is the API's own database (append-only ``api.audit_log`` under
+    FORCE RLS, migration 0008). Tests may inject an in-memory sink to stay DB-free
+    while still asserting that every authorized action left a trail.
+    """
+
+    async def write(self, project_id: UUID, action: str, result: str, detail: dict) -> None: ...
+
+
+class DatabaseAuditSink:
+    """Writes audit records to ``api.audit_log`` in the project's row-level scope.
 
     ADR-0009 condition 5 / B1-5: a request whose audit record cannot be written is
     refused — a failure here propagates and the route never completes unaudited.
     """
-    async with engine.begin() as connection:
-        async with project_scope(connection, project_id):
-            await write_audit(
-                connection,
-                actor=AUDIT_ACTOR,
-                action=action,
-                project_id=project_id,
-                result=result,
-                detail=detail,
-            )
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def write(self, project_id: UUID, action: str, result: str, detail: dict) -> None:
+        async with self._engine.begin() as connection:
+            async with project_scope(connection, project_id):
+                await write_audit(
+                    connection,
+                    actor=AUDIT_ACTOR,
+                    action=action,
+                    project_id=project_id,
+                    result=result,
+                    detail=detail,
+                )
 
 
 class ArtifactUploaded(BaseModel):
@@ -108,6 +125,7 @@ def artifacts_router(
     storage,
     authorizer: ProjectAuthorizer,
     otel_endpoint: str | None = None,
+    audit_sink: AuditSink | None = None,
 ) -> APIRouter:
     """The artifact upload + evidence view routes.
 
@@ -118,6 +136,7 @@ def artifacts_router(
     the broker are touched, and before any database statement runs.
     """
 
+    audit: AuditSink = audit_sink or DatabaseAuditSink(engine)
     router = APIRouter(tags=["artifacts"])
 
     @router.post(
@@ -133,7 +152,7 @@ def artifacts_router(
         except ApiException as exc:
             # The refusal itself is audited (issue #270); if the audit write fails the
             # request is still refused (B1-5) - the exception below propagates.
-            await _audit(engine, project_id, "artifact.ingest", "deny", {"status": exc.status_code})
+            await audit.write(project_id, "artifact.ingest", "deny", {"status": exc.status_code})
             raise
         artifact_id = request.headers.get("x-rex-artifact-id") or request.query_params.get("artifact_id")
         if not artifact_id:
@@ -172,7 +191,7 @@ def artifacts_router(
                 )
             except IngestionError as exc:
                 upload_span["error"] = repr(exc)
-                await _audit(engine, project_id, "artifact.ingest", "failure", {"error": str(exc)})
+                await audit.write(project_id, "artifact.ingest", "failure", {"error": str(exc)})
                 return JSONResponse(status_code=413, content={"detail": str(exc)})
 
             upload_span["attributes"]["rex.artifact.sha256"] = ingested.sha256
@@ -193,8 +212,7 @@ def artifacts_router(
             )
             await broker.publish(Message.from_envelope(f"events.artifact.stored.{project_id}", envelope))
 
-        await _audit(
-            engine,
+        await audit.write(
             project_id,
             "artifact.ingest",
             "success",
@@ -216,7 +234,11 @@ def artifacts_router(
         summary="The project's signed evidence records, oldest last",
     )
     async def list_evidence(project_id: UUID, request: Request) -> list[EvidenceOut]:
-        await authorizer.authorize(request, project_id, "evidence.read")
+        try:
+            await authorizer.authorize(request, project_id, "evidence.read")
+        except ApiException as exc:
+            await audit.write(project_id, "evidence.read", "deny", {"status": exc.status_code})
+            raise
         rows: list = []
         async with engine.connect() as connection:
             async with connection.begin():
@@ -289,6 +311,8 @@ def verify_evidence_signature(record: EvidenceOut, public_key_pem: bytes) -> boo
 
 __all__ = [
     "ARTIFACT_STORED_EVENT",
+    "AuditSink",
+    "DatabaseAuditSink",
     "ArtifactUploaded",
     "EvidenceOut",
     "SpooledBody",

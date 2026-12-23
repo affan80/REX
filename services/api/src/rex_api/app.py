@@ -14,7 +14,7 @@ from rex_service_kit.broker import Publisher
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from rex_api.artifacts import artifacts_router
+from rex_api.artifacts import AuditSink, artifacts_router
 from rex_api.authorization import DenyAll, ProjectAuthorizer
 from rex_api.notes import notes_router
 from rex_api.settings import ApiSettings
@@ -32,6 +32,7 @@ def create_api(
     broker: Publisher | None = None,
     storage=None,  # noqa: ANN001 - StreamingStorage, kept optional for backwards compatibility
     otel_endpoint: str | None = None,
+    audit_sink: AuditSink | None = None,
 ) -> FastAPI:
     engine = create_async_engine(settings.database_url, pool_size=5, max_overflow=5, pool_pre_ping=True)
 
@@ -67,6 +68,13 @@ def create_api(
     app.include_router(notes_router(engine, authorizer or DenyAll()))
     if broker is not None and storage is not None:
         app.include_router(
-            artifacts_router(engine, broker, storage, authorizer or DenyAll(), otel_endpoint=otel_endpoint)
+            artifacts_router(
+                engine,
+                broker,
+                storage,
+                authorizer or DenyAll(),
+                otel_endpoint=otel_endpoint,
+                audit_sink=audit_sink,
+            )
         )
     return app

@@ -26,7 +26,6 @@ PROJECT_B = "00000000-0000-4000-8000-0000000000d2"
 
 
 async def _owner(database: dict[str, str]) -> asyncpg.Connection:
-    from rex_migrations import DatabaseSettings, connect, discover, upgrade
 
     settings = DatabaseSettings(**{k.removeprefix("REX_").lower(): v for k, v in database.items()})
     connection = await connect(settings)
@@ -84,11 +83,15 @@ def test_the_audit_log_is_force_rls_and_hides_cross_project_rows(database) -> No
                 )
             # no scope set: the least-privilege role sees only the project-less rows
             await connection.execute("SELECT set_config('rex.project_id', '', true)")
-            visible = await connection.fetchval("SELECT count(*) FROM api.audit_log WHERE project_id = $1::uuid", PROJECT_A)
+            visible = await connection.fetchval(
+                "SELECT count(*) FROM api.audit_log WHERE project_id = $1::uuid", PROJECT_A
+            )
             assert visible == 0, "a cross-project audit read must see nothing"
             # inside the scope: exactly that project's rows
             await connection.execute("SELECT set_config('rex.project_id', $1, true)", PROJECT_A)
-            scoped = await connection.fetchval("SELECT count(*) FROM api.audit_log WHERE project_id = $1::uuid", PROJECT_A)
+            scoped = await connection.fetchval(
+                "SELECT count(*) FROM api.audit_log WHERE project_id = $1::uuid", PROJECT_A
+            )
             assert scoped == 1
         finally:
             await connection.close()
@@ -176,8 +179,17 @@ def test_the_runner_writes_evidence_and_audit_under_least_privilege(database) ->
                             row.project_id,
                             '{"permit_jti": "%s"}' % row.permit_jti,
                         )
-            assert await connection.fetchval("SELECT count(*) FROM api.evidence WHERE project_id = $1::uuid", PROJECT_A) == 1
-            assert await connection.fetchval("SELECT count(*) FROM api.audit_log WHERE action = 'permit.issue' AND project_id = $1::uuid", PROJECT_A) == 1
+            assert (
+                await connection.fetchval("SELECT count(*) FROM api.evidence WHERE project_id = $1::uuid", PROJECT_A)
+                == 1
+            )
+            assert (
+                await connection.fetchval(
+                    "SELECT count(*) FROM api.audit_log WHERE action = 'permit.issue' AND project_id = $1::uuid",
+                    PROJECT_A,
+                )
+                == 1
+            )
         finally:
             await connection.close()
 

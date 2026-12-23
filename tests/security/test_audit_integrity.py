@@ -70,7 +70,11 @@ def _row(project: str, tool: str = "rex-identify") -> EvidenceRow:
 
 
 def test_evidence_rows_group_per_project_preserving_order() -> None:
-    rows = [_row("00000000-0000-4000-8000-00000000000a", "yara"), _row("00000000-0000-4000-8000-00000000000b"), _row("00000000-0000-4000-8000-00000000000a", "syft")]
+    rows = [
+        _row("00000000-0000-4000-8000-00000000000a", "yara"),
+        _row("00000000-0000-4000-8000-00000000000b"),
+        _row("00000000-0000-4000-8000-00000000000a", "syft"),
+    ]
     grouped = group_evidence_rows(rows)
     assert list(grouped) == ["00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b"]
     assert [row.tool_name for row in grouped["00000000-0000-4000-8000-00000000000a"]] == ["yara", "syft"]

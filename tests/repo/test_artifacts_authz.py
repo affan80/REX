@@ -18,6 +18,7 @@ from uuid import UUID
 from fastapi import Request
 from fastapi.testclient import TestClient
 from rex_api.app import create_api
+from rex_api.artifacts import AuditSink
 from rex_api.settings import ApiSettings
 from rex_service_kit import ApiException
 from rex_service_kit.broker import InMemoryBroker
@@ -37,6 +38,16 @@ class _FakeStorage:
 
     async def object_exists(self, bucket: str, key: str) -> bool:
         return key in self.stored
+
+
+class RecordingAuditSink:
+    """In-memory audit sink: records every write so tests can assert the trail (#270)."""
+
+    def __init__(self) -> None:
+        self.records: list[tuple[UUID, str, str, dict]] = []
+
+    async def write(self, project_id: UUID, action: str, result: str, detail: dict) -> None:
+        self.records.append((project_id, action, result, detail))
 
 
 class RecordingAuthorizer:
@@ -70,14 +81,17 @@ def _settings() -> ApiSettings:
     )
 
 
-def _client(storage: _FakeStorage, authorizer) -> TestClient:
-    return TestClient(create_api(_settings(), authorizer, broker=InMemoryBroker(), storage=storage))
+def _client(storage: _FakeStorage, authorizer, audit: AuditSink | None = None) -> TestClient:
+    return TestClient(
+        create_api(_settings(), authorizer, broker=InMemoryBroker(), storage=storage, audit_sink=audit)
+    )
 
 
 def test_upload_and_evidence_are_denied_by_the_default_deny_all() -> None:
-    """With no configured authorizer (DenyAll), the pipeline front door stays shut."""
+    """With no configured authorizer (DenyAll), the pipeline front door stays shut - and the refusals are audited."""
     storage = _FakeStorage()
-    client = _client(storage, None)
+    audit = RecordingAuditSink()
+    client = _client(storage, None, audit)
     upload = client.post(
         f"/v1/projects/{PROJECT}/artifacts", content=b"\x7fELF", headers={"x-rex-artifact-id": "art-1"}
     )
@@ -85,13 +99,18 @@ def test_upload_and_evidence_are_denied_by_the_default_deny_all() -> None:
     evidence = client.get(f"/v1/projects/{PROJECT}/evidence")
     assert (evidence.status_code, evidence.json()["code"]) == (403, "forbidden")
     assert storage.stored == {}
+    assert [(action, result) for _, action, result, _ in audit.records] == [
+        ("artifact.ingest", "deny"),
+        ("evidence.read", "deny"),
+    ]
 
 
 def test_a_denied_upload_touches_neither_storage_nor_broker() -> None:
     broker = InMemoryBroker()
     storage = _FakeStorage()
     authorizer = RecordingAuthorizer(deny={"artifact.ingest"})
-    client = TestClient(create_api(_settings(), authorizer, broker=broker, storage=storage))
+    audit = RecordingAuditSink()
+    client = TestClient(create_api(_settings(), authorizer, broker=broker, storage=storage, audit_sink=audit))
 
     upload = client.post(
         f"/v1/projects/{PROJECT}/artifacts", content=b"\x7fELF", headers={"x-rex-artifact-id": "art-1"}
@@ -107,10 +126,11 @@ def test_a_denied_upload_touches_neither_storage_nor_broker() -> None:
         pass
 
 
-def test_an_allowed_upload_authorizes_with_the_ingest_operation() -> None:
+def test_an_allowed_upload_authorizes_and_leaves_an_audit_trail() -> None:
     storage = _FakeStorage()
     authorizer = RecordingAuthorizer()  # allows everything it is asked
-    client = _client(storage, authorizer)
+    audit = RecordingAuditSink()
+    client = _client(storage, authorizer, audit)
 
     upload = client.post(
         f"/v1/projects/{PROJECT}/artifacts", content=b"\x7fELF benign", headers={"x-rex-artifact-id": "art-1"}
@@ -119,6 +139,7 @@ def test_an_allowed_upload_authorizes_with_the_ingest_operation() -> None:
 
     asked = {(project, action) for project, action in authorizer.asked}
     assert (PROJECT, "artifact.ingest") in asked
+    assert [(action, result) for _, action, result, _ in audit.records] == [("artifact.ingest", "success")]
 
 
 def test_the_evidence_view_refuses_before_touching_the_database() -> None:
@@ -127,7 +148,7 @@ def test_the_evidence_view_refuses_before_touching_the_database() -> None:
     The engine points at a closed port; if the route connected before authorizing,
     this test would fail with ConnectionRefusedError instead of the clean 403.
     """
-    client = _client(_FakeStorage(), RecordingAuthorizer(deny={"evidence.read"}))
+    client = _client(_FakeStorage(), RecordingAuthorizer(deny={"evidence.read"}), RecordingAuditSink())
     evidence = client.get(f"/v1/projects/{PROJECT}/evidence")
     assert (evidence.status_code, evidence.json()["code"]) == (403, "forbidden")
 
@@ -135,7 +156,7 @@ def test_the_evidence_view_refuses_before_touching_the_database() -> None:
 def test_a_wrong_project_is_refused_before_the_body_is_read() -> None:
     """A token bound to project A cannot upload into project B: 403, nothing stored."""
     storage = _FakeStorage()
-    client = _client(storage, RecordingAuthorizer(allowed_projects={PROJECT}))
+    client = _client(storage, RecordingAuthorizer(allowed_projects={PROJECT}), RecordingAuditSink())
     response = client.post(
         f"/v1/projects/{OTHER_PROJECT}/artifacts", content=b"\x7fELF", headers={"x-rex-artifact-id": "art-1"}
     )
@@ -145,7 +166,7 @@ def test_a_wrong_project_is_refused_before_the_body_is_read() -> None:
 
 def test_an_unauthorized_request_never_reaches_storage() -> None:
     storage = _FakeStorage()
-    client = _client(storage, RecordingAuthorizer(unauthorized={"artifact.ingest", "evidence.read"}))
+    client = _client(storage, RecordingAuthorizer(unauthorized={"artifact.ingest", "evidence.read"}), RecordingAuditSink())
     upload = client.post(
         f"/v1/projects/{PROJECT}/artifacts", content=b"\x7fELF", headers={"x-rex-artifact-id": "art-1"}
     )
