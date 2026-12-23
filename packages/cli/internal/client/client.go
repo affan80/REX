@@ -35,6 +35,11 @@ func (c *Client) do(method, path string, body io.Reader) ([]byte, error) {
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
+	if body != nil {
+		// JSON in, JSON out: without the content type the API answers 422
+		// invalid_request to every POST (the authz conformance suite found it).
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err)
