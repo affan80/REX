@@ -48,6 +48,11 @@ def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRoute
 
     async def scoped(request: Request, project_id: UUID) -> AsyncIterator[AsyncConnection]:
         await authorizer.authorize(request, project_id, request.method)
+        # NOTE: FastAPI (0.106+) runs the exit code of yield dependencies — the
+        # `engine.begin()` commit below — AFTER the response bytes are sent. A
+        # write handler therefore commits explicitly (see `create`) so a 2xx
+        # response implies the write is committed: a client that writes and
+        # reads again immediately must never observe the pre-commit snapshot.
         async with engine.begin() as connection, project_scope(connection, project_id):
             yield connection
 
@@ -58,6 +63,7 @@ def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRoute
         result = await connection.execute(
             insert(notes).values(project_id=project_id, body=body.body).returning(*notes.c)
         )
+        await connection.commit()
         return Note.model_validate(result.one()._asdict())
 
     @router.get(
