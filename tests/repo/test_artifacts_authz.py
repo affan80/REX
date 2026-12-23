@@ -1,0 +1,155 @@
+"""The artifacts/evidence routes enforce authorization before any side effect (issue #262).
+
+The upload route and the evidence view are the pipeline's front door: without an
+authorizer any network caller could store artifacts into any project, drive the whole
+downstream pipeline, and read its signed evidence chain (the assessment's finding #262).
+This pins the fix: the authorizer runs first and a deny (401/403) happens before the
+storage backend, the broker, or the database are touched — the same enforcement point
+and the same error contract as the notes routes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from asyncio import QueueEmpty
+from uuid import UUID
+
+from fastapi import Request
+from fastapi.testclient import TestClient
+from rex_api.app import create_api
+from rex_api.settings import ApiSettings
+from rex_service_kit import ApiException
+from rex_service_kit.broker import InMemoryBroker
+
+PROJECT = uuid.UUID("00000000-0000-4000-8000-00000000000a")
+OTHER_PROJECT = uuid.UUID("00000000-0000-4000-8000-00000000000b")
+
+
+class _FakeStorage:
+    def __init__(self) -> None:
+        self.stored: dict[str, bytes] = {}
+
+    async def stream_put(self, key: str, stream, expected_size: int) -> int:
+        chunks = [chunk for chunk in stream]
+        self.stored[key] = b"".join(chunks)
+        return len(self.stored[key])
+
+    async def object_exists(self, bucket: str, key: str) -> bool:
+        return key in self.stored
+
+
+class RecordingAuthorizer:
+    """Records what it was asked; allow/deny is configurable per action and per project."""
+
+    def __init__(
+        self,
+        *,
+        deny: set[str] | None = None,
+        unauthorized: set[str] | None = None,
+        allowed_projects: set[UUID] | None = None,
+    ) -> None:
+        self.asked: list[tuple[UUID, str]] = []
+        self._deny = deny or set()
+        self._unauthorized = unauthorized or set()
+        self._allowed_projects = allowed_projects
+
+    async def authorize(self, request: Request, project_id: UUID, action: str) -> None:  # noqa: ARG002
+        self.asked.append((project_id, action))
+        if action in self._unauthorized:
+            raise ApiException(401, "unauthorized", "Sign in to REX to use the API.")
+        if self._allowed_projects is not None and project_id not in self._allowed_projects:
+            raise ApiException(403, "forbidden", "You are not allowed to do that.")
+        if action in self._deny:
+            raise ApiException(403, "forbidden", "You are not allowed to do that.")
+
+
+def _settings() -> ApiSettings:
+    return ApiSettings(
+        postgres_host="127.0.0.1", postgres_port=1, postgres_user="u", postgres_password="p", postgres_db="d"
+    )
+
+
+def _client(storage: _FakeStorage, authorizer) -> TestClient:
+    return TestClient(create_api(_settings(), authorizer, broker=InMemoryBroker(), storage=storage))
+
+
+def test_upload_and_evidence_are_denied_by_the_default_deny_all() -> None:
+    """With no configured authorizer (DenyAll), the pipeline front door stays shut."""
+    storage = _FakeStorage()
+    client = _client(storage, None)
+    upload = client.post(
+        f"/v1/projects/{PROJECT}/artifacts", content=b"\x7fELF", headers={"x-rex-artifact-id": "art-1"}
+    )
+    assert (upload.status_code, upload.json()["code"]) == (403, "forbidden")
+    evidence = client.get(f"/v1/projects/{PROJECT}/evidence")
+    assert (evidence.status_code, evidence.json()["code"]) == (403, "forbidden")
+    assert storage.stored == {}
+
+
+def test_a_denied_upload_touches_neither_storage_nor_broker() -> None:
+    broker = InMemoryBroker()
+    storage = _FakeStorage()
+    authorizer = RecordingAuthorizer(deny={"artifact.ingest"})
+    client = TestClient(create_api(_settings(), authorizer, broker=broker, storage=storage))
+
+    upload = client.post(
+        f"/v1/projects/{PROJECT}/artifacts", content=b"\x7fELF", headers={"x-rex-artifact-id": "art-1"}
+    )
+    assert upload.status_code == 403
+
+    assert storage.stored == {}
+    events = asyncio.run(broker.subscribe(f"events.artifact.stored.{PROJECT}"))
+    try:
+        events.get_nowait()
+        raise AssertionError("a denied upload must not publish the stored event")
+    except QueueEmpty:
+        pass
+
+
+def test_an_allowed_upload_authorizes_with_the_ingest_operation() -> None:
+    storage = _FakeStorage()
+    authorizer = RecordingAuthorizer()  # allows everything it is asked
+    client = _client(storage, authorizer)
+
+    upload = client.post(
+        f"/v1/projects/{PROJECT}/artifacts", content=b"\x7fELF benign", headers={"x-rex-artifact-id": "art-1"}
+    )
+    assert upload.status_code == 201, upload.text
+
+    asked = {(project, action) for project, action in authorizer.asked}
+    assert (PROJECT, "artifact.ingest") in asked
+
+
+def test_the_evidence_view_refuses_before_touching_the_database() -> None:
+    """A deny happens before engine.connect: no database round trip on a refused read.
+
+    The engine points at a closed port; if the route connected before authorizing,
+    this test would fail with ConnectionRefusedError instead of the clean 403.
+    """
+    client = _client(_FakeStorage(), RecordingAuthorizer(deny={"evidence.read"}))
+    evidence = client.get(f"/v1/projects/{PROJECT}/evidence")
+    assert (evidence.status_code, evidence.json()["code"]) == (403, "forbidden")
+
+
+def test_a_wrong_project_is_refused_before_the_body_is_read() -> None:
+    """A token bound to project A cannot upload into project B: 403, nothing stored."""
+    storage = _FakeStorage()
+    client = _client(storage, RecordingAuthorizer(allowed_projects={PROJECT}))
+    response = client.post(
+        f"/v1/projects/{OTHER_PROJECT}/artifacts", content=b"\x7fELF", headers={"x-rex-artifact-id": "art-1"}
+    )
+    assert (response.status_code, response.json()["code"]) == (403, "forbidden")
+    assert storage.stored == {}
+
+
+def test_an_unauthorized_request_never_reaches_storage() -> None:
+    storage = _FakeStorage()
+    client = _client(storage, RecordingAuthorizer(unauthorized={"artifact.ingest", "evidence.read"}))
+    upload = client.post(
+        f"/v1/projects/{PROJECT}/artifacts", content=b"\x7fELF", headers={"x-rex-artifact-id": "art-1"}
+    )
+    assert (upload.status_code, upload.json()["code"]) == (401, "unauthorized")
+    evidence = client.get(f"/v1/projects/{PROJECT}/evidence")
+    assert (evidence.status_code, evidence.json()["code"]) == (401, "unauthorized")
+    assert storage.stored == {}

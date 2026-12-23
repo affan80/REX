@@ -100,6 +100,13 @@ kubectl -n rex-control create secret generic rex-postgres-api \
   --from-literal=username=rex_api_login --from-literal=password=<generated>
 ```
 
+The API refuses to go healthy if that secret ever holds a superuser or BYPASSRLS role: the
+deployment sets `REX_REQUIRE_UNPRIVILEGED_DB_ROLE=1` and the readiness probe fails on either
+flag (issue #247 — a privileged role short-circuits every FORCE RLS policy). The grants the
+login role needs on the evidence, findings, project-memory and audit tables come with
+migration 0006.
+```
+
 Once sealed-secrets is installed (ADR-0015), these become sealed secrets and the raw-creation
 step disappears; until then the secrets live only in the cluster, never in git.
 

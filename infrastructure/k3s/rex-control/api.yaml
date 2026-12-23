@@ -55,6 +55,11 @@ spec:
               value: prod
             - name: REX_LOG_LEVEL
               value: INFO
+            # Issue #247: the API must not run as a superuser/BYPASSRLS database role —
+            # either flag short-circuits every FORCE RLS policy. With this on, /readyz
+            # fails and the pod never goes healthy if the secret holds such a role.
+            - name: REX_REQUIRE_UNPRIVILEGED_DB_ROLE
+              value: "1"
             - name: REX_POSTGRES_HOST
               value: postgres.rex-control.svc.cluster.local
             - name: REX_POSTGRES_PORT
