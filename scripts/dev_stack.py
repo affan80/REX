@@ -45,7 +45,13 @@ SECRETS: dict[str, Callable[[], str]] = {
     "REX_VALKEY_PASSWORD": lambda: secrets.token_urlsafe(24),
     "REX_S3_ACCESS_KEY": lambda: secrets.token_hex(10),
     "REX_S3_SECRET_KEY": lambda: secrets.token_urlsafe(30),
-    "REX_NATS_PASSWORD": lambda: "n" + secrets.token_hex(24),  # starts with a letter: NATS config reads $VARs as values
+    # Per-service broker credentials (issue #267): the NATS config declares rex-api /
+    # rex-scheduler / rex-worker users with least-privilege permissions; each value must
+    # start with a letter because the NATS config reads $VARs as values.
+    "REX_NATS_PASSWORD": lambda: "n" + secrets.token_hex(24),
+    "REX_NATS_PASSWORD_API": lambda: "n" + secrets.token_hex(24),
+    "REX_NATS_PASSWORD_SCHEDULER": lambda: "n" + secrets.token_hex(24),
+    "REX_NATS_PASSWORD_WORKER": lambda: "n" + secrets.token_hex(24),
     "REX_GRAFANA_PASSWORD": lambda: secrets.token_urlsafe(24),  # issue #96: Grafana admin password
 }
 DEFAULT_PORTS = {
@@ -238,7 +244,7 @@ def endpoints(root: Path) -> str:
             f"  postgres (pgvector)  127.0.0.1:{port['REX_POSTGRES_PORT']}  database {db}, user {user}",
             f"  valkey               127.0.0.1:{port['REX_VALKEY_PORT']}",
             f"  s3 (versitygw)       http://127.0.0.1:{port['REX_S3_PORT']}",
-            f"  nats (jetstream)     nats://127.0.0.1:{port['REX_NATS_PORT']}  user rex",
+            f"  nats (jetstream)     nats://127.0.0.1:{port['REX_NATS_PORT']}  users rex (operator) + rex-api / rex-scheduler / rex-worker (least privilege, #267)",
             f"  otlp                 grpc 127.0.0.1:{port['REX_OTLP_GRPC_PORT']}, http 127.0.0.1:{port['REX_OTLP_HTTP_PORT']}",
             "Credentials are in .env (git-ignored). Stop with `just down`; delete the data with `just reset`.",
         ]

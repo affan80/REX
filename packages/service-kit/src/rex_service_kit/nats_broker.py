@@ -18,7 +18,6 @@ Streams: one REX stream covers ``jobs.>`` and ``events.>`` — the kind may be m
 
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from uuid import UUID
@@ -29,7 +28,7 @@ from nats.js import JetStreamContext
 from nats.js.api import ConsumerConfig, StorageType, StreamConfig
 from rex_contracts.events.event_envelope import EventEnvelope
 
-from rex_service_kit.broker import Message, validate_envelope, validate_subject
+from rex_service_kit.broker import Message, dead_letter_record, validate_envelope, validate_subject
 
 REX_STREAM = "REX"
 REX_STREAM_SUBJECTS = ["jobs.>", "events.>"]  # `>`: the kind is multi-part, `*` reaches one token only
@@ -120,19 +119,17 @@ class NatsBroker:
         )
 
     async def _dead_letter(self, message: Message) -> None:
-        """Move a failed message aside (condition 2: non-idempotent actions never retried)."""
+        """Move a failed message aside (condition 2: non-idempotent actions never retried).
+
+        The record is a *reference* (issue #267): subject, key, error class, payload
+        sha-256 and size. The payload itself is never re-broadcast.
+        """
         if self._js is None:
             return
         try:
             await self._js.publish(
                 f"events.dead-letter.{message.project_id}",
-                json.dumps(
-                    {
-                        "subject": message.subject,
-                        "key": message.key,
-                        "payload": message.payload.decode("utf-8", errors="replace"),
-                    }
-                ).encode(),
+                dead_letter_record(message, None),
             )
         except Exception:  # noqa: BLE001 - dead-lettering is best effort
             pass
