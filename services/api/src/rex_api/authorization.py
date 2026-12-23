@@ -42,8 +42,18 @@ class DevTokenAuthorizer:
     - a known token for another project -> 403 ``forbidden``.
     """
 
-    def __init__(self, tokens: dict[str, str]) -> None:
-        self._projects = {token: UUID(project) for token, project in tokens.items()}
+    def __init__(self, tokens: dict[str, str | list[str]]) -> None:
+        # A binding value is one project uuid, a list of them, or "*" (dev wildcard:
+        # this bearer token is trusted for any project — E2E harnesses that create a
+        # fresh project per test). Anything else is a configuration error.
+        self._projects: dict[str, list[UUID] | None] = {}
+        for token, value in tokens.items():
+            if value == "*":
+                self._projects[token] = None  # wildcard
+            elif isinstance(value, list):
+                self._projects[token] = [UUID(item) for item in value]
+            else:
+                self._projects[token] = [UUID(value)]
 
     @classmethod
     def from_env(cls, variable: str = "REX_DEV_TOKEN_BINDINGS") -> DevTokenAuthorizer | None:
@@ -58,7 +68,8 @@ class DevTokenAuthorizer:
         scheme, _, token = header.partition(" ")
         if scheme.lower() != "bearer" or not token or token not in self._projects:
             raise ApiException(401, "unauthorized", "Sign in to REX to use the API.")
-        if self._projects[token] != project_id:
+        allowed = self._projects[token]
+        if allowed is not None and project_id not in allowed:
             raise ApiException(403, "forbidden", "You are not allowed to do that.")
 
 

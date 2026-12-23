@@ -139,7 +139,7 @@ class SkeletonStack:
             "REX_S3_ACCESS_KEY": creds["REX_S3_ACCESS_KEY"],
             "REX_S3_SECRET_KEY": creds["REX_S3_SECRET_KEY"],
             "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{self.ports['REX_OTLP_HTTP_PORT']}",
-            "REX_DEV_TOKEN_BINDINGS": json.dumps({E2E_TOKEN: PROJECT_ID}),
+            "REX_DEV_TOKEN_BINDINGS": json.dumps({E2E_TOKEN: "*"}),  # the harness creates a fresh project per test
         }
         # uvicorn's output goes to a file, not a pipe: a failing request must be diagnosable
         # (the error contract masks the traceback, so the assert messages append this log).
@@ -358,7 +358,6 @@ async def _full_slice(
         work_root=work_root,
         artifact_fetcher=lambda key: asyncio.run(s3.get_object("rex-quarantine", key)),
         otel_endpoint=otlp,
-        allow_dev=True,  # the E2E uses ephemeral dev keys (issue #266)
         evidence_dsn=(
             f"postgresql://{creds['REX_POSTGRES_USER']}:{creds['REX_POSTGRES_PASSWORD']}"
             f"@127.0.0.1:{skeleton.ports['REX_POSTGRES_PORT']}/{creds['REX_POSTGRES_DB']}"
