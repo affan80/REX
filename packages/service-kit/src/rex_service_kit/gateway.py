@@ -7,11 +7,15 @@ packet leaves. It enforces destinations, protocols and budgets from the
 read from the request (rule 7: never trust worker-supplied values). A forged
 policy assertion on the request is accepted into the shape and ignored.
 
+External-target egress (issue #95, ADR-0019, rule 6) is decided from a
+**signed TargetScope**: ``decide_external`` verifies the PASETO scope token
+against the pinned owner keys, then checks destination/protocol/port, the
+validity window and the per-scope budget from the *verified claims only*.
+A request without a verifiable scope is denied — default deny holds.
+
 Every decision — allow or deny — is logged, append-only, reviewable later
 (the production logger wires into the append-only audit log, #58; the log
 here keeps the same shape so the kernel is testable without a database).
-
-Default deny: with no matching rule, everything is refused.
 """
 
 from __future__ import annotations
@@ -24,12 +28,15 @@ from types import MappingProxyType
 from typing import Any
 from uuid import UUID, uuid4
 
-PROTOCOLS: frozenset[str] = frozenset({"tcp", "udp", "icmp"})
+from rex_service_kit.permits import VerifierKey
+from rex_service_kit.target_scope import PROTOCOLS, TargetScopeClaims, TargetScopeError, verify_target_scope
 
 ALLOWED = "ALLOWED"
 DEFAULT_DENY = "DEFAULT-DENY"
 PROTOCOL_UNKNOWN = "PROTOCOL-UNKNOWN"
 BUDGET_EXCEEDED = "BUDGET-EXCEEDED"
+SCOPE_OUT_OF_SCOPE = "SCOPE-OUT-OF-SCOPE"
+SCOPE_BUDGET_EXCEEDED = "SCOPE-BUDGET-EXCEEDED"
 
 
 class RuleError(Exception):
@@ -98,7 +105,14 @@ class EgressRequest:
 
 @dataclass(frozen=True)
 class GatewayDecision:
-    """One gateway decision: allowed or denied, with the reason and rule."""
+    """One gateway decision: allowed or denied, with the reason and rule.
+
+    ``scope_jti``/``scope_claims`` carry the *verified* TargetScope for
+    external-target decisions (issue #95): the evidence chain records them
+    with every external job (ADR-0019's confirmation). They are ``None``
+    for control-plane-rule decisions and when the scope itself failed
+    verification.
+    """
 
     decision_id: UUID
     allowed: bool
@@ -108,6 +122,8 @@ class GatewayDecision:
     permit_jti: UUID | None
     project_id: UUID
     worker_policy: Mapping[str, Any] | None
+    scope_jti: UUID | None = None
+    scope_claims: TargetScopeClaims | None = None
 
 
 @dataclass
@@ -120,8 +136,10 @@ class SecurityGateway:
     """
 
     rules: tuple[EgressRule, ...]
+    scope_verifier_keys: tuple[VerifierKey, ...] = ()
     _budget_used: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
     _decisions: list[GatewayDecision] = field(default_factory=list, repr=False, compare=False)
+    _scope_budget_used: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         for rule in self.rules:
@@ -182,6 +200,88 @@ class SecurityGateway:
         self._budget_used[matched.rule_id] = used + request.payload_bytes
         return self._decision(True, ALLOWED, matched.rule_id, now, project_id, permit_jti, forged)
 
+    def decide_external(
+        self,
+        request: EgressRequest,
+        scope_token: str,
+        *,
+        project_id: UUID,
+        permit_jti: UUID | None = None,
+        now: int | None = None,
+    ) -> GatewayDecision:
+        """Decide one external-target egress request from a signed TargetScope
+        (issue #95, ADR-0019, rule 6).
+
+        The scope token is verified against the gateway's pinned verifier
+        keys; the destination, protocol, port, window and budget are then
+        enforced from the *verified claims* — never from the request's own
+        assertions (rule 7). Without a verifiable scope, nothing is allowed.
+
+        Every decision is logged before it is returned.
+        """
+        now = now if now is not None else int(time.time())
+        forged = MappingProxyType(request.worker_policy) if request.worker_policy else None
+
+        try:
+            claims = verify_target_scope(
+                scope_token,
+                list(self.scope_verifier_keys),
+                project_id=project_id,
+                now=now,
+            )
+        except TargetScopeError as exc:
+            return self._log(
+                self._decision(False, exc.code, None, now, project_id, permit_jti, forged, scope_claims=None)
+            )
+
+        if request.protocol not in PROTOCOLS or not claims.covers(request.destination, request.protocol, request.port):
+            return self._log(
+                self._decision(
+                    False,
+                    SCOPE_OUT_OF_SCOPE,
+                    None,
+                    now,
+                    project_id,
+                    permit_jti,
+                    forged,
+                    scope_claims=claims,
+                )
+            )
+
+        used = self._scope_budget_used.get(str(claims.scope_jti), 0)
+        if used + request.payload_bytes > claims.budget_bytes:
+            return self._log(
+                self._decision(
+                    False,
+                    SCOPE_BUDGET_EXCEEDED,
+                    None,
+                    now,
+                    project_id,
+                    permit_jti,
+                    forged,
+                    scope_claims=claims,
+                )
+            )
+
+        self._scope_budget_used[str(claims.scope_jti)] = used + request.payload_bytes
+        return self._log(
+            self._decision(
+                True,
+                ALLOWED,
+                f"scope:{claims.scope_jti}",
+                now,
+                project_id,
+                permit_jti,
+                forged,
+                scope_claims=claims,
+            )
+        )
+
+    def _log(self, decision: GatewayDecision) -> GatewayDecision:
+        """Append the decision to the log (an unaudited decision is a bug)."""
+        self._decisions.append(decision)
+        return decision
+
     def _decision(
         self,
         allowed: bool,
@@ -191,6 +291,7 @@ class SecurityGateway:
         project_id: UUID,
         permit_jti: UUID | None,
         forged: Mapping[str, Any] | None,
+        scope_claims: TargetScopeClaims | None = None,
     ) -> GatewayDecision:
         return GatewayDecision(
             decision_id=uuid4(),
@@ -201,4 +302,6 @@ class SecurityGateway:
             permit_jti=permit_jti,
             project_id=project_id,
             worker_policy=forged,
+            scope_jti=scope_claims.scope_jti if scope_claims is not None else None,
+            scope_claims=scope_claims,
         )

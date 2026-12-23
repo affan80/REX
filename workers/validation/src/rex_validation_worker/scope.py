@@ -1,14 +1,19 @@
-"""TargetScope parsing for the validation worker (issues #94, #13/ADR-0019).
+"""TargetScope parsing for the validation worker (issues #94, #95, ADR-0019).
 
 The execution permit carries an authorized target in its ``target`` claim —
 a signed TargetScope object the control plane put there (the worker never
 writes it; rule 7: never trust worker-supplied scope).
 
-First iteration is **offline only**: the only accepted scope kind is
-``offline-fixture`` — a canned benign fixture that exercises the validation
-check without touching any network. External targets need the PC 3 gateway
-(#56) plus the signed authorization flow (#95) and are refused here even if
-a permit somehow carries one.
+Two kinds are accepted:
+
+- ``offline-fixture`` (#94): a canned benign fixture that exercises the
+  validation check without touching any network.
+- ``external-target`` (#95): the check definition plus the signed TargetScope
+  PASETO token. The worker does *not* authorize from the token itself — the
+  PC 3 gateway verifies it before any packet leaves (rule 6). Without a
+  wired gateway the runner refuses external targets (offline-first default).
+
+Everything else is refused.
 """
 
 from __future__ import annotations
@@ -29,11 +34,26 @@ class OfflineTargetScope:
     check: dict[str, Any]  # the check definition (name, fixture, expectation)
 
 
-def parse_target_scope(target: str | None) -> OfflineTargetScope:
+@dataclass(frozen=True)
+class ExternalTargetScope:
+    """An authorized run against an external target (#95, ADR-0019).
+
+    ``check`` is the check definition the control plane authorized (including
+    the exact destination/protocol/port). ``scope_token`` is the signed
+    TargetScope PASETO; the PC 3 gateway verifies it — the worker treats it
+    as opaque bytes and never parses authorization out of it.
+    """
+
+    check: dict[str, Any]
+    scope_token: str
+
+
+def parse_target_scope(target: str | None) -> OfflineTargetScope | ExternalTargetScope:
     """Parse the permit's ``target`` claim into a usable scope.
 
     Raises:
-        ScopeError: TARGET-REQUIRED, SCOPE-MALFORMED or SCOPE-OFFLINE-ONLY.
+        ScopeError: TARGET-REQUIRED or SCOPE-MALFORMED (unknown kind, missing
+            check definition, or an external scope without its signed token).
     """
     if not target:
         raise ScopeError("TARGET-REQUIRED: a validation job requires an authorized target in its permit (rule 6)")
@@ -44,14 +64,17 @@ def parse_target_scope(target: str | None) -> OfflineTargetScope:
     except ValueError as exc:
         raise ScopeError("SCOPE-MALFORMED: the permit target is not a TargetScope object") from exc
     kind = payload.get("kind")
+    if kind == "offline-fixture":
+        check = payload.get("check")
+        if not isinstance(check, dict) or not check:
+            raise ScopeError("SCOPE-MALFORMED: the offline scope carries no check definition")
+        return OfflineTargetScope(check=check)
     if kind == "external-target":
-        raise ScopeError(
-            "SCOPE-OFFLINE-ONLY: external targets are refused in the offline-first iteration "
-            "(#95 wires the PC 3 gateway and the signed authorization flow)"
-        )
-    if kind != "offline-fixture":
-        raise ScopeError(f"SCOPE-MALFORMED: unknown target kind {kind!r}")
-    check = payload.get("check")
-    if not isinstance(check, dict) or not check:
-        raise ScopeError("SCOPE-MALFORMED: the offline scope carries no check definition")
-    return OfflineTargetScope(check=check)
+        check = payload.get("check")
+        scope_token = payload.get("scope_token")
+        if not isinstance(check, dict) or not check:
+            raise ScopeError("SCOPE-MALFORMED: the external scope carries no check definition")
+        if not isinstance(scope_token, str) or not scope_token.startswith("v4.public."):
+            raise ScopeError("SCOPE-MALFORMED: the external scope carries no signed TargetScope token")
+        return ExternalTargetScope(check=check, scope_token=scope_token)
+    raise ScopeError(f"SCOPE-MALFORMED: unknown target kind {kind!r}")
