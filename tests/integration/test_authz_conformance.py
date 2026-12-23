@@ -77,8 +77,11 @@ def free_port() -> int:
 
 
 def http(method: str, url: str, *, body: dict | None = None, headers: dict[str, str] | None = None) -> dict:
+    merged = dict(headers or {})
+    if body is not None:
+        merged["Content-Type"] = "application/json"
     request = urllib.request.Request(
-        url, data=json.dumps(body).encode() if body else None, method=method, headers=headers or {}
+        url, data=json.dumps(body).encode() if body else None, method=method, headers=merged
     )
     try:
         with urllib.request.urlopen(request, timeout=30) as response:

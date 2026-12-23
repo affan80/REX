@@ -13,17 +13,17 @@ import { describe, it } from "node:test";
 
 import { RexApiError, RexClient } from "../src/index.ts";
 
-const URL_ = process.env.REX_CONF_URL;
+const confUrl = process.env.REX_CONF_URL;
 const TOKEN_A = process.env.REX_CONF_TOKEN_A ?? "";
 const TOKEN_B = process.env.REX_CONF_TOKEN_B ?? "";
 const PROJECT_A = process.env.REX_CONF_PROJECT_A ?? "";
 const PROJECT_B = process.env.REX_CONF_PROJECT_B ?? "";
 
-const configured = Boolean(URL_ && TOKEN_A && TOKEN_B && PROJECT_A && PROJECT_B);
+const configured = Boolean(confUrl && TOKEN_A && TOKEN_B && PROJECT_A && PROJECT_B);
 
 function clientFor(token: string): RexClient {
   return new RexClient({
-    baseUrl: URL_ ?? "http://127.0.0.1:9",
+    baseUrl: confUrl ?? "http://127.0.0.1:9",
     authenticate: async () => ({ authorization: `Bearer ${token}` }),
   });
 }
@@ -55,7 +55,7 @@ describe("authz conformance (TypeScript SDK)", () => {
   });
 
   it("a missing or unknown token is unauthorized", { skip: !configured }, async () => {
-    const anonymous = new RexClient({ baseUrl: URL_ ?? "http://127.0.0.1:9" });
+    const anonymous = new RexClient({ baseUrl: confUrl ?? "http://127.0.0.1:9" });
     await assert.rejects(
       anonymous.notesList({ project_id: PROJECT_A }, { limit: 50 }),
       (error: unknown): error is RexApiError => {
@@ -92,7 +92,7 @@ describe("authz conformance (TypeScript SDK)", () => {
 
   it("browser headers change nothing: Origin and cookies are not credentials", { skip: !configured }, async () => {
     const client = new RexClient({
-      baseUrl: URL_ ?? "http://127.0.0.1:9",
+      baseUrl: confUrl ?? "http://127.0.0.1:9",
       authenticate: async () => ({
         authorization: `Bearer ${TOKEN_B}`,
         origin: "http://localhost:3000",
