@@ -13,13 +13,28 @@ import uuid
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
+import asyncpg
 import httpx
 from fastapi import Request
 from rex_api.app import create_api
 from rex_api.settings import ApiSettings
 from rex_service_kit.broker import InMemoryBroker
 
-from conftest import owner_fetch
+
+async def owner_fetch(database: dict[str, str], sql: str, *args: object) -> list[asyncpg.Record]:
+    """Run one statement as the database owner (RLS bypasses only for seeding)."""
+    connection = await asyncpg.connect(
+        host=database["REX_POSTGRES_HOST"],
+        port=int(database["REX_POSTGRES_PORT"]),
+        user=database["REX_POSTGRES_USER"],
+        password=database["REX_POSTGRES_PASSWORD"],
+        database=database["REX_POSTGRES_DB"],
+    )
+    try:
+        return await connection.fetch(sql, *args)
+    finally:
+        await connection.close()
+
 
 Case = Callable[[httpx.AsyncClient], Awaitable[None]]
 P1, P2 = uuid.uuid4(), uuid.uuid4()

@@ -19,7 +19,7 @@ from rex_api.settings import ApiSettings
 
 def _settings(database: dict[str, str], *, guard: bool) -> ApiSettings:
     return ApiSettings(
-        environment="production",
+        environment="prod",
         postgres_host=database["REX_POSTGRES_HOST"],
         postgres_port=int(database["REX_POSTGRES_PORT"]),
         postgres_user=database["REX_POSTGRES_USER"],
