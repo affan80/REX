@@ -28,9 +28,12 @@ the broker uses standard TLS, not bespoke signing).
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -53,6 +56,30 @@ def validate_envelope(envelope: EventEnvelope) -> None:
     """Raise ``ValueError`` if the envelope's type is not a versioned event name (``rex.*.vN``)."""
     if not re.match(r"^rex(\.[a-z][a-z0-9_]*)+\.v[1-9][0-9]*$", envelope.type):
         raise ValueError(f"event type {envelope.type!r} must end in .vN (a major version)")
+
+
+def dead_letter_record(message: Message, error: BaseException | None) -> bytes:
+    """Build the dead-letter reference record (issue #267): never the payload.
+
+    A handler failure used to re-broadcast the full raw payload to
+    ``events.dead-letter.<project>`` — re-publishing malformed or attacker-controlled
+    input project-wide. The record now carries only what an operator needs to find the
+    message again: subject, idempotency key, error class, payload size and sha-256.
+    The bytes themselves stay in the original stream (the JetStream message is retained
+    until the stream limit; the record is the pointer, not a copy).
+    """
+    return json.dumps(
+        {
+            "subject": message.subject,
+            "key": message.key,
+            "project_id": str(message.project_id),
+            "error": type(error).__name__ if error is not None else None,
+            "payload_sha256": hashlib.sha256(message.payload).hexdigest(),
+            "payload_size": len(message.payload),
+            "occurred_at": datetime.now(tz=UTC).isoformat(),
+        },
+        sort_keys=True,
+    ).encode("utf-8")
 
 
 @dataclass(frozen=True)
@@ -157,9 +184,16 @@ class InMemoryBroker:
             self._pending.discard(message.key)
 
     async def dead_letter(self, message: Message, reason: str) -> None:
+        """Record a dead-letter *reference* (issue #267): subject, key, hashes — not the payload."""
         async with self._lock:
             self._pending.discard(message.key)
-            self._dead_letters.append((message, reason))
+            record = Message(
+                subject=f"events.dead-letter.{message.project_id}",
+                payload=dead_letter_record(message, None),
+                key=f"dead-{message.key}",
+                project_id=message.project_id,
+            )
+            self._dead_letters.append((record, reason))
 
     @property
     def dead_letters(self) -> list[tuple[Message, str]]:
