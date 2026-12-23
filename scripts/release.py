@@ -18,6 +18,12 @@ CONVENTIONAL = re.compile(
     r"(?:\(([a-z0-9][a-z0-9._/-]*)\))?(!)?: (.+)$"
 )
 API_VERSION = re.compile(r'^API_VERSION\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"(?:\s*#.*)?$', re.MULTILINE)
+# The subject of the repository's single pre-policy bootstrap commit (issue #100).
+# It predates the conventional-commit policy and is exempt from the changelog
+# parser by name; any later non-conventional subject still fails the release.
+BOOTSTRAP_SUBJECTS = frozenset({"first commit"})
+
+
 CATEGORIES = {
     "feat": "Added",
     "fix": "Fixed",
@@ -74,7 +80,15 @@ def commit_records(root: Path, tag: str) -> list[tuple[str, str]]:
     previous = [name for version, name in tags if version < current]
     previous_tag = max(previous, key=lambda name: parse_version(name)) if previous else None
     revision = f"{previous_tag}..HEAD" if previous_tag else "HEAD"
-    raw = git(root, "log", "--format=%s%x1f%b%x1e", revision)
+    # Merge commits are structural, not changelog entries: the dev→main
+    # promotion lands as `Merge dev into main` (issue #100), and `git log` on
+    # main walks both parents. The same exemption check_commit_msg.py gives
+    # generated subjects. The repository's single bootstrap commit predates
+    # the conventional-commit policy (it is named `first commit`), so it is
+    # exempt by name; anything else non-conventional still fails the release.
+    raw = git(root, "log", "--no-merges", "--format=%s%x1f%b%x1e", revision)
+    generated = re.compile(r"(?:Merge (?:branch|pull request|remote-tracking branch|tag) |Revert \").*")
+    bootstrap = git(root, "log", "--max-parents=0", "--format=%s").strip()
     records = []
     for record in raw.split("\x1e"):
         record = record.strip("\n")
@@ -83,7 +97,10 @@ def commit_records(root: Path, tag: str) -> list[tuple[str, str]]:
         subject, separator, body = record.partition("\x1f")
         if not separator:
             raise ReleaseError("REL-LOG could not parse git log output")
-        records.append((subject.strip(), body.strip()))
+        subject = subject.strip()
+        if generated.fullmatch(subject) or (subject == bootstrap and subject in BOOTSTRAP_SUBJECTS):
+            continue
+        records.append((subject, body.strip()))
     return records
 
 
