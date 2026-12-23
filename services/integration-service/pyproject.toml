@@ -1,0 +1,14 @@
+[project]
+name = "rex-integration-service"
+version = "0.1.0"
+description = "REX integration service: gateway-gated outbound webhooks and ticketing (issue #92)."
+license = "Apache-2.0"
+requires-python = "==3.15.*"
+dependencies = ["rex-service-kit"]
+
+[tool.uv.sources]
+rex-service-kit = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.15"]
+build-backend = "uv_build"
