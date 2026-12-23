@@ -62,7 +62,9 @@ func TestAuthzConformance(t *testing.T) {
 	client := New(baseURL, tokenA)
 
 	// The generated Client performs the same operations every other client
-	// performs: create + read inside the token's own project.
+	// performs: create + read inside the token's own project. Token B also
+	// creates one in its own project, for the RLS leg (a foreign note id read
+	// through token A's own project path must be hidden, not leaked).
 	created, err := client.CreateNote(projectA, strings.NewReader(`{"body":"go-conformance"}`))
 	if err != nil {
 		t.Fatalf("create note request failed: %v", err)
@@ -95,6 +97,16 @@ func TestAuthzConformance(t *testing.T) {
 	if !strings.Contains(string(listed), note.ID) {
 		t.Fatalf("the list does not contain the created note: %s", listed)
 	}
+	foreignCreated, err := New(baseURL, tokenB).CreateNote(projectB, strings.NewReader(`{"body":"go-conformance-foreign"}`))
+	if err != nil {
+		t.Fatalf("foreign create request failed: %v", err)
+	}
+	var foreignNote struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(foreignCreated, &foreignNote); err != nil {
+		t.Fatalf("foreign create: %v (body %s)", err, foreignCreated)
+	}
 
 	// One enforcement point: the same matrix, asserted through the transport.
 	cases := []struct {
@@ -109,6 +121,7 @@ func TestAuthzConformance(t *testing.T) {
 		{"foreign project forbidden", tokenA, "GET", "/v1/projects/" + projectB + "/notes", 403, "forbidden"},
 		{"foreign project create forbidden", tokenA, "POST", "/v1/projects/" + projectB + "/notes", 403, "forbidden"},
 		{"foreign note read forbidden", tokenB, "GET", "/v1/projects/" + projectA + "/notes/" + note.ID, 403, "forbidden"},
+		{"foreign note id hidden by rls", tokenA, "GET", "/v1/projects/" + projectA + "/notes/" + foreignNote.ID, 404, "not_found"},
 		{"no token unauthorized", "", "GET", "/v1/projects/" + projectA + "/notes", 401, "unauthorized"},
 		{"unknown token unauthorized", "not-a-real-token", "GET", "/v1/projects/" + projectA + "/notes", 401, "unauthorized"},
 		{"browser headers are not credentials", tokenB, "GET", "/v1/projects/" + projectA + "/notes", 403, "forbidden"},

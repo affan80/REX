@@ -62,6 +62,7 @@ REFERENCE: dict[str, tuple[int, str]] = {
     "read_own_note": (200, ""),
     "list_own_project": (200, ""),
     "read_foreign_note": (403, "forbidden"),
+    "read_foreign_note_id_via_own_scope": (404, "not_found"),
     "list_foreign_project": (403, "forbidden"),
     "create_foreign_project": (403, "forbidden"),
     "list_no_token": (401, "unauthorized"),
@@ -239,11 +240,21 @@ def raw_matrix(api_url: str) -> dict[str, tuple[int, str]]:
     assert created == (201, ""), f"the reference allow path must succeed: {created}"
     note_id = http("GET", f"{api_url}/v1/projects/{PROJECT_A}/notes", headers={"Authorization": f"Bearer {TOKEN_A}"})
     note = note_id["body"]["items"][0]["id"]
+    # a note that lives in the OTHER project, for the RLS leg: token B creates
+    # it in its own project; token A then tries to read that id through its own
+    # project's path — row-level security hides it (404, not a leak)
+    foreign_created = outcome("POST", f"/v1/projects/{PROJECT_B}/notes", token=TOKEN_B)
+    assert foreign_created == (201, ""), f"the foreign allow path must succeed: {foreign_created}"
+    foreign_list = http(
+        "GET", f"{api_url}/v1/projects/{PROJECT_B}/notes", headers={"Authorization": f"Bearer {TOKEN_B}"}
+    )
+    foreign_note = foreign_list["body"]["items"][0]["id"]
     return {
         "create_own_project": created,
         "read_own_note": outcome("GET", f"/v1/projects/{PROJECT_A}/notes/{note}"),
         "list_own_project": outcome("GET", f"/v1/projects/{PROJECT_A}/notes"),
         "read_foreign_note": outcome("GET", f"/v1/projects/{PROJECT_A}/notes/{note}", token=TOKEN_B),
+        "read_foreign_note_id_via_own_scope": outcome("GET", f"/v1/projects/{PROJECT_A}/notes/{foreign_note}"),
         "list_foreign_project": outcome("GET", f"/v1/projects/{PROJECT_B}/notes"),
         "create_foreign_project": outcome("POST", f"/v1/projects/{PROJECT_B}/notes"),
         "list_no_token": outcome("GET", f"/v1/projects/{PROJECT_A}/notes", token=None),
@@ -292,6 +303,14 @@ def sdk_matrix(api_url: str) -> dict[str, tuple[int, str]]:
     )
     # the deny matrix, exactly as the raw API produces it
     expect("read_foreign_note", (403, "forbidden"), lambda: client_for(TOKEN_B).notes_read(PROJECT_A, note_id))
+    # the RLS leg: a note id that lives in the other project, read through
+    # this token's own project path, is hidden (404, not a leak)
+    foreign_note_id = client_for(TOKEN_B).notes_create(PROJECT_B, "sdk-conformance-foreign").id
+    expect(
+        "read_foreign_note_id_via_own_scope",
+        (404, "not_found"),
+        lambda: client_for(TOKEN_A).notes_read(PROJECT_A, foreign_note_id),
+    )
     expect("list_foreign_project", (403, "forbidden"), lambda: client_for(TOKEN_A).notes_list(PROJECT_B))
     expect("create_foreign_project", (403, "forbidden"), lambda: client_for(TOKEN_A).notes_create(PROJECT_B, "x"))
     expect("list_no_token", (401, "unauthorized"), lambda: client_for(None).notes_list(PROJECT_A))

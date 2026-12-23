@@ -79,12 +79,28 @@ describe("authz conformance (TypeScript SDK)", () => {
   it("reading a foreign project's note id is forbidden, not leaked", { skip: !configured }, async () => {
     const client = clientFor(TOKEN_B);
     const note = await clientFor(TOKEN_A).notesCreate({ project_id: PROJECT_A }, { body: "private" });
+    // token B on project A's path: the authorizer denies before any query
     await assert.rejects(
-      client.notesRead({ project_id: PROJECT_B, note_id: note.id }),
+      client.notesRead({ project_id: PROJECT_A, note_id: note.id }),
       (error: unknown): error is RexApiError => {
         assert.ok(error instanceof RexApiError);
         assert.equal(error.status, 403);
         assert.equal(error.code, "forbidden");
+        return true;
+      },
+    );
+  });
+
+  it("a foreign note id read through the token's own project path is hidden", { skip: !configured }, async () => {
+    // token B creates in its own project; token A then reads that id through
+    // project A's path — row-level security hides it (404, not a leak)
+    const foreignNote = await clientFor(TOKEN_B).notesCreate({ project_id: PROJECT_B }, { body: "theirs" });
+    await assert.rejects(
+      clientFor(TOKEN_A).notesRead({ project_id: PROJECT_A, note_id: foreignNote.id }),
+      (error: unknown): error is RexApiError => {
+        assert.ok(error instanceof RexApiError);
+        assert.equal(error.status, 404);
+        assert.equal(error.code, "not_found");
         return true;
       },
     );
