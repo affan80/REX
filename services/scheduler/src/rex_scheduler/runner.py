@@ -93,6 +93,7 @@ class SkeletonRunner:
         rules: bytes = b"",
         otel_endpoint: str | None = None,
         evidence_dsn: str = "",
+        allow_dev: bool = False,
     ) -> None:
         self._runtime = runtime
         self._signing_key = signing_key
@@ -104,6 +105,14 @@ class SkeletonRunner:
         self.rules = rules
         self._otel = otel_endpoint if otel_endpoint is not None else endpoint_from_env()
         self._evidence_dsn = evidence_dsn
+        # Issue #266: the runner re-verifies each permit before launching a job; the
+        # default is the production path. Dev key wiring (tests) opts in explicitly.
+        self._allow_dev = allow_dev
+        # Issue #263: per-artifact idempotency. A replayed `rex.artifact.stored.v1`
+        # envelope (fresh envelope id, same artifact) must not re-run the whole slice;
+        # the database's UNIQUE permit_jti (migration 0007) backs this up at rest.
+        self._analyzed: set[tuple[UUID, str]] = set()
+        self._analyzed_lock = asyncio.Lock()
 
     # --- broker handler --------------------------------------------------------------------------------
 
@@ -111,7 +120,8 @@ class SkeletonRunner:
         """Run the whole slice for one uploaded artifact, then persist evidence.
 
         Returns the evidence rows (the broker callback path ignores the return; the
-        walking-skeleton glue tests and the worker path consume it directly).
+        walking-skeleton glue tests and the worker path consume it directly). A repeated
+        (project_id, artifact_sha256) is a replay: skipped, returning no rows.
         """
         envelope = EventEnvelope.model_validate_json(message.payload)
         if envelope.type != ARTIFACT_STORED_EVENT:
@@ -121,6 +131,10 @@ class SkeletonRunner:
         parent_id = int(data.get("span_id") or 0) or None
         project_id = envelope.project_id
         sha256 = str(data["sha256"])
+        async with self._analyzed_lock:
+            if (project_id, sha256) in self._analyzed:
+                return []
+            self._analyzed.add((project_id, sha256))
         storage_key = str(data["storage_key"])
         # The artifact bytes come from object storage via the injected fetcher — the event
         # carries the address, never the payload.
@@ -210,7 +224,7 @@ class SkeletonRunner:
             lifetime_seconds=PERMIT_LIFETIME_SECONDS,
             now=now,
         )
-        claims = verify_permit(token, self._verifier_keys, now=now, allow_dev=True)
+        claims = verify_permit(token, self._verifier_keys, now=now, allow_dev=self._allow_dev)
 
         input_dir = self._work_root / job_id / "input"
         output_dir = self._work_root / job_id / "output"

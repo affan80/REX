@@ -84,7 +84,7 @@ def test_a_valid_permit_verifies(dev_signing_key, dev_verifier) -> None:
     """A freshly issued permit from a trusted key verifies successfully."""
     now = int(time.time())
     token = _issue_valid_permit(dev_signing_key, now=now)
-    claims = verify_permit(token, dev_verifier, now=now)
+    claims = verify_permit(token, dev_verifier, now=now, allow_dev=True)
     assert claims.job_id == JOB_ID
     assert claims.project_id == PROJECT_ID
     assert claims.artifact_sha256 == ARTIFACT_SHA256
@@ -110,7 +110,7 @@ def test_an_expired_permit_is_rejected(dev_signing_key, dev_verifier) -> None:
         now=now - 300,  # issued 5 minutes ago, expired 4 minutes ago (beyond 60s tolerance)
     )
     with pytest.raises(PermitError, match="expired|signature"):
-        verify_permit(token, dev_verifier, now=now)
+        verify_permit(token, dev_verifier, now=now, allow_dev=True)
 
 
 def test_a_permit_within_tolerance_is_accepted(dev_signing_key, dev_verifier) -> None:
@@ -126,7 +126,7 @@ def test_a_permit_within_tolerance_is_accepted(dev_signing_key, dev_verifier) ->
         lifetime_seconds=60,
         now=now - 90,  # issued 90s ago, 60s lifetime -> expired 30s ago (within tolerance)
     )
-    claims = verify_permit(token, dev_verifier, now=now)
+    claims = verify_permit(token, dev_verifier, now=now, allow_dev=True)
     assert claims.job_id == JOB_ID
 
 
@@ -142,7 +142,7 @@ def test_a_permit_with_an_old_key_epoch_is_rejected(dev_signing_key, dev_verifie
         public_key_to_verifier_key(generate_signing_key(key_epoch=2, issuer=DEV_ISSUER, kid="rex-dev-epoch-2"))
     ]
     with pytest.raises(PermitError, match="key_epoch|signature"):
-        verify_permit(token, rotated_verifier, now=now)
+        verify_permit(token, rotated_verifier, now=now, allow_dev=True)
 
 
 # --- criterion 1: forged permit refused -----------------------------------------------------
@@ -162,7 +162,7 @@ def test_a_forged_permit_is_rejected(dev_signing_key, dev_verifier) -> None:
         now=now,
     )
     with pytest.raises(PermitError, match="signature verification failed"):
-        verify_permit(token, dev_verifier, now=now)
+        verify_permit(token, dev_verifier, now=now, allow_dev=True)
 
 
 def test_a_tampered_token_is_rejected(dev_signing_key, dev_verifier) -> None:
@@ -175,7 +175,7 @@ def test_a_tampered_token_is_rejected(dev_signing_key, dev_verifier) -> None:
     if len(parts) >= 3:
         tampered = token[:-5] + ("A" if token[-5] != "A" else "B") + token[-4:]
         with pytest.raises(PermitError):
-            verify_permit(tampered, dev_verifier, now=now)
+            verify_permit(tampered, dev_verifier, now=now, allow_dev=True)
 
 
 # --- criterion 2: strict verification (condition 11) ----------------------------------------
@@ -227,7 +227,7 @@ def test_a_permit_issued_in_the_future_is_rejected(dev_signing_key, dev_verifier
         now=now + 120,  # issued 2 minutes in the future (beyond 60s tolerance)
     )
     with pytest.raises(PermitError, match="future"):
-        verify_permit(token, dev_verifier, now=now)
+        verify_permit(token, dev_verifier, now=now, allow_dev=True)
 
 
 # --- condition 9: lifetime is 5 minutes ------------------------------------------------------
@@ -254,8 +254,8 @@ def test_every_permit_has_a_unique_jti(dev_signing_key, dev_verifier) -> None:
     now = int(time.time())
     token1 = _issue_valid_permit(dev_signing_key, now=now)
     token2 = _issue_valid_permit(dev_signing_key, now=now)
-    claims1 = verify_permit(token1, dev_verifier, now=now)
-    claims2 = verify_permit(token2, dev_verifier, now=now)
+    claims1 = verify_permit(token1, dev_verifier, now=now, allow_dev=True)
+    claims2 = verify_permit(token2, dev_verifier, now=now, allow_dev=True)
     assert claims1.jti != claims2.jti
 
 

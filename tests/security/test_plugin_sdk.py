@@ -56,7 +56,7 @@ def verified_claims(artifact: str = ARTIFACT, aud: str = "dynamic"):
         artifact_sha256=artifact,
         aud=aud,
     )
-    return verify_permit(token, [public_key_to_verifier_key(key)])
+    return verify_permit(token, [public_key_to_verifier_key(key)], allow_dev=True)
 
 
 # --- versioned plugin contract -------------------------------------------

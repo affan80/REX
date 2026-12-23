@@ -416,6 +416,7 @@ def _runner(broker: InMemoryBroker, work_root: Path, signing_key, launcher=None)
         EvidenceSigner.generate(),
         work_root=work_root,
         artifact_fetcher=lambda key: _FAKE_ARTIFACTS[key],
+        allow_dev=True,  # the glue tests use ephemeral dev keys (issue #266)
     )
 
 
