@@ -1,10 +1,18 @@
 """Who may touch a project. Identity (#3) and the policy engine (#7) are undecided, so this is an interface.
 
 Deny by default (hard rule 3): without a configured authorizer every project request is refused.
+
+``DevTokenAuthorizer`` is the dev identity stand-in (issue #262): bearer tokens bound to
+exactly one project each, configured as ``REX_DEV_TOKEN_BINDINGS`` (JSON token ->
+project uuid). It exists so the real API process can run with enforcement on before the
+OIDC identity lands; production deployments do not set the binding and stay with
+``DenyAll`` until the policy engine takes over.
 """
 
 from __future__ import annotations
 
+import json
+import os
 from typing import Protocol
 from uuid import UUID
 
@@ -18,5 +26,51 @@ class ProjectAuthorizer(Protocol):
 
 
 class DenyAll:
-    async def authorize(self, request: Request, project_id: UUID, action: str) -> None:
+    async def authorize(self, request: Request, project_id: UUID, action: str) -> None:  # noqa: ARG002
         raise ApiException(403, "forbidden", "You are not allowed to do that.")
+
+
+class DevTokenAuthorizer:
+    """Dev identity stand-in: bearer tokens bound to exactly one project.
+
+    Implements the ``ProjectAuthorizer`` protocol (deny by default, rule 3):
+    anything that is not a known bearer token for *this* project is refused
+    with the same status and error-code contract every client maps:
+
+    - ``Authorization: Bearer <known token>`` bound to the project -> allowed;
+    - missing header, wrong scheme, or unknown token -> 401 ``unauthorized``;
+    - a known token for another project -> 403 ``forbidden``.
+    """
+
+    def __init__(self, tokens: dict[str, str | list[str]]) -> None:
+        # A binding value is one project uuid, a list of them, or "*" (dev wildcard:
+        # this bearer token is trusted for any project — E2E harnesses that create a
+        # fresh project per test). Anything else is a configuration error.
+        self._projects: dict[str, list[UUID] | None] = {}
+        for token, value in tokens.items():
+            if value == "*":
+                self._projects[token] = None  # wildcard
+            elif isinstance(value, list):
+                self._projects[token] = [UUID(item) for item in value]
+            else:
+                self._projects[token] = [UUID(value)]
+
+    @classmethod
+    def from_env(cls, variable: str = "REX_DEV_TOKEN_BINDINGS") -> DevTokenAuthorizer | None:
+        """Build from a JSON environment variable; None when it is unset or empty."""
+        raw = os.environ.get(variable, "")
+        if not raw:
+            return None
+        return cls(json.loads(raw))
+
+    async def authorize(self, request: Request, project_id: UUID, action: str) -> None:  # noqa: ARG002
+        header = request.headers.get("authorization", "")
+        scheme, _, token = header.partition(" ")
+        if scheme.lower() != "bearer" or not token or token not in self._projects:
+            raise ApiException(401, "unauthorized", "Sign in to REX to use the API.")
+        allowed = self._projects[token]
+        if allowed is not None and project_id not in allowed:
+            raise ApiException(403, "forbidden", "You are not allowed to do that.")
+
+
+__all__ = ["DenyAll", "DevTokenAuthorizer", "ProjectAuthorizer"]

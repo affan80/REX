@@ -14,6 +14,11 @@ class ApiSettings(RexSettings):
     postgres_user: str = "rex_api_login"
     postgres_password: SecretStr = SecretStr("")
     postgres_db: str = "rex"
+    # Issue #247: when enabled, the readiness probe fails (so the container never goes
+    # healthy) if the configured database role is superuser or BYPASSRLS — either flag
+    # short-circuits every FORCE RLS policy. Production (k3s) sets this to 1; the dev
+    # compose stack connects as the bootstrap owner for migrations and stays off.
+    require_unprivileged_db_role: bool = False
 
     @property
     def database_url(self) -> URL:

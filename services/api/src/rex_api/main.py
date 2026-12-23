@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from rex_shared_config import configure_logging
 
 from rex_api.app import create_api
+from rex_api.authorization import DevTokenAuthorizer
 from rex_api.settings import ApiSettings
 
 
@@ -37,8 +38,13 @@ def create() -> FastAPI:
             os.environ.get("REX_S3_ACCESS_KEY", ""),
             os.environ.get("REX_S3_SECRET_KEY", ""),
         )
+    # Identity (#3) is not wired yet; a dev deployment may set REX_DEV_TOKEN_BINDINGS
+    # (JSON token -> project uuid) to run with the dev token authorizer (issue #262).
+    # Without it the API denies every project request (DenyAll) — the safe default.
+    authorizer = DevTokenAuthorizer.from_env()
     return create_api(
         settings,
+        authorizer,
         broker=broker,
         storage=storage,
         otel_endpoint=os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"),

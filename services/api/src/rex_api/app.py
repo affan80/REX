@@ -37,6 +37,25 @@ def create_api(
 
     async def database_ready() -> None:
         async with engine.connect() as connection:
+            if settings.require_unprivileged_db_role:
+                # Issue #247: a superuser or BYPASSRLS role short-circuits every FORCE RLS
+                # policy, so one SQL-injection or logic bug would read and write every
+                # project. Refuse to serve rather than run unprotected.
+                privileged = (
+                    await connection.execute(
+                        text(
+                            "SELECT coalesce(rolsuper, false) OR coalesce(rolbypassrls, false) "
+                            "FROM pg_roles WHERE rolname = current_user"
+                        )
+                    )
+                ).scalar()
+                if privileged:
+                    raise RuntimeError(
+                        "the API's database role must not be superuser or BYPASSRLS "
+                        "(issue #247): provision a member of the rex_api group role "
+                        "(NOSUPERUSER NOBYPASSRLS) or disable "
+                        "REX_REQUIRE_UNPRIVILEGED_DB_ROLE consciously"
+                    )
             await connection.execute(text("SELECT 1"))
 
     app = create_app(
@@ -47,5 +66,7 @@ def create_api(
     )
     app.include_router(notes_router(engine, authorizer or DenyAll()))
     if broker is not None and storage is not None:
-        app.include_router(artifacts_router(engine, broker, storage, otel_endpoint=otel_endpoint))
+        app.include_router(
+            artifacts_router(engine, broker, storage, authorizer or DenyAll(), otel_endpoint=otel_endpoint)
+        )
     return app
