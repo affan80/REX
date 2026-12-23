@@ -112,7 +112,7 @@ def test_the_documented_login_role_can_use_every_granted_table(database) -> None
                 database=database["REX_POSTGRES_DB"],
             )
             project = "00000000-0000-4000-8000-0000000000c3"
-            await connection.execute("SELECT set_config('rex.project_id', $1, true)", project)
+            await connection.execute("SELECT set_config('rex.project_id', $1, false)", project)
             # evidence: insert + select
             await connection.execute(
                 "INSERT INTO api.evidence (evidence_id, project_id, permit_jti, artifact_sha256, tool_name, "
