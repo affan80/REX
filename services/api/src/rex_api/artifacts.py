@@ -30,6 +30,8 @@ from rex_service_kit.telemetry import endpoint_from_env, new_span_id, new_trace_
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from rex_api.authorization import ProjectAuthorizer
+
 ARTIFACT_STORED_EVENT = "rex.artifact.stored.v1"
 UPLOAD_TIMEOUT_SECONDS = 3600  # 2 GB over a slow LAN; the cap, not a watch-dog, is the limit
 
@@ -79,11 +81,20 @@ class SpooledBody:
         return gen()
 
 
-def artifacts_router(engine: AsyncEngine, broker: Publisher, storage, otel_endpoint: str | None = None) -> APIRouter:
+def artifacts_router(
+    engine: AsyncEngine,
+    broker: Publisher,
+    storage,
+    authorizer: ProjectAuthorizer,
+    otel_endpoint: str | None = None,
+) -> APIRouter:
     """The artifact upload + evidence view routes.
 
     ``storage`` is a StreamingStorage (the real S3Storage in prod); ``broker`` is the
-    real NatsBroker in prod and the in-memory fake in tests.
+    real NatsBroker in prod and the in-memory fake in tests. ``authorizer`` is the same
+    ``ProjectAuthorizer`` the notes routes use (issue #262): a request that is not
+    authenticated or not allowed is refused before the body is read, before storage and
+    the broker are touched, and before any database statement runs.
     """
 
     router = APIRouter(tags=["artifacts"])
@@ -96,6 +107,7 @@ def artifacts_router(engine: AsyncEngine, broker: Publisher, storage, otel_endpo
         summary="Upload an artifact (streamed, 2 GB cap, SHA-256 on the stream)",
     )
     async def upload_artifact(project_id: UUID, request: Request) -> object:
+        await authorizer.authorize(request, project_id, "artifact.ingest")
         artifact_id = request.headers.get("x-rex-artifact-id") or request.query_params.get("artifact_id")
         if not artifact_id:
             return JSONResponse(status_code=400, content={"detail": "the x-rex-artifact-id header is required"})
@@ -167,7 +179,8 @@ def artifacts_router(engine: AsyncEngine, broker: Publisher, storage, otel_endpo
         name="list_evidence",
         summary="The project's signed evidence records, oldest last",
     )
-    async def list_evidence(project_id: UUID) -> list[EvidenceOut]:
+    async def list_evidence(project_id: UUID, request: Request) -> list[EvidenceOut]:
+        await authorizer.authorize(request, project_id, "evidence.read")
         async with engine.connect() as connection:
             async with connection.begin():
                 async with project_scope(connection, project_id) as scoped:

@@ -211,11 +211,18 @@ class _FakeStorage:
         return key in self.stored
 
 
+class _AllowAll:
+    """The glue tests exercise upload mechanics, not authorization (issue #262)."""
+
+    async def authorize(self, request, project_id, action) -> None:  # noqa: ARG002
+        return None
+
+
 def _make_app(broker: InMemoryBroker, storage: _FakeStorage):
     settings = ApiSettings(
         postgres_host="127.0.0.1", postgres_port=1, postgres_user="u", postgres_password="p", postgres_db="d"
     )
-    return create_api(settings, broker=broker, storage=storage)
+    return create_api(settings, _AllowAll(), broker=broker, storage=storage)
 
 
 def test_upload_artifact_publishes_the_stored_event() -> None:
