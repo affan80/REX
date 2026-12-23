@@ -67,7 +67,7 @@ def claims_for(project: UUID = PROJECT_A):
         artifact_sha256="ab" * 32,
         aud="analysis",
     )
-    return verify_permit(token, [public_key_to_verifier_key(key)])
+    return verify_permit(token, [public_key_to_verifier_key(key)], allow_dev=True)
 
 
 # --- outbound only via the PC 3 gateway -------------------------------------

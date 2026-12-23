@@ -56,6 +56,12 @@ docker_tests = pytest.mark.skipif(
 PROJECT_ID = "00000000-0000-4000-8000-000000000077"
 API_PORT_NAME = "REX_API_PORT"
 
+# Issue #262: the API's front door demands authorization now. The E2E runs the real
+# production entrypoint with the dev token authorizer (REX_DEV_TOKEN_BINDINGS) and
+# sends the bound bearer token on every project-scoped call.
+E2E_TOKEN = "e2e-walking-skeleton-token"
+E2E_AUTH = {"Authorization": f"Bearer {E2E_TOKEN}"}
+
 
 def new_project() -> str:
     """A fresh project per test: JetStream consumers must not share delivery state."""
@@ -133,6 +139,7 @@ class SkeletonStack:
             "REX_S3_ACCESS_KEY": creds["REX_S3_ACCESS_KEY"],
             "REX_S3_SECRET_KEY": creds["REX_S3_SECRET_KEY"],
             "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{self.ports['REX_OTLP_HTTP_PORT']}",
+            "REX_DEV_TOKEN_BINDINGS": json.dumps({E2E_TOKEN: str(self.project)}),
         }
         # uvicorn's output goes to a file, not a pipe: a failing request must be diagnosable
         # (the error contract masks the traceback, so the assert messages append this log).
@@ -263,7 +270,7 @@ def test_upload_round_trip_reaches_broker_and_storage(skeleton: SkeletonStack) -
         "POST",
         f"{skeleton.api_url()}/v1/projects/{project}/artifacts",
         elf,
-        {"x-rex-artifact-id": "skeleton-elf", "Content-Type": "application/octet-stream"},
+        {"x-rex-artifact-id": "skeleton-elf", "Content-Type": "application/octet-stream", **E2E_AUTH},
     )
     assert status == 201, f"{body}\n--- api log ---\n{skeleton.api_log()}"
     uploaded = json.loads(body)
@@ -279,7 +286,7 @@ def test_upload_round_trip_reaches_broker_and_storage(skeleton: SkeletonStack) -
     assert events and events[0]["data"]["sha256"] == uploaded["sha256"]
 
     # The evidence endpoint answers (empty until the analysis runner signs records).
-    status, body = http("GET", f"{skeleton.api_url()}/v1/projects/{project}/evidence")
+    status, body = http("GET", f"{skeleton.api_url()}/v1/projects/{project}/evidence", None, E2E_AUTH)
     assert status == 200 and json.loads(body) == []
 
 
@@ -351,6 +358,7 @@ async def _full_slice(
         work_root=work_root,
         artifact_fetcher=lambda key: asyncio.run(s3.get_object("rex-quarantine", key)),
         otel_endpoint=otlp,
+        allow_dev=True,  # the E2E uses ephemeral dev keys (issue #266)
         evidence_dsn=(
             f"postgresql://{creds['REX_POSTGRES_USER']}:{creds['REX_POSTGRES_PASSWORD']}"
             f"@127.0.0.1:{skeleton.ports['REX_POSTGRES_PORT']}/{creds['REX_POSTGRES_DB']}"
@@ -368,7 +376,7 @@ async def _full_slice(
         "POST",
         f"{skeleton.api_url()}/v1/projects/{project}/artifacts",
         zip_bytes,
-        {"x-rex-artifact-id": "skeleton-zip", "Content-Type": "application/octet-stream"},
+        {"x-rex-artifact-id": "skeleton-zip", "Content-Type": "application/octet-stream", **E2E_AUTH},
     )
     assert status == 201, f"{body}\n--- api log ---\n{skeleton.api_log()}"
 
@@ -376,7 +384,9 @@ async def _full_slice(
     evidence: list[dict] = []
     deadline = time.time() + 240
     while time.time() < deadline:
-        status, body = await asyncio.to_thread(http, "GET", f"{skeleton.api_url()}/v1/projects/{project}/evidence")
+        status, body = await asyncio.to_thread(
+            http, "GET", f"{skeleton.api_url()}/v1/projects/{project}/evidence", None, E2E_AUTH
+        )
         if status == 200:
             evidence = json.loads(body)
             if len(evidence) >= 2:

@@ -259,9 +259,12 @@ def verify_target_scope(
             raise TargetScopeError("scope window has closed", code="SCOPE-EXPIRED")
 
         key_epoch = int(message["key_epoch"])
-        if key_epoch < matched_key.key_epoch:
+        # Issue #250: the claim must equal the epoch of the key whose signature verified.
+        # A `>=` check let a stolen old-epoch key mint scopes claiming any newer epoch
+        # during a rotation grace window.
+        if key_epoch != matched_key.key_epoch:
             raise TargetScopeError(
-                f"scope key_epoch {key_epoch} is older than pinned {matched_key.key_epoch}",
+                f"scope key_epoch {key_epoch} does not match the pinned key's epoch {matched_key.key_epoch}",
                 code="SCOPE-WRONG-EPOCH",
             )
 
