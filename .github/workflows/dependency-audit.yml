@@ -1,0 +1,32 @@
+name: Dependency audit
+
+# New vulnerabilities are published every day, whether or not our code changed. This re-checks the locked
+# dependencies on the default branch once a week and on demand; a failure shows up in the Actions tab and
+# notifies whoever owns the workflow. The same scan runs on every pull request and push in ci.yml.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependency-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Known vulnerabilities in locked dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install osv-scanner
+        run: python3 scripts/osv_scanner.py install
+      - name: Check the locked dependencies
+        run: python3 scripts/osv_scanner.py scan

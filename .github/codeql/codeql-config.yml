@@ -1,0 +1,24 @@
+# CodeQL configuration for REX (issue #25).
+#
+# Scans the product code paths (services, packages, workers, apps) and skips tests, docs,
+# generated code, and vendor directories. The query suite is set to `security-extended` in
+# the workflow's init step (not here) — REX's threat model is security-focused, not style-focused.
+
+name: "REX CodeQL Config"
+
+paths:
+  - services
+  - packages
+  - workers
+  - apps
+
+paths-ignore:
+  - "**/node_modules"
+  - "**/__pycache__"
+  - "**/.venv"
+  - "**/*.min.js"
+  - "packages/contracts/examples"
+  - "packages/contracts/src/generated"
+  - "packages/typescript-sdk/src/generated"
+  - "**/tests"
+  - "**/test"

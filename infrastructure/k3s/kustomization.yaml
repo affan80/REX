@@ -1,0 +1,35 @@
+# REX on k3s — the 3-PC lab deployment (issue #97, ADR-0020 proposal).
+#
+# Apply from the repository root:
+#   kubectl apply -k infrastructure/k3s
+#
+# Node placement (ADR-0020):
+#   PC 1 — control plane + state stores + API (rex-control: no tolerations, lands only on PC 1
+#          because PC 2/PC 3 carry taints).
+#   PC 2 — tainted agent (rex-worker=dedicated:NoSchedule); runs the sandbox worker runtime as a
+#          host service (ADR-0016), not a pod: the launcher needs the host Docker socket, which
+#          pod security forbids.
+#   PC 3 — tainted agent (rex-gateway=dedicated:NoSchedule); hosts the future gateway (#56) and
+#          the ADR-0018 WireGuard termination on the host, outside the cluster.
+#
+# Secrets (rule 9): every credential is a secretKeyRef; nothing literal lives in these files.
+# docs/operations/k3s-install.md documents creating them from the generated .env and sealing them
+# (ADR-0015) once sealed-secrets is installed.
+#
+# Third-party images are pinned by digest, the same digests as infrastructure/compose/compose.yaml,
+# so dev and the lab run identical bits (rule 14). First-party images come from ghcr.io/affan80/*
+# built and signed by .github/workflows/containers.yml; the dev tag is what the lab tracks, and
+# releases (#31) pin digests here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespaces.yaml
+  - rex-control/postgres.yaml
+  - rex-control/valkey.yaml
+  - rex-control/versitygw.yaml
+  - rex-control/nats.yaml
+  - rex-control/otel-collector.yaml
+  - rex-control/api.yaml
+  - rex-control/netpol.yaml
+  - rex-workers/netpol.yaml
+  - rex-gateway/netpol.yaml

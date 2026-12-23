@@ -1,0 +1,16 @@
+[project]
+name = "rex-analysis-worker"
+version = "0.1.0"
+description = "REX analysis worker entrypoint: runs one tool job inside the sandbox (issue #54)."
+license = "Apache-2.0"
+requires-python = "==3.15.*"
+dependencies = []
+
+[project.scripts]
+rex-identify = "rex_analysis_worker.identify:main"
+rex-extract = "rex_analysis_worker.extraction:main"
+rex-tool = "rex_analysis_worker.tool_runner:main"
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.15"]
+build-backend = "uv_build"

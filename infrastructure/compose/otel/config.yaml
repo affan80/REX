@@ -1,0 +1,36 @@
+# OpenTelemetry Collector for local development: receive OTLP, print a summary.
+# Real exporters (tracing and metrics backends) come with the observability stack (#96).
+# The Prometheus exporter is added when the full observability stack (Prometheus,
+# Grafana, Loki) is always running; for now the debug exporter is safe and does not
+# crash when the observability services are not started.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+exporters:
+  debug:
+    # detailed: the dev stack's trace assertion (walking skeleton #77) reads span names
+    # from the collector log; basic prints batch counts only.
+    verbosity: detailed
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp]
+      exporters: [debug]
+    logs:
+      receivers: [otlp]
+      exporters: [debug]

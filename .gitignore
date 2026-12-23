@@ -1,0 +1,47 @@
+# Secrets and local settings (hard rule 9). Names only in .env.example.
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+CLAUDE.local.md
+.claude/worktrees/
+
+# Samples and quarantined artifacts must never be committed (CONTRIBUTING section 7).
+.rex-samples/
+quarantine/
+samples/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# Tools downloaded by scripts (checksum-verified)
+.tools/
+
+# Test and coverage output
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Node
+node_modules/
+dist/
+build/
+.next/
+# Generated per-checkout: next build writes next-env.d.ts, tsc the incremental cache,
+# playwright its test-results (issue #30's browser E2E).
+apps/web/next-env.d.ts
+*.tsbuildinfo
+test-results/
+coverage/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/

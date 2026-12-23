@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/readonly",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_MCP_TOKEN}"
+      }
+    },
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@0.0.86"]
+    },
+    "postgres": {
+      "command": "uv",
+      "args": ["run", "python", "scripts/dev_postgres_mcp.py", "--read-only"],
+      "env": {
+        "REX_POSTGRES_HOST": "127.0.0.1",
+        "REX_POSTGRES_PORT": "${REX_POSTGRES_PORT}",
+        "REX_POSTGRES_DB": "${REX_POSTGRES_DB}",
+        "REX_POSTGRES_READONLY_USER": "${REX_POSTGRES_READONLY_USER}",
+        "REX_POSTGRES_READONLY_PASSWORD": "${REX_POSTGRES_READONLY_PASSWORD}"
+      }
+    }
+  }
+}

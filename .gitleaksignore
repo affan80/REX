@@ -1,0 +1,11 @@
+# Known false positives in history that cannot be rewritten. Each line is ONE exact finding:
+# <commit>:<file>:<rule>:<line>. No paths, no patterns. tests/security/test_secret_scanning.py checks the
+# format and that every entry has a reason. Do not add a real secret here: rotate it instead (CONTRIBUTING §7).
+
+# Prose in the dev-stack commit that the generic rule mistook for an assignment (a description of the services).
+# Reworded in the current tree; the old text remains in this commit.
+634c416f773792e4b08a822122b9b39cde9f51d8:CONTRIBUTING.md:generic-api-key:116
+634c416f773792e4b08a822122b9b39cde9f51d8:justfile:generic-api-key:55
+
+# A test string shaped like a PEM block (runtime-generated test data, no secret). Rebuilt from parts in the current tree.
+eb78f6f25e38f544e4daa6e58c934a19035ef391:tests/security/test_logging_hardening.py:private-key:84

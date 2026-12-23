@@ -1,0 +1,7 @@
+# squawk (migration lint) settings for scripts/check_migrations.py (#134). See database/README.md.
+pg_version = "18.0"
+# rex-migrate wraps each migration in a transaction, unless the file starts with `-- rex:no-transaction`
+# (scripts/check_migrations.py lints those without this assumption).
+assume_in_transaction = true
+# rex-migrate itself sets lock_timeout = 5s and statement_timeout = 5min before every migration.
+excluded_rules = ["require-lock-timeout", "require-statement-timeout"]

@@ -1,0 +1,35 @@
+# REX hard-rule 2: the API never parses or executes untrusted content. Parsing happens only in
+# sandboxed workers (CLAUDE.md). This rule flags the high-risk parsing and execution primitives
+# (subprocess, archives, pickle, XML) anywhere under services/api/, where they must not appear.
+# JSON parsing of trusted request bodies is handled by FastAPI and is not in scope.
+
+rules:
+  - id: rex-api-no-untrusted-parsing
+    message: >
+      Hard rule 2: the API never parses or executes untrusted content.
+      Parsing happens only in sandboxed workers. Remove subprocess, archive
+      (tarfile/zipfile), pickle, or XML parsing from services/api.
+    languages: [python]
+    severity: ERROR
+    paths:
+      include:
+        - "services/api/**"
+    patterns:
+      - pattern-either:
+          - pattern: subprocess.run(...)
+          - pattern: subprocess.Popen(...)
+          - pattern: subprocess.call(...)
+          - pattern: subprocess.check_call(...)
+          - pattern: subprocess.check_output(...)
+          - pattern: os.system(...)
+          - pattern: os.popen(...)
+          - pattern: tarfile.open(...)
+          - pattern: tarfile.TarFile(...)
+          - pattern: zipfile.ZipFile(...)
+          - pattern: pickle.load(...)
+          - pattern: pickle.loads(...)
+          - pattern: xml.etree.ElementTree.parse(...)
+          - pattern: xml.etree.ElementTree.fromstring(...)
+          - pattern: xml.sax.parse(...)
+          - pattern: lxml.etree.parse(...)
+          - pattern: lxml.etree.fromstring(...)

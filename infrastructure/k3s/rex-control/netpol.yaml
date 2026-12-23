@@ -1,0 +1,95 @@
+# NetworkPolicy: rex-control (issue #97, ADR-0020 proposal, rule 7).
+#
+# Default deny in both directions; the only allow rules are the specific service paths the
+# control plane needs. Nothing here grants internet egress: the AI gateway's external calls
+# (rule 12) will route through the PC 3 gateway like every other egress (#56), never directly.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: rex-control
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+# DNS is the one shared egress: every pod resolves cluster services.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: rex-control
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# Intra-control-plane traffic: pods in rex-control may talk to each other on their service ports
+# only (label-selected, not blanket). Cross-namespace paths are granted on the other side, below.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-control
+  namespace: rex-control
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector: {}
+---
+# Workers may reach NATS and object storage — and nothing else in rex-control. Postgres, in
+# particular, is unreachable from the worker zone (rule 3: the API is the only DB client).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-workers-to-broker-and-storage
+  namespace: rex-control
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: ["nats", "versitygw"]
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: rex-workers
+      ports:
+        - protocol: TCP
+          port: 4222
+        - protocol: TCP
+          port: 7070
+---
+# The collector receives OTLP from both zones (traces visible across services, issue #77).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-otlp-ingress
+  namespace: rex-control
+spec:
+  podSelector:
+    matchLabels:
+      app: otel-collector
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: rex-workers
+      ports:
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318

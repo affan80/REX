@@ -1,0 +1,54 @@
+# Single source of truth for REX's dependency licence policy (issue #38).
+# Read directly by actions/dependency-review-action (config-file input, v5) and
+# by scripts/license_policy.py. Human-readable policy: docs/security/dependency-licenses.md
+# Changing this file needs an owner-approved PR; keep the policy doc in sync
+# (scripts/license_policy.py check fails on drift).
+
+# Fail pull requests that introduce vulnerabilities of this severity or higher.
+fail-on-severity: high
+
+# Owner-approved allowlist (2026-11-27). Canonical SPDX ids only (SPDX License List 3.29).
+allow-licenses:
+  - MIT
+  - MIT-0
+  - BSD-2-Clause
+  - BSD-3-Clause
+  - Apache-2.0
+  - ISC
+  - PSF-2.0
+  - 0BSD
+  - CC0-1.0
+  - Unlicense
+  - Zlib
+  - MPL-2.0
+
+# Per-package exceptions (package URLs), each documented in the policy doc with a
+# reason and an issue.
+allow-dependencies-licenses:
+  - pkg:docker/pgvector/pgvector@1.0.0-pg18
+  - pkg:npm/argparse@2.0.1
+  - pkg:pypi/semgrep@1.67.0
+  - pkg:github/hadolint/hadolint@v2.16.1
+  - pkg:docker/grafana/grafana@13.4.0
+  - pkg:docker/grafana/loki@3.7.11
+  - pkg:pypi/pycryptodomex@3.24.2
+  - pkg:npm/%40img/sharp-libvips-linux-x64@1.3.5
+  - pkg:npm/@img/sharp-libvips-darwin-arm64@1.3.5
+  - pkg:npm/@img/sharp-libvips-darwin-x64@1.3.5
+  - pkg:npm/@img/sharp-libvips-linux-arm@1.3.5
+  - pkg:npm/@img/sharp-libvips-linux-arm64@1.3.5
+  - pkg:npm/@img/sharp-libvips-linux-ppc64@1.3.5
+  - pkg:npm/@img/sharp-libvips-linux-riscv64@1.3.5
+  - pkg:npm/@img/sharp-libvips-linux-s390x@1.3.5
+  - pkg:npm/@img/sharp-libvips-linuxmusl-arm64@1.3.5
+  - pkg:npm/@img/sharp-libvips-linuxmusl-x64@1.3.5
+  - pkg:npm/@img/sharp-libvips-linux-x64@1.3.5
+  - pkg:npm/@img/sharp-wasm32@0.35.6
+  - pkg:npm/@img/sharp-win32-arm64@0.35.6
+  - pkg:npm/@img/sharp-win32-ia32@0.35.6
+  - pkg:npm/@img/sharp-win32-x64@0.35.6
+  - pkg:npm/caniuse-lite@1.0.30001832
+  - pkg:pypi/typing-extensions@4.16.0
+  - pkg:npm/%40apidevtools/json-schema-ref-parser@11.9.3
+  - pkg:npm/@apidevtools/json-schema-ref-parser@11.9.3
+  - pkg:pypi/license-expression@30.4.4

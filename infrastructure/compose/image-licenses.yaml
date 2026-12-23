@@ -1,0 +1,38 @@
+# Licence of every container image in compose.yaml, read from the project's own licence and recorded for the
+# exact version in use (issue #23, hard rule 14). scripts/check_licenses.py compares this with compose.yaml:
+# an image with no entry, an entry for another version, or an entry nobody uses fails the check, so updating an
+# image forces its licence to be read again. The licence must be allowed by the policy
+# (.github/dependency-review-config.yml) or covered by a documented exception.
+images:
+  - image: pgvector/pgvector
+    version: 1.0.0-pg18
+    license: PostgreSQL  # PostgreSQL itself and the pgvector extension both use the PostgreSQL Licence
+    source: https://github.com/pgvector/pgvector/blob/master/LICENSE and https://www.postgresql.org/about/licence/
+  - image: valkey/valkey
+    version: 9.2.2-alpine
+    license: BSD-3-Clause
+    source: https://github.com/valkey-io/valkey/blob/unstable/COPYING
+  - image: versity/versitygw
+    version: v1.12.0
+    license: Apache-2.0  # the gateway; the image is built on Alpine Linux (BusyBox, musl), as a separate base layer
+    source: https://github.com/versity/versitygw/blob/v1.12.0/LICENSE
+  - image: nats
+    version: 2.15.4-alpine
+    license: Apache-2.0  # NATS Server; the image is built on Alpine Linux (BusyBox, musl), as a separate base layer
+    source: https://github.com/nats-io/nats-server/blob/v2.15.4/LICENSE
+  - image: otel/opentelemetry-collector
+    version: 0.167.0
+    license: Apache-2.0
+    source: https://github.com/open-telemetry/opentelemetry-collector-releases/blob/main/LICENSE
+  - image: prom/prometheus
+    version: v3.17.0
+    license: Apache-2.0
+    source: https://github.com/prometheus/prometheus/blob/main/LICENSE
+  - image: grafana/grafana
+    version: 13.4.0
+    license: AGPL-3.0  # dev-tool exception: localhost-only dev stack, never linked or distributed (issue #96)
+    source: https://github.com/grafana/grafana/blob/main/LICENSE
+  - image: grafana/loki
+    version: 3.7.11
+    license: AGPL-3.0  # dev-tool exception: localhost-only dev stack, never linked or distributed (issue #96)
+    source: https://github.com/grafana/loki/blob/main/LICENSE

@@ -1,0 +1,100 @@
+"""Notes: the project-scoped example resource. Every statement runs inside `project_scope`, so row-level security,
+not this code, is what keeps projects apart; the explicit `project_id` filters are defence in depth."""
+
+from collections.abc import AsyncIterator
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict, Field
+from rex_service_kit import ApiException, error_responses, project_scope
+from rex_service_kit.pagination import DEFAULT_LIMIT, CursorQuery, LimitQuery, decode_cursor, page_of
+from sqlalchemy import Column, DateTime, MetaData, Table, Text, and_, func, insert, select, text, tuple_
+from sqlalchemy import Uuid as SaUuid
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from rex_api.authorization import ProjectAuthorizer
+
+notes = Table(
+    "notes",
+    MetaData(schema="api"),
+    Column("id", SaUuid, primary_key=True, server_default=text("gen_random_uuid()")),
+    Column("project_id", SaUuid, nullable=False),
+    Column("body", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+
+class NoteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: str = Field(min_length=1, max_length=2000, description="The note text.")
+
+
+class Note(BaseModel):
+    id: UUID
+    project_id: UUID
+    body: str
+    created_at: datetime
+
+
+class NotePage(BaseModel):
+    items: list[Note]
+    next_cursor: str | None = Field(description="Pass as `cursor` to get the next page; null on the last page.")
+
+
+def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRouter:
+    router = APIRouter(prefix="/v1/projects/{project_id}/notes", tags=["notes"])
+
+    async def scoped(request: Request, project_id: UUID) -> AsyncIterator[AsyncConnection]:
+        await authorizer.authorize(request, project_id, request.method)
+        # NOTE: FastAPI (0.106+) runs the exit code of yield dependencies — the
+        # `engine.begin()` commit below — AFTER the response bytes are sent. A
+        # write handler therefore commits explicitly (see `create`) so a 2xx
+        # response implies the write is committed: a client that writes and
+        # reads again immediately must never observe the pre-commit snapshot.
+        async with engine.begin() as connection, project_scope(connection, project_id):
+            yield connection
+
+    Scoped = Annotated[AsyncConnection, Depends(scoped)]  # noqa: N806
+
+    @router.post("", status_code=201, response_model=Note, name="create", summary="Create a note")
+    async def create(project_id: UUID, body: NoteIn, connection: Scoped) -> Note:
+        result = await connection.execute(
+            insert(notes).values(project_id=project_id, body=body.body).returning(*notes.c)
+        )
+        await connection.commit()
+        return Note.model_validate(result.one()._asdict())
+
+    @router.get(
+        "", response_model=NotePage, responses=error_responses(400), name="list", summary="List notes, oldest first"
+    )
+    async def list_notes(
+        project_id: UUID,
+        connection: Scoped,
+        limit: LimitQuery = DEFAULT_LIMIT,
+        cursor: CursorQuery = None,
+    ) -> NotePage:
+        size = limit
+        query = select(*notes.c).where(notes.c.project_id == project_id)
+        if cursor is not None:
+            try:
+                created, note_id = decode_cursor(cursor)
+                after = (datetime.fromisoformat(str(created)), UUID(str(note_id)))
+            except ValueError, TypeError:
+                raise ApiException(400, "invalid_cursor", "The cursor is not valid.") from None
+            query = query.where(and_(tuple_(notes.c.created_at, notes.c.id) > tuple_(*after)))
+        rows = (await connection.execute(query.order_by(notes.c.created_at, notes.c.id).limit(size + 1))).all()
+        page = page_of(rows, size, key=lambda row: [row.created_at.isoformat(), str(row.id)])
+        return NotePage(items=[Note.model_validate(row._asdict()) for row in page.items], next_cursor=page.next_cursor)
+
+    @router.get("/{note_id}", response_model=Note, responses=error_responses(404), name="read", summary="Read one note")
+    async def read(project_id: UUID, note_id: UUID, connection: Scoped) -> Note:
+        row = (
+            await connection.execute(select(*notes.c).where(notes.c.project_id == project_id, notes.c.id == note_id))
+        ).one_or_none()
+        if row is None:
+            raise ApiException(404, "not_found", "No such note.")
+        return Note.model_validate(row._asdict())
+
+    return router

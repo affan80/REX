@@ -1,0 +1,331 @@
+name: CI
+
+# Baseline layout (issue #18). Later issues split the checks and add scanning jobs.
+# Supply-chain rules enforced by scripts/check_workflows.py: no default permissions, every action pinned
+# to a commit SHA, superseded runs cancelled, and no secrets for fork pull requests.
+# Only `pull_request` is used (never `pull_request_target`): pull requests from forks run without secrets
+# and with a read-only token.
+
+on:
+  pull_request:
+    branches: [dev, main]
+    # `edited` and the label events re-run the checks when the body (the owner's approval link) or the
+    # `security` label changes; scripts/check_pr_policy.py reads both.
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      all: ${{ steps.areas.outputs.all }}
+      python: ${{ steps.areas.outputs.python }}
+      typescript: ${{ steps.areas.outputs.typescript }}
+      infrastructure: ${{ steps.areas.outputs.infrastructure }}
+      docs: ${{ steps.areas.outputs.docs }}
+      stack: ${{ steps.areas.outputs.stack }}
+      areas: ${{ steps.areas.outputs.areas }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: areas
+        name: Which areas changed?
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        # No pipe: if the script fails, the step fails. A pipe into tee would hide the failure and leave the
+        # outputs empty, which skips every other job.
+        run: |
+          python3 scripts/ci_changes.py --base "$BASE_SHA" --head "$HEAD_SHA" --event "$EVENT_NAME" > changes.txt
+          cat changes.txt
+          cat changes.txt >> "$GITHUB_OUTPUT"
+
+  guards:
+    name: Repository guards
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Docs, agent policy, licence policy, contracts and workflow policy
+        run: just guards
+
+  # Agent configuration needs the owner's approval; a `security` change needs a security test (#135).
+  # The decision is in scripts/check_pr_policy.py. The pull request text reaches it only through `env`.
+  pr-policy:
+    name: Pull request policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Agent configuration and security tests
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/check_pr_policy.py --base "$BASE_SHA" --head "$HEAD_SHA"
+
+  secrets:
+    name: Secret scanning
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The pinned release, downloaded and checked against the SHA-256 recorded in scripts/gitleaks.py.
+      - name: Install gitleaks
+        run: python3 scripts/gitleaks.py install
+      - name: Scan the commits of this pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/gitleaks.py scan --log-opts "${BASE_SHA}..${HEAD_SHA}"
+      - name: Scan the whole history
+        if: github.event_name != 'pull_request'
+        run: python3 scripts/gitleaks.py scan
+
+  dependencies:
+    name: Dependency vulnerabilities
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The pinned release, downloaded and checked against the SHA-256 recorded in scripts/osv_scanner.py.
+      - name: Install osv-scanner
+        run: python3 scripts/osv_scanner.py install
+      # Any known vulnerability in a locked dependency fails the job (docs/security/dependency-scanning.md).
+      - name: Check the locked dependencies
+        run: python3 scripts/osv_scanner.py scan
+
+  # Compares the dependencies a pull request adds or changes with the vulnerability and licence policy in
+  # .github/dependency-review-config.yml. No comment is posted (that would need write access).
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          config-file: ./.github/dependency-review-config.yml
+          comment-summary-in-pr: never
+
+  python:
+    name: Python quality gate
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Install gitleaks and osv-scanner for the scanning tests
+        run: |
+          python3 scripts/gitleaks.py install
+          python3 scripts/osv_scanner.py install
+      - name: Lint and check formatting
+        run: just lint-py
+      - name: Type-check
+        run: just typecheck-py
+      # Go lint for the CLI (ADR-0006 condition 4). Go is installed by the setup action.
+      - name: Lint Go (CLI)
+        run: just lint-go
+      # Every Python test runs, every time: the tests that start a throwaway dev stack (Postgres + pgvector,
+      # Valkey, S3 storage) and the ones that download the real pinned tools. A skipped test fails the run
+      # (REX_FAIL_ON_SKIP, root conftest.py): a check that silently did not run is worse than a failure.
+      - name: Test with coverage
+        env:
+          REX_STACK_TESTS: "1"
+          REX_NETWORK_TESTS: "1"
+          REX_DOCKER_TESTS: "1"
+          REX_FAIL_ON_SKIP: "1"
+        run: just test-py
+      # Go tests for the CLI (ADR-0006 condition 4).
+      - name: Test Go (CLI)
+        run: just test-go
+      - name: Keep the coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-coverage
+          path: coverage.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+  typescript:
+    name: TypeScript quality gate
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Lint
+        run: just lint-ts
+      - name: Type-check
+        run: just typecheck-ts
+      - name: Build
+        run: just build-ts
+      - name: Test
+        run: just test-ts
+
+  # Browser E2E for the web app (issue #30): Playwright chromium against the built app. The OIDC
+  # issuer points at a path of the app itself, so the sign-in redirect is assertable without a
+  # Keycloak running; the URL shape (client_id, response_type) is what the test pins.
+  web-e2e:
+    name: Web E2E (Playwright)
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Build the web app
+        run: pnpm --filter @rex/web build
+      - name: Install the pinned chromium build
+        run: pnpm --filter @rex/web exec playwright install --with-deps chromium
+      - name: Run the browser E2E against the built app
+        shell: bash
+        env:
+          REX_WEB_E2E_BASE_URL: http://127.0.0.1:3100
+          REX_OIDC_ISSUER: http://127.0.0.1:3100/oidc-fake
+          REX_OIDC_REDIRECT_URI: http://127.0.0.1:3100/api/auth/callback
+        run: |
+          set -euo pipefail
+          pnpm --filter @rex/web exec next start --port 3100 --hostname 127.0.0.1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3100/healthz >/dev/null 2>&1 || curl -fsS http://127.0.0.1:3100/ >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3100/ >/dev/null
+          pnpm --filter @rex/web exec playwright test
+
+  # Enforce Conventional Commit syntax for pull request titles. Pass the untrusted title through env.
+  pr-title:
+    name: Pull request title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate Conventional Commit title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: python3 scripts/check_pr_title.py
+
+  # Integration + security test suite on the Compose stack (issue #29). Separate from the Python quality gate so
+  # integration failures are distinguishable from unit-test failures. Runs only when change detection says the change
+  # can touch the stack (services, workers, packages, database, compose, integration tests). The tests manage their
+  # own Compose startup via scripts/dev_stack.py; REX_STACK_TESTS=1 enables the tests that start the real stack.
+  integration:
+    name: Integration + security (Compose)
+    needs: changes
+    if: needs.changes.outputs.stack == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Install gitleaks and osv-scanner for the scanning tests
+        run: |
+          python3 scripts/gitleaks.py install
+          python3 scripts/osv_scanner.py install
+      - name: Run integration and security tests against the Compose stack
+        env:
+          REX_STACK_TESTS: "1"
+          REX_NETWORK_TESTS: "1"
+          REX_DOCKER_TESTS: "1"
+          REX_FAIL_ON_SKIP: "1"
+        run: uv run pytest -rs -n auto --dist loadfile tests/integration/ tests/end-to-end/ tests/security/
+
+  # The one required check: the dev ruleset requires `CI passed`, reported by GitHub Actions (#32, #135).
+  # scripts/ci_passed.py decides it from every job's result. A failed or cancelled job fails it, and so does a job
+  # skipped where it must run: a guard (a skipped guard is a failure), dependency review on a pull request, or a
+  # quality gate whose area changed. Jobs skipped because their area did not change are fine.
+  ci-ok:
+    name: CI passed
+    needs: [changes, guards, pr-policy, secrets, dependencies, dependency-review, pr-title, python, typescript, integration, web-e2e]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every job passed, or was skipped only where that is allowed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: python3 scripts/ci_passed.py

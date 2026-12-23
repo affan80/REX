@@ -1,0 +1,7 @@
+{
+  "comment": "Upload throughput budget for the nightly performance suite (issue #30). CI runners vary, so every number is a generous upper bound: the nightly job fails when the real stack is slower than the budget, and stores the measured p50/p95 as a workflow artifact for trends. Values are seconds.",
+  "upload_1mb_p50_seconds_under": 3.0,
+  "upload_1mb_p95_seconds_under": 8.0,
+  "upload_8mb_p50_seconds_under": 12.0,
+  "upload_8mb_p95_seconds_under": 30.0
+}

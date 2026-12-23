@@ -1,0 +1,238 @@
+"""Artifacts and evidence HTTP routes (issue #77 — the walking skeleton's API layer).
+
+POST /v1/projects/{project_id}/artifacts — streamed upload (issue #50 ingestion through a
+real S3Storage, rule 4: 2 GB cap, SHA-256 on the stream, rule 2: the API never parses the
+bytes). A successful upload publishes ``rex.artifact.stored.v1`` on the broker (the trigger
+the scheduler consumes) and exports the upload span to OTLP.
+
+GET /v1/projects/{project_id}/evidence — the signed, append-only evidence records for one
+project (issue #57), read under the per-request row-level-security scope (rule 10).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from datetime import UTC, datetime
+from uuid import UUID
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from rex_contracts.events.event_envelope import EventEnvelope
+from rex_service_kit.broker import Message, Publisher
+from rex_service_kit.db import project_scope
+from rex_service_kit.ingestion import IngestionError, ingest_artifact
+from rex_service_kit.telemetry import endpoint_from_env, new_span_id, new_trace_id, span
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+ARTIFACT_STORED_EVENT = "rex.artifact.stored.v1"
+UPLOAD_TIMEOUT_SECONDS = 3600  # 2 GB over a slow LAN; the cap, not a watch-dog, is the limit
+
+
+class ArtifactUploaded(BaseModel):
+    """The response body of a successful upload."""
+
+    artifact_id: str
+    project_id: UUID
+    sha256: str
+    size: int
+    storage_key: str
+
+
+class EvidenceOut(BaseModel):
+    """One signed evidence record as the API returns it (signature bytes are hex)."""
+
+    evidence_id: UUID
+    project_id: UUID
+    permit_jti: UUID
+    artifact_sha256: str
+    tool_name: str
+    result_hash: str
+    signed_at: int
+    signature: str
+    signer_kid: str
+
+
+class SpooledBody:
+    """A re-iterable request body spooled to disk (bounded memory, 2 GB possible).
+
+    ``ingest_artifact`` iterates the stream once to hash it, then hands the SAME object
+    to ``stream_put`` — so this object must yield a fresh iterator on every ``__iter__``.
+    """
+
+    def __init__(self, chunks: list[bytes]) -> None:
+        self._chunks = chunks
+
+    def __iter__(self):
+        yield from self._chunks
+
+    def __aiter__(self):
+        async def gen():
+            for chunk in self._chunks:
+                yield chunk
+
+        return gen()
+
+
+def artifacts_router(engine: AsyncEngine, broker: Publisher, storage, otel_endpoint: str | None = None) -> APIRouter:
+    """The artifact upload + evidence view routes.
+
+    ``storage`` is a StreamingStorage (the real S3Storage in prod); ``broker`` is the
+    real NatsBroker in prod and the in-memory fake in tests.
+    """
+
+    router = APIRouter(tags=["artifacts"])
+
+    @router.post(
+        "/v1/projects/{project_id}/artifacts",
+        status_code=201,
+        response_model=ArtifactUploaded,
+        name="upload_artifact",
+        summary="Upload an artifact (streamed, 2 GB cap, SHA-256 on the stream)",
+    )
+    async def upload_artifact(project_id: UUID, request: Request) -> object:
+        artifact_id = request.headers.get("x-rex-artifact-id") or request.query_params.get("artifact_id")
+        if not artifact_id:
+            return JSONResponse(status_code=400, content={"detail": "the x-rex-artifact-id header is required"})
+        declared_filename = request.headers.get("x-rex-filename", "artifact")
+
+        # Spool the body once (bounded memory), then hand a re-iterable view to ingestion:
+        # one pass hashes it (rule 4), the second uploads it to object storage.
+        chunks: list[bytes] = []
+        total = 0
+        content_length = int(request.headers.get("content-length") or 0)
+        async for chunk in request.stream():
+            total += len(chunk)
+            if content_length and total > content_length:
+                return JSONResponse(status_code=400, content={"detail": "body longer than the declared content-length"})
+            chunks.append(chunk)
+        body = SpooledBody(chunks)
+
+        trace_id, parent_span = new_trace_id(), new_span_id()
+        with span(
+            "rex.upload_artifact",
+            otel_endpoint if otel_endpoint is not None else endpoint_from_env(),
+            trace_id=trace_id,
+            parent_id=None,
+            service="rex-api",
+            attributes={
+                "rex.project_id": str(project_id),
+                "http.method": "POST",
+                "http.route": "/v1/projects/{project_id}/artifacts",
+            },
+        ) as upload_span:
+            try:
+                ingested = await asyncio.wait_for(
+                    ingest_artifact(project_id, artifact_id, body, content_length or total, declared_filename, storage),
+                    timeout=UPLOAD_TIMEOUT_SECONDS,
+                )
+            except IngestionError as exc:
+                upload_span["error"] = repr(exc)
+                return JSONResponse(status_code=413, content={"detail": str(exc)})
+
+            upload_span["attributes"]["rex.artifact.sha256"] = ingested.sha256
+            envelope = EventEnvelope(
+                id=uuid.uuid4(),
+                type=ARTIFACT_STORED_EVENT,
+                occurred_at=datetime.now(tz=UTC),
+                project_id=project_id,
+                data={
+                    "artifact_id": ingested.artifact_id,
+                    "sha256": ingested.sha256,
+                    "size": ingested.size,
+                    "storage_key": ingested.storage_key,
+                    # Trace context as data (never a secret): the analysis runner joins this trace.
+                    "trace_id": trace_id,
+                    "span_id": parent_span,
+                },
+            )
+            await broker.publish(Message.from_envelope(f"events.artifact.stored.{project_id}", envelope))
+
+        return ArtifactUploaded(
+            artifact_id=ingested.artifact_id,
+            project_id=ingested.project_id,
+            sha256=ingested.sha256,
+            size=ingested.size,
+            storage_key=ingested.storage_key,
+        )
+
+    @router.get(
+        "/v1/projects/{project_id}/evidence",
+        response_model=list[EvidenceOut],
+        name="list_evidence",
+        summary="The project's signed evidence records, oldest last",
+    )
+    async def list_evidence(project_id: UUID) -> list[EvidenceOut]:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                async with project_scope(connection, project_id) as scoped:
+                    rows = (
+                        await scoped.execute(
+                            text(
+                                "SELECT evidence_id, project_id, permit_jti, artifact_sha256, tool_name, "
+                                "result_hash, signed_at, signature, signer_kid "
+                                "FROM api.evidence WHERE project_id = :project_id ORDER BY signed_at, evidence_id"
+                            ),
+                            {"project_id": str(project_id)},
+                        )
+                    ).all()
+        return [
+            EvidenceOut(
+                evidence_id=row[0],
+                project_id=row[1],
+                permit_jti=row[2],
+                artifact_sha256=row[3],
+                tool_name=row[4],
+                result_hash=row[5],
+                signed_at=row[6],
+                signature=bytes(row[7]).hex(),
+                signer_kid=row[8],
+            )
+            for row in rows
+        ]
+
+    return router
+
+
+def verify_evidence_signature(record: EvidenceOut, public_key_pem: bytes) -> bool:
+    """Verify one returned record against the evidence signer's public key (rule 11).
+
+    The signature covers the canonical payload of the record (issue #57): everything
+    except the signature itself, JSON with sorted keys — byte-identical to what
+    ``EvidenceSigner`` signs.
+    """
+    payload = json.dumps(
+        {
+            "evidence_id": str(record.evidence_id),
+            "project_id": str(record.project_id),
+            "permit_jti": str(record.permit_jti),
+            "artifact_sha256": record.artifact_sha256,
+            "tool_name": record.tool_name,
+            "result_hash": record.result_hash,
+            "signed_at": record.signed_at,
+            "signer_kid": record.signer_kid,
+        },
+        sort_keys=True,
+    ).encode("utf-8")
+    key = serialization.load_pem_public_key(public_key_pem)
+    assert isinstance(key, Ed25519PublicKey)
+    try:
+        key.verify(bytes.fromhex(record.signature), payload)
+        return True
+    except Exception:  # noqa: BLE001 - invalid signatures are a False, not an error
+        return False
+
+
+__all__ = [
+    "ARTIFACT_STORED_EVENT",
+    "ArtifactUploaded",
+    "EvidenceOut",
+    "SpooledBody",
+    "artifacts_router",
+    "verify_evidence_signature",
+]

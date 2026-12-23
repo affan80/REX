@@ -1,0 +1,188 @@
+# REX local development stack (issue #43). For development only: see README.md.
+#
+# Every published port is bound to 127.0.0.1. Credentials come from the git-ignored .env file that
+# `just dev-env` generates; nothing secret is written in this file. Images are pinned by digest.
+# Use `just up` and `just down`, not `docker compose` directly: the recipes pass the right
+# --env-file and check what Compose cannot (see the otel-collector note below).
+name: rex-dev
+
+x-service: &service
+  restart: "no"
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  postgres:
+    <<: *service
+    image: pgvector/pgvector:1.0.0-pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+    environment:
+      POSTGRES_USER: ${REX_POSTGRES_USER:-rex}
+      POSTGRES_DB: ${REX_POSTGRES_DB:-rex}
+      POSTGRES_PASSWORD: ${REX_POSTGRES_PASSWORD:?run `just dev-env` to generate local credentials}
+    ports:
+      - "127.0.0.1:${REX_POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # TCP, not the socket: the image's temporary init server listens only on the socket, so a socket check
+      # reports healthy before the init scripts finish and the real server starts.
+      test: ["CMD-SHELL", "pg_isready --host=127.0.0.1 --username=$${POSTGRES_USER} --dbname=$${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  valkey:
+    <<: *service
+    image: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+    environment:
+      VALKEY_PASSWORD: ${REX_VALKEY_PASSWORD:?run `just dev-env` to generate local credentials}
+    command: ["sh", "-c", "exec valkey-server --requirepass \"$$VALKEY_PASSWORD\" --appendonly yes"]
+    ports:
+      - "127.0.0.1:${REX_VALKEY_PORT:-16379}:6379"
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "VALKEYCLI_AUTH=\"$$VALKEY_PASSWORD\" valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 3s
+
+  # S3-compatible object store: Versity S3 Gateway on its POSIX backend, the product chosen in
+  # docs/adr/0007-object-storage-product.md (#4), so the dev stack runs what production runs. Without
+  # --admin-port the gateway would serve its admin API on the S3 port, so it is put on a Unix socket inside
+  # the container (`docker compose exec`, never the network). Web UI, website, pprof and event sinks stay
+  # off. The image runs as root; here it has no capabilities and a read-only root filesystem, and the k3s
+  # manifests (#97) add a non-root user.
+  versitygw:
+    <<: *service
+    image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mkdir -p /data/objects /data/versions /data/iam &&
+        exec versitygw --port :7070 --admin-port /tmp/vgw-admin.sock --iam-dir /data/iam --health /health
+        posix --versioning-dir /data/versions /data/objects
+    environment:
+      ROOT_ACCESS_KEY_ID: ${REX_S3_ACCESS_KEY:?run `just dev-env` to generate local credentials}
+      ROOT_SECRET_ACCESS_KEY: ${REX_S3_SECRET_KEY:?run `just dev-env` to generate local credentials}
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:${REX_S3_PORT:-18333}:7070"
+    volumes:
+      - versitygw-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7070/health > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  # Message broker: NATS with JetStream, the product chosen in docs/adr/0008-message-broker.md (#5). It runs
+  # REX's own config (nats/nats.conf), never the image default, which opens a cluster port with a fixed
+  # route password. Only the client port is published; monitoring answers inside the container.
+  nats:
+    <<: *service
+    image: nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
+    command: ["nats-server", "--config", "/etc/rex/nats.conf"]
+    environment:
+      NATS_PASSWORD: ${REX_NATS_PASSWORD:?run `just dev-env` to generate local credentials}
+    cap_drop:
+      - ALL
+    read_only: true
+    ports:
+      - "127.0.0.1:${REX_NATS_PORT:-14222}:4222"
+    volumes:
+      - ./nats/nats.conf:/etc/rex/nats.conf:ro
+      - nats-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- 'http://127.0.0.1:8222/healthz?js-enabled-only=true' > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  # The collector image contains no shell, so Compose cannot run a healthcheck command inside it.
+  # `just up` probes its health_check endpoint from the host instead (scripts/dev_stack.py).
+  otel-collector:
+    <<: *service
+    image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
+    command: ["--config=/etc/otelcol/config.yaml"]
+    ports:
+      - "127.0.0.1:${REX_OTLP_GRPC_PORT:-4317}:4317"
+      - "127.0.0.1:${REX_OTLP_HTTP_PORT:-4318}:4318"
+      - "127.0.0.1:${REX_OTEL_HEALTH_PORT:-13133}:13133"
+    volumes:
+      - ./otel/config.yaml:/etc/otelcol/config.yaml:ro
+
+  # Observability stack (issue #96). Prometheus (Apache-2.0) scrapes metrics; Grafana and Loki
+  # (AGPL-3.0, dev-tool exceptions: localhost-only dev stack, never linked or distributed) provide
+  # dashboards and log aggregation. All ports bound to 127.0.0.1; the dev stack is not production.
+  prometheus:
+    <<: *service
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+    ports:
+      - "127.0.0.1:${REX_PROMETHEUS_PORT:-19090}:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/healthy"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  grafana:
+    <<: *service
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    environment:
+      GF_SECURITY_ADMIN_USER: ${REX_GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${REX_GRAFANA_PASSWORD:?run `just dev-env` to generate local credentials}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${REX_GRAFANA_PORT:-13000}:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  loki:
+    <<: *service
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    command: ["-config.file=/etc/loki/loki.yml"]
+    ports:
+      - "127.0.0.1:${REX_LOKI_PORT:-13100}:3100"
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/ready > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  postgres-data:
+  valkey-data:
+  versitygw-data:
+  nats-data:
+  prometheus-data:
+  grafana-data:
+  loki-data:
