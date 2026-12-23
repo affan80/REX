@@ -54,7 +54,7 @@ def test_truncate_on_the_audit_log_is_refused(database) -> None:  # noqa: ANN001
     async def live() -> None:
         connection = await _least_privilege(database)
         try:
-            await connection.execute("SELECT set_config('rex.project_id', $1, true)", PROJECT_A)
+            await connection.execute("SELECT set_config('rex.project_id', $1, false)", PROJECT_A)
             await connection.execute(
                 "INSERT INTO api.audit_log (actor, action, project_id, result) VALUES ('t', 't.check', $1::uuid, 'success')",
                 PROJECT_A,
@@ -76,7 +76,7 @@ def test_the_audit_log_is_force_rls_and_hides_cross_project_rows(database) -> No
         connection = await _least_privilege(database)
         try:
             for project in (PROJECT_A, PROJECT_B):
-                await connection.execute("SELECT set_config('rex.project_id', $1, true)", project)
+                await connection.execute("SELECT set_config('rex.project_id', $1, false)", project)
                 await connection.execute(
                     "INSERT INTO api.audit_log (actor, action, project_id, result) VALUES ('t', 't.check', $1::uuid, 'success')",
                     project,
@@ -88,7 +88,7 @@ def test_the_audit_log_is_force_rls_and_hides_cross_project_rows(database) -> No
             )
             assert visible == 0, "a cross-project audit read must see nothing"
             # inside the scope: exactly that project's rows
-            await connection.execute("SELECT set_config('rex.project_id', $1, true)", PROJECT_A)
+            await connection.execute("SELECT set_config('rex.project_id', $1, false)", PROJECT_A)
             scoped = await connection.fetchval(
                 "SELECT count(*) FROM api.audit_log WHERE project_id = $1::uuid", PROJECT_A
             )
@@ -117,7 +117,7 @@ def test_an_auditor_role_reads_the_whole_trail_read_only(database) -> None:  # n
         )
         try:
             for project in (PROJECT_A, PROJECT_B):
-                await auditor.execute("SELECT set_config('rex.project_id', $1, true)", project)
+                await auditor.execute("SELECT set_config('rex.project_id', $1, false)", project)
                 await auditor.execute(
                     "INSERT INTO api.audit_log (actor, action, project_id, result) VALUES ('t', 't.check', $1::uuid, 'success')",
                     project,
@@ -156,7 +156,7 @@ def test_the_runner_writes_evidence_and_audit_under_least_privilege(database) ->
         try:
             for project_id, project_rows in group_evidence_rows(rows).items():
                 async with connection.transaction():
-                    await connection.execute("SELECT set_config('rex.project_id', $1, true)", project_id)
+                    await connection.execute("SELECT set_config('rex.project_id', $1, false)", project_id)
                     for row in project_rows:
                         await connection.execute(
                             "INSERT INTO api.evidence (evidence_id, project_id, permit_jti, artifact_sha256, "
