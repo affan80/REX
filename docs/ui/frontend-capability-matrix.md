@@ -1,0 +1,145 @@
+# REX frontend capability matrix
+
+Status: verified baseline for the frontend backlog (#323), produced by the audit in #304 on branch `dev`.
+Every claim below was checked against the cited source file; nothing is assumed. The matrix is a snapshot of
+API v1.2.0 and web app 0.1.0 — re-verify against the cited files before building on any row.
+
+## 1. Existing frontend baseline
+
+| Fact | Value | Source |
+|---|---|---|
+| Framework | Next.js 16.5.3 (App Router), React 19.3.1, react-dom 19.3.1 | [`apps/web/package.json`](../../apps/web/package.json) |
+| Language / tooling | TypeScript 7.1.2, oxlint 1.98.0 (`--deny-warnings`), Playwright 1.66.1 | [`apps/web/package.json`](../../apps/web/package.json) |
+| Screens | One page: static product title + "Sign in" link to `/api/auth/login` | [`apps/web/src/app/page.tsx`](../../apps/web/src/app/page.tsx) |
+| Routes | `GET /api/auth/login` redirects to the OIDC issuer's authorization endpoint (`client_id`, `redirect_uri`, `response_type=code`, `scope=openid`) | [`apps/web/src/app/api/auth/login/route.ts`](../../apps/web/src/app/api/auth/login/route.ts) |
+| Session handling | None yet: there is no callback route under `src/app/api/auth/`, no cookie/session store, no protected-route check | file tree of [`apps/web/src/app/`](../../apps/web/src/app/) |
+| API client in the web app | None: `apps/web` does not import `@rex/typescript-sdk`; no fetch wrapper, no generated types are wired | grep over [`apps/web/`](../../apps/web/package.json) (no `typescript-sdk` reference) |
+| Security headers | CSP `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` | [`apps/web/next.config.mjs`](../../apps/web/next.config.mjs) |
+| Workspace | pnpm monorepo (`apps/*`, `packages/*`) with supply-chain settings (`minimumReleaseAge`, `trustPolicy`, `strictDepBuilds`, `engineStrict`) | [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml) |
+| Metadata | Title/description only; no theme, no fonts, no global CSS | [`apps/web/src/app/layout.tsx`](../../apps/web/src/app/layout.tsx) |
+
+## 2. SDK and type generation (reuse this; never duplicate types)
+
+The TypeScript SDK [`packages/typescript-sdk`](../../packages/typescript-sdk/README.md) is **generated** from
+[`docs/api/openapi.json`](../api/openapi.json) by `scripts/gen_ts_sdk.py` (recipe `just sdk`; guard
+`gen_ts_sdk.py --check` runs in `just guards` and fails when stale). `src/generated/api.ts` holds one method per
+operation plus request/response types; [`src/client.ts`](../../packages/typescript-sdk/src/client.ts) is a
+hand-written fetch client (`RexClient`, `RexApiError`, `paginate()`). Its major equals the API major. The web app
+must consume this package for all API calls instead of declaring its own types (workflow rule 6 in #323).
+Regenerate with `just sdk` whenever the API document changes; never edit `src/generated/api.ts`.
+
+The API document itself is generated from the typed FastAPI handlers (ADR-0004): `just openapi` rewrites it and
+`just guards` fails if it is stale ([`docs/api/README.md`](../api/README.md)).
+
+## 3. Verified API capability table (API v1.2.0)
+
+Contract: [`docs/api/openapi.json`](../api/openapi.json) (`info.version = 1.2.0`, generated from
+[`services/api/src/rex_api/app.py`](../../services/api/src/rex_api/app.py) `API_VERSION`).
+
+| Capability | Route | Status | Verified behaviour and notes |
+|---|---|---|---|
+| Liveness | `GET /healthz` | Served, **not in OpenAPI** | Service-kit app factory adds it with `include_in_schema=False` — an infrastructure endpoint, not a published contract ([`packages/service-kit/src/rex_service_kit/app.py`](../../packages/service-kit/src/rex_service_kit/app.py)) |
+| Readiness | `GET /readyz` | Served, **not in OpenAPI** | Same as above; checks include `database` (engine connect + `SELECT 1`, plus the unprivileged-role guard from #247) ([`app.py`](../../services/api/src/rex_api/app.py), [`rex_service_kit/app.py`](../../packages/service-kit/src/rex_service_kit/app.py)) |
+| Notes: create | `POST /v1/projects/{project_id}/notes` | **In OpenAPI** | 201; body `{body: string}` 1–2000 chars, closed schema (`extra="forbid"`); write commits before the response ([`services/api/src/rex_api/notes.py`](../../services/api/src/rex_api/notes.py)) |
+| Notes: list | `GET /v1/projects/{project_id}/notes` | **In OpenAPI** | Keyset pagination, oldest first; `limit` 1–100 (default 50), opaque `cursor` ≤ 512 chars; returns `{items, next_cursor}`; bad cursor → `400 invalid_cursor` ([`notes.py`](../../services/api/src/rex_api/notes.py), [API conventions](../api/README.md)) |
+| Notes: read one | `GET /v1/projects/{project_id}/notes/{note_id}` | **In OpenAPI** | 200 or `404 not_found` ([`notes.py`](../../services/api/src/rex_api/notes.py)) |
+| Artifact upload | `POST /v1/projects/{project_id}/artifacts` | **In OpenAPI** | `application/octet-stream` body, streamed; identity headers `x-rex-artifact-id` (required in practice; query fallback `?artifact_id=`) and `x-rex-filename` (default `artifact`); 2 GiB cap on the stream; SHA-256 computed on the stream; 3600 s route window; per-project budget of 4 concurrent uploads; success 201 `{artifact_id, project_id, sha256, size, storage_key}` ([`services/api/src/rex_api/artifacts.py`](../../services/api/src/rex_api/artifacts.py), [`MAX_UPLOAD_BYTES`](../../packages/service-kit/src/rex_service_kit/ingestion.py)) |
+| Evidence list | `GET /v1/projects/{project_id}/evidence` | **In OpenAPI** | **Plain array, not paginated** (exception to the pagination convention), oldest last; fields `evidence_id, project_id, permit_jti, artifact_sha256, tool_name, result_hash, signed_at, signature (hex), signer_kid`; the signature is Ed25519 over the canonical JSON of the record without `signature` ([`artifacts.py`](../../services/api/src/rex_api/artifacts.py), `verify_evidence_signature`) |
+
+Error contract (documented on every operation): every non-2xx is
+[`ApiError`](../../packages/contracts/schemas/common/api-error.schema.json) `{code, message, request_id}`;
+`403` deny-by-default, `413` on bodies, `422` where validated, `500`/`504` always possible. Send `X-Request-ID`
+(UUID) or the server makes one and returns it ([`docs/api/README.md`](../api/README.md)).
+
+### 3.1 Implementation-vs-contract gaps found by this audit (do not build against them)
+
+1. **Undocumented artifact-upload statuses.** The handler can return `400` (missing `x-rex-artifact-id`, body
+   longer than declared `content-length`), `401` (`unauthorized` from the token authorizer), `409`
+   (`ArtifactConflictError`, #251), `429` (`upload_budget_exceeded`, #273) and `502` (`storage_unavailable`,
+   #274) — none of these appear in [`docs/api/openapi.json`](../api/openapi.json) for the artifacts route,
+   which documents only `201/403/413/422/500/504` ([`artifacts.py`](../../services/api/src/rex_api/artifacts.py)
+   vs the contract).
+2. **Non-canonical error bodies on those paths.** The `400/409/429` responses are plain `JSONResponse`s with a
+   `{"detail": ...}` body, not the `ApiError` envelope ([`artifacts.py`](../../services/api/src/rex_api/artifacts.py)).
+   A UI cannot rely on `code`/`request_id` for exactly those statuses.
+3. **No auth scheme in the contract.** `securitySchemes` is empty and no operation declares `security`; the
+   `401` responses exist only at runtime ([`openapi.json`](../api/openapi.json),
+   [`authorization.py`](../../services/api/src/rex_api/authorization.py)).
+
+These are backend contract defects to fix on their own issues before a UI depends on them; they are listed here
+so the frontend does not assume behaviour the published document does not promise.
+
+## 4. Missing API contracts (marked unavailable, not assumed)
+
+No public UI-facing API exists today for any of the following; a UI screen that needs them is blocked until the
+backend contract lands (searched: `services/api/src/rex_api/` routes and
+[`openapi.json`](../api/openapi.json) paths):
+
+| Capability | Status |
+|---|---|
+| Project CRUD / project list for the signed-in user | **No route** (projects exist only as a path parameter; RLS scopes every query to one project) |
+| Artifact list / detail / download / delete | **No route** (only the upload 201 receipt) |
+| Job lifecycle (submit, status, queue depth) | **No route** (jobs flow over NATS; the scheduler publishes, workers consume) |
+| Findings (list, detail, review workflow) | **No route** |
+| Intelligence graph (relationships, provenance) | **No route** |
+| AI Council (sessions, context, orchestration) | **No route** |
+| Reports (generation, export) | **No route** |
+| Signature verification endpoint | **No route** (verification is a client-side capability: `verify_evidence_signature` shows the canonical payload to sign; a UI may verify only with a trusted, separately distributed public key) |
+| Whoami / session / profile | **No route** (identity #3 / ADR-0013 decides the provider; the API has no session introspection) |
+
+## 5. Authentication / session findings
+
+- **Browser side:** only the redirect exists. `/api/auth/login` builds the Keycloak authorization URL from
+  `REX_OIDC_ISSUER`, `REX_OIDC_CLIENT_ID`, `REX_OIDC_REDIRECT_URI` (defaults for local dev) and redirects
+  ([`apps/web/src/app/api/auth/login/route.ts`](../../apps/web/src/app/api/auth/login/route.ts)). There is no
+  callback handler, no code exchange, no token storage, no logout, no middleware guarding pages.
+- **API side:** authorization is the `ProjectAuthorizer` protocol — `DenyAll` by default, `DevTokenAuthorizer`
+  as the dev stand-in (bearer tokens bound to project UUIDs via `REX_DEV_TOKEN_BINDINGS`; `401 unauthorized` /
+  `403 forbidden`) ([`services/api/src/rex_api/authorization.py`](../../services/api/src/rex_api/authorization.py)).
+  Production does not set the binding and denies everything until the policy engine (#7 / ADR-0009) and OIDC
+  identity land.
+- **Consequence for the UI:** there is **no authenticated path from browser session to API bearer token** in the
+  code today. Until #307 lands that bridge, any UI feature that calls the API can only be exercised against a
+  dev-token deployment, and "private workspace" screens must not ship (release gate in #323).
+- The E2E harness already pins the redirect shape (`client_id=rex-web`, `response_type=code`, `scope=openid`)
+  without a real Keycloak ([`apps/web/e2e/web.spec.ts`](../../apps/web/e2e/web.spec.ts)).
+
+## 6. Existing test / quality commands
+
+| Check | Command | Runs where |
+|---|---|---|
+| Web lint | `pnpm --filter @rex/web lint` (oxlint, deny warnings) | local + CI |
+| Web typecheck | `pnpm --filter @rex/web typecheck` | local + CI (`just typecheck-ts` runs all TS packages) |
+| Web unit tests | `pnpm --filter @rex/web test` (`node --test` over `test/*.test.ts`) | local + CI |
+| Web production build | `pnpm --filter @rex/web build` | local + CI |
+| Web browser E2E | `pnpm --filter @rex/web exec playwright test`; CI job `web-e2e` builds the app, serves `next start` on `127.0.0.1:3100`, sets `REX_WEB_E2E_BASE_URL`, `REX_OIDC_ISSUER=http://127.0.0.1:3100/oidc-fake`, `REX_OIDC_REDIRECT_URI` | local + CI ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`playwright.config.ts`](../../apps/web/playwright.config.ts)) |
+| SDK regeneration guard | `just guards` (includes `gen_ts_sdk.py --check`, OpenAPI freshness, breaking-change check) | local + CI |
+| Repo docs guard | `uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py` (relative links must point at tracked files) | local + CI |
+
+CI gate for UI pull requests: the `web-e2e` job triggers when `typescript` paths change; PR titles must be
+Conventional Commits; the repository guards run on every PR.
+
+## 7. Frontend implementation constraints (from the threat model and #323 release gates)
+
+1. **Artifact content is hostile (A1):** no artifact-derived string may execute or render as active HTML. The
+   CSP already forbids third-party and inline scripts ([`next.config.mjs`](../../apps/web/next.config.mjs));
+   keep it that way — no `dangerouslySetInnerHTML` on artifact/evidence-derived text.
+2. **Signature presence is not verification:** listing a signature does not prove the record. A UI may label a
+   record "signed" from the data and "verified" only after actually verifying against a trusted public key
+   (rule 11; [`artifacts.py`](../../services/api/src/rex_api/artifacts.py) `verify_evidence_signature` defines
+   the canonical payload). There is no server-side verification endpoint (§4).
+3. **AI output is advisory, never proof:** no AI-derived value may be presented as verified evidence or a
+   finding without a linked evidence record (rule 8, B5-1).
+4. **Deny by default, per-project isolation:** every request is scoped to one `project_id`; the UI has no
+   cross-project view and must treat `403` as a first-class state, not an error page (rule 3, B1-1).
+5. **No secrets in the client:** tokens come from the environment/server side only; never read credentials into
+   browser code or logs (rule 9, B1-4).
+6. **Uploads are capped at 2 GB and streamed:** the browser should stream the body (`Blob`/streaming fetch) and
+   must set the identity headers the contract declares; a UI that buffers files fully in memory would break the
+   bounded-memory design (#273) (rule 4).
+7. **Tool output is untrusted data:** filenames, note bodies and evidence strings are quoted data in the UI —
+   they never drive behaviour (rule 1).
+8. **Every screen ships loading, empty, error and permission states** (#323 release gates); the API's error
+   contract (§3) is the mapping source once the gaps in §3.1 are fixed.
+9. **Dependencies:** pnpm supply-chain settings apply to anything the UI adds (`minimumReleaseAge` 1440 min,
+   licence check per rule 14) ([`pnpm-workspace.yaml`](../../pnpm-workspace.yaml)).
