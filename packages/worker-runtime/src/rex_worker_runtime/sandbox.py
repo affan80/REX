@@ -39,14 +39,15 @@ SANDBOX_OUTPUT_MOUNT = "/rex/output"  # the per-run writable output tmpfs (issue
 CONTAINER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
 # The persistence protocol (issues #257/#275): the output lives in an in-container tmpfs,
 # which is destroyed when the container's mount namespace dies. The launcher therefore
-# runs the container DETACHED, wraps the tool argv in a shell that (a) runs the tool, (b)
-# drops a ready marker into the live tmpfs so the launcher can copy the output OUT of the
-# running container, and (c) waits for a stop marker (the launcher copies it IN) before
-# exiting with the tool's exit code. The markers are runtime metadata, never tool output.
+# runs the container DETACHED and wraps the tool argv in a shell that (a) runs the tool,
+# (b) drops a ready marker into the live tmpfs, and (c) holds the container open for a
+# grace window so the launcher can copy the output OUT of the running container before
+# the tmpfs dies. The markers are runtime metadata, never tool output.
 SANDBOX_READY_MARKER = ".rex-ready"  # dropped into the output tmpfs after the tool exits
-SANDBOX_STOP_MARKER = ".rex-stop"  # copied in by the launcher to release the container
-SANDBOX_WRAPPER_SH = f'"$@"; code=$?; : > {SANDBOX_OUTPUT_MOUNT}/{SANDBOX_READY_MARKER}; '
-SANDBOX_WRAPPER_SH += f"while [ ! -e {SANDBOX_OUTPUT_MOUNT}/{SANDBOX_STOP_MARKER} ]; do sleep 0.05; done; exit $code"
+SANDBOX_GRACE_SECONDS = 10  # how long the wrapper keeps the tmpfs alive for the copy
+SANDBOX_WRAPPER_SH = (
+    f'"$@"; code=$?; : > {SANDBOX_OUTPUT_MOUNT}/{SANDBOX_READY_MARKER}; sleep {SANDBOX_GRACE_SECONDS}; exit $code'
+)
 SANDBOX_WRAPPER_ARG0 = "rex-sh"  # $0 for the wrapper shell; the tool argv follows as "$@"
 ALLOWED_ENV_KEYS = frozenset(
     {"REX_JOB_ID", "REX_PROJECT_ID", "REX_ARTIFACT_SHA256", "REX_SANDBOX_INPUT", "REX_SANDBOX_OUTPUT"}

@@ -23,11 +23,11 @@ import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
+import rex_worker_runtime.launcher as launcher_module
 from rex_worker_runtime.launcher import DockerLauncher, prepare_output_dir
 from rex_worker_runtime.sandbox import (
     SANDBOX_OUTPUT_MOUNT,
     SANDBOX_READY_MARKER,
-    SANDBOX_STOP_MARKER,
     SandboxLimits,
     build_spec,
 )
@@ -53,7 +53,8 @@ def _mode_bits(path: Path) -> int:
 
 
 def _ok_run(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
-    """A docker call that succeeds; ``docker wait`` reports the wrapper's exit 0."""
+    """A docker call that succeeds; the ready-marker copy succeeds; ``docker wait``
+    reports the wrapper's exit 0."""
     stdout = "0" if "wait" in argv else ""
     return subprocess.CompletedProcess(argv, returncode=0, stdout=stdout, stderr="")
 
@@ -89,7 +90,7 @@ def test_the_launcher_prepares_the_directory_before_running(tmp_path: Path) -> N
     assert _mode_bits(output_dir) & 0o077 == 0
 
 
-# --- the container lifecycle: run detached -> wait -> cp out -> release -> logs -> rm ---
+# --- the container lifecycle: run detached -> poll marker -> cp out -> wait -> logs -> rm ---
 
 
 def _argvs(mock: object) -> list[list[str]]:
@@ -100,11 +101,14 @@ def _argvs(mock: object) -> list[list[str]]:
 def test_run_persists_the_output_from_the_running_container(tmp_path: Path) -> None:
     output_dir = tmp_path / "output"
     spec = _spec(tmp_path, output_dir)
-    with patch("rex_worker_runtime.launcher._run", side_effect=_ok_run) as calls:
+    with (
+        patch("rex_worker_runtime.launcher._run", side_effect=_ok_run) as calls,
+        patch.object(launcher_module, "POLL_INTERVAL_SECONDS", 0),
+    ):
         DockerLauncher().run(spec)
     argvs = _argvs(calls)
     kinds = [argv[1] for argv in argvs]
-    assert kinds == ["run", "exec", "cp", "cp", "wait", "logs", "rm"], kinds
+    assert kinds == ["run", "cp", "cp", "wait", "logs", "rm"], kinds
     # 1. the hardened detached run: named, never --rm (the output is copied while running)
     run_argv = argvs[0]
     assert run_argv[0:2] == ["docker", "run"] and "--detach" in run_argv
@@ -113,17 +117,15 @@ def test_run_persists_the_output_from_the_running_container(tmp_path: Path) -> N
     assert f"{spec.output_dir}:{SANDBOX_OUTPUT_MOUNT}" not in " ".join(run_argv), (
         "the host output dir must never be bind-mounted into the sandbox (issue #275)"
     )
-    # 2. the wrapper wait, then the output copied out of the RUNNING container
-    assert argvs[1][1:3] == ["exec", spec.container_name], argvs[1]
+    # 2. the ready marker is polled out of the RUNNING container, then the output copy
+    assert argvs[1][2] == f"{spec.container_name}:{SANDBOX_OUTPUT_MOUNT}/{SANDBOX_READY_MARKER}", argvs[1]
     assert argvs[2][:3] == ["docker", "cp", f"{spec.container_name}:{SANDBOX_OUTPUT_MOUNT}/."], argvs[2]
     assert argvs[2][3] == str(output_dir)
-    # 3. the release: a stop marker copied IN, then the exit code and the streams
-    assert argvs[3][2].startswith("/tmp/"), argvs[3]  # the stop file is a launcher temp file
-    assert argvs[3][3] == f"{spec.container_name}:{SANDBOX_OUTPUT_MOUNT}/{SANDBOX_STOP_MARKER}"
-    assert argvs[4][1:3] == ["wait", spec.container_name]
-    assert argvs[5][1:3] == ["logs", spec.container_name]
+    # 3. the wrapper exits with the tool's code after the grace window; the streams follow
+    assert argvs[3][1:3] == ["wait", spec.container_name]
+    assert argvs[4][1:3] == ["logs", spec.container_name]
     # 4. the container is removed last, by name
-    assert argvs[6][:4] == ["docker", "rm", "--force", spec.container_name], argvs[6]
+    assert argvs[5][:4] == ["docker", "rm", "--force", spec.container_name], argvs[5]
 
 
 def test_run_copies_even_when_the_tool_fails(tmp_path: Path) -> None:
@@ -136,12 +138,15 @@ def test_run_copies_even_when_the_tool_fails(tmp_path: Path) -> None:
         stderr = "boom" if "logs" in argv else ""
         return subprocess.CompletedProcess(argv, returncode=0, stdout=stdout, stderr=stderr)
 
-    with patch("rex_worker_runtime.launcher._run", side_effect=failed) as calls:
+    with (
+        patch("rex_worker_runtime.launcher._run", side_effect=failed) as calls,
+        patch.object(launcher_module, "POLL_INTERVAL_SECONDS", 0),
+    ):
         result = DockerLauncher().run(spec)
     assert result.exit_code == 1
     assert "boom" in result.stderr
-    assert [argv[1] for argv in _argvs(calls)] == ["run", "exec", "cp", "cp", "wait", "logs", "rm"], (
-        "cp and the release still ran after a failed run"
+    assert [argv[1] for argv in _argvs(calls)] == ["run", "cp", "cp", "wait", "logs", "rm"], (
+        "the output is still persisted after a failed run"
     )
 
 
@@ -156,7 +161,10 @@ def test_a_failed_copy_is_reported_not_swallowed(tmp_path: Path) -> None:
             return subprocess.CompletedProcess(argv, returncode=1, stdout="", stderr="No such container")
         return _ok_run(argv)
 
-    with patch("rex_worker_runtime.launcher._run", side_effect=cp_fails):
+    with (
+        patch("rex_worker_runtime.launcher._run", side_effect=cp_fails),
+        patch.object(launcher_module, "POLL_INTERVAL_SECONDS", 0),
+    ):
         result = DockerLauncher().run(spec)
     assert result.exit_code == 0  # the tool itself succeeded
     assert "failed to persist the sandbox output" in result.stderr
@@ -164,23 +172,32 @@ def test_a_failed_copy_is_reported_not_swallowed(tmp_path: Path) -> None:
 
 
 def test_a_timeout_still_cleans_up_and_reports(tmp_path: Path) -> None:
-    """A wall-clock kill does not leak the container and reports ``timed_out``."""
+    """A wall-clock kill does not leak the container and reports ``timed_out`` with the
+    container's own state and logs as evidence."""
     output_dir = tmp_path / "output"
     spec = _spec(tmp_path, output_dir)
 
-    def timeout_on_wait(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
-        if argv[1] == "exec":
-            raise subprocess.TimeoutExpired(cmd=argv, timeout=spec.limits.time_seconds)
-        return _ok_run(argv)
+    def marker_never_appears(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
+        if argv[1] == "cp" and argv[2].endswith(SANDBOX_READY_MARKER):
+            return subprocess.CompletedProcess(argv, returncode=1, stdout="", stderr="no such file")
+        stdout = "running exit=0" if "inspect" in argv else ""
+        return subprocess.CompletedProcess(argv, returncode=0, stdout=stdout, stderr="")
 
-    with patch("rex_worker_runtime.launcher._run", side_effect=timeout_on_wait) as calls:
+    with (
+        patch("rex_worker_runtime.launcher._run", side_effect=marker_never_appears) as calls,
+        patch.object(launcher_module, "POLL_INTERVAL_SECONDS", 0),
+    ):
         result = DockerLauncher().run(spec)
     assert result.timed_out is True
     assert result.exit_code == 137
-    assert result.stderr.startswith("timed out")
+    assert "wall-clock budget" in result.stderr
+    assert "running exit=0" in result.stderr
     kinds = [argv[1] for argv in _argvs(calls)]
-    assert kinds == ["run", "exec", "inspect", "logs", "rm"], kinds  # state + logs are evidence
-    assert kinds[-1] == "rm", "no container is left behind"
+    assert kinds[0] == "run" and kinds[-1] == "rm", kinds  # no copy out, no container left
+    assert "cp" not in kinds[1:-1] or all(
+        argv[2].endswith(SANDBOX_READY_MARKER) for argv in _argvs(calls)[1:-1] if argv[1] == "cp"
+    )
+    assert _argvs(calls)[-1][:4] == ["docker", "rm", "--force", spec.container_name]
 
 
 def test_a_failed_start_never_touches_the_container_lifecycle(tmp_path: Path) -> None:
@@ -220,12 +237,14 @@ def test_the_ready_marker_never_reaches_the_host_output(tmp_path: Path) -> None:
             (output_dir / "result.json").write_text("{}", encoding="utf-8")
         return _ok_run(argv)
 
-    with patch("rex_worker_runtime.launcher._run", side_effect=cp_writes_marker):
+    with (
+        patch("rex_worker_runtime.launcher._run", side_effect=cp_writes_marker),
+        patch.object(launcher_module, "POLL_INTERVAL_SECONDS", 0),
+    ):
         result = DockerLauncher().run(spec)
     assert result.exit_code == 0
     assert (output_dir / "result.json").exists()
     assert not (output_dir / SANDBOX_READY_MARKER).exists(), "the marker is deleted after the copy"
-    assert SANDBOX_STOP_MARKER not in {p.name for p in output_dir.iterdir()}
 
 
 def test_the_spec_keeps_the_pinned_sandbox_user(tmp_path: Path) -> None:

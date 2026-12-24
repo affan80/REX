@@ -22,10 +22,10 @@ from pathlib import Path
 import pytest
 from rex_worker_runtime.sandbox import (
     ALLOWED_ENV_KEYS,
+    SANDBOX_GRACE_SECONDS,
     SANDBOX_INPUT_MOUNT,
     SANDBOX_OUTPUT_MOUNT,
     SANDBOX_READY_MARKER,
-    SANDBOX_STOP_MARKER,
     SANDBOX_USER,
     SANDBOX_WRAPPER_ARG0,
     SANDBOX_WRAPPER_SH,
@@ -134,7 +134,8 @@ def test_the_tool_runs_under_the_persistence_wrapper() -> None:
     assert argv[image_index + 3] == SANDBOX_WRAPPER_ARG0
     assert argv[image_index + 4 :] == ["python", "-m", "rex_analysis_worker"]
     assert "rex-sh" in SANDBOX_WRAPPER_SH or SANDBOX_WRAPPER_ARG0 == "rex-sh"
-    assert SANDBOX_READY_MARKER in SANDBOX_WRAPPER_SH and SANDBOX_STOP_MARKER in SANDBOX_WRAPPER_SH
+    assert SANDBOX_READY_MARKER in SANDBOX_WRAPPER_SH and SANDBOX_OUTPUT_MOUNT in SANDBOX_WRAPPER_SH
+    assert f"sleep {SANDBOX_GRACE_SECONDS}" in SANDBOX_WRAPPER_SH, "the wrapper holds the tmpfs open for the copy"
 
 
 def test_container_names_are_safe_and_unique() -> None:
