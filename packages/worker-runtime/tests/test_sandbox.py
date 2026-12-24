@@ -94,9 +94,11 @@ def test_the_only_bind_is_the_read_only_input() -> None:
     assert binds == [f"{Path('/tmp/rex/input')}:{SANDBOX_INPUT_MOUNT}:ro"], binds
 
 
-def test_output_tmpfs_is_noexec_nosuid_and_restricted() -> None:
-    """Issue #257: the writable output is kernel-enforced noexec/nosuid, owned by the
-    pinned sandbox user, and size-capped like /tmp."""
+def test_output_tmpfs_is_noexec_nosuid_and_size_capped() -> None:
+    """Issue #257: the writable output is kernel-enforced noexec/nosuid and size-capped
+    like /tmp. mode=1777 (world-writable inside the per-run, single-tenant container):
+    CI proved the daemon does not honour uid= on --tmpfs, so a 0o750 root-owned mount
+    locked the sandbox user out; the #275 boundary is the host-side 0o700 directory."""
     argv = make_spec().to_docker_args()
     tmpfs = [argv[i + 1] for i, v in enumerate(argv) if v == "--tmpfs"]
     output = [mount for mount in tmpfs if mount.startswith(f"{SANDBOX_OUTPUT_MOUNT}:")]
@@ -105,8 +107,7 @@ def test_output_tmpfs_is_noexec_nosuid_and_restricted() -> None:
     assert "rw" in options
     assert "noexec" in options, f"the output tmpfs must be noexec: {output[0]}"
     assert "nosuid" in options, f"the output tmpfs must be nosuid: {output[0]}"
-    assert "uid=65532" in options and "gid=65532" in options, "only the sandbox user writes"
-    assert "mode=750" in options
+    assert "mode=1777" in options
     assert any(option.startswith("size=") for option in options), "the output must be size-capped"
 
 

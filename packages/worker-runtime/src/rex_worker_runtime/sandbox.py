@@ -10,7 +10,7 @@ to do is written down here as data, so the same argv is built in CI and on PC 2:
 - ``--read-only`` — the container root filesystem cannot change. Only ``/tmp`` and the
   per-run output directory are writable, both as size-capped tmpfs mounts.
 - the output directory (issues #257/#275) is a **tmpfs** — ``noexec``/``nosuid`` are
-  kernel-enforced and it is owned by the pinned sandbox user. It is deliberately not a
+  kernel-enforced and it is the only writable surface besides /tmp. It is deliberately not a
   host bind: docker's ``-v`` mode syntax cannot carry ``noexec``/``nosuid``, so a bind
   would be an exec-capable surface. A tmpfs dies with the container's mount namespace,
   so the container runs DETACHED under a wrapper shell (SANDBOX_WRAPPER_SH) that drops a
@@ -34,8 +34,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SANDBOX_USER = "65532:65532"  # nobody: fixed non-root uid, independent of the image's own user
-SANDBOX_UID = 65532  # the uid/gid of the writable output tmpfs (issues #257/#275)
-SANDBOX_GID = 65532
 SANDBOX_INPUT_MOUNT = "/rex/input"  # the staged artifact, read-only
 SANDBOX_OUTPUT_MOUNT = "/rex/output"  # the per-run writable output tmpfs (issues #257/#275)
 CONTAINER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
@@ -149,15 +147,16 @@ class SandboxSpec:
             "-v",
             f"{self.input_dir}:{SANDBOX_INPUT_MOUNT}:ro",
             # Issues #257/#275: the writable output is a tmpfs — kernel-enforced noexec
-            # and nosuid, owned by the pinned sandbox user, size-capped like /tmp. It is
-            # not a host bind: docker's ``-v`` mode syntax cannot carry noexec/nosuid,
-            # so a bind would be an exec-capable surface; the launcher persists this
-            # tmpfs to the host output dir with ``docker cp`` while the container runs.
+            # and nosuid, size-capped like /tmp. It is not a host bind: docker's ``-v``
+            # mode syntax cannot carry noexec/nosuid, so a bind would be an exec-capable
+            # surface; the launcher persists this tmpfs to the host output dir with
+            # ``docker cp`` while the container runs. The mount is mode=1777 (world
+            # writable inside the container, like /tmp): per-run, single-tenant, and the
+            # #275 boundary is the host-side 0o700 directory only the launcher writes —
+            # CI proved a uid=/gid=-restricted 0o750 tmpfs is not writable by the
+            # sandbox user (the daemon does not honour uid= on --tmpfs).
             "--tmpfs",
-            (
-                f"{SANDBOX_OUTPUT_MOUNT}:rw,noexec,nosuid,uid={SANDBOX_UID},gid={SANDBOX_GID},"
-                f"mode=750,size={self.limits.tmpfs_mb}m"
-            ),
+            f"{SANDBOX_OUTPUT_MOUNT}:rw,noexec,nosuid,mode=1777,size={self.limits.tmpfs_mb}m",
             # The persistence wrapper: runs the tool as "$@", then holds the container
             # open for the output copy and the stop marker.
             "--entrypoint",
