@@ -91,7 +91,7 @@ def test_extraction_only_runs_as_a_sandbox_job(tmp_path: Path) -> None:
         launcher=launcher,
         verifier_keys=[public_key_to_verifier_key(key)],
         broker=InMemoryBroker(),
-        image="ghcr.io/affan80/rex-analysis-worker:dev",
+        image="ghcr.io/affan80/rex-analysis-worker@sha256:abababababababababababababababababababababababababababababababab",
         clock=lambda: now,
         allow_dev=True,
     )

@@ -49,7 +49,11 @@ spec:
         runAsGroup: 10001
       containers:
         - name: api
-          image: ghcr.io/affan80/rex-api:dev
+          # Issue #276: pinned to the released build (tag@digest, like every
+          # third-party image here). A mutable :dev tag let a redeploy
+          # silently run an unbuilt, older or foreign image; the digest is
+          # fetched from GHCR for the v1.0.0 manifest and updated per release.
+          image: ghcr.io/affan80/rex-api:v1.0.0@sha256:9b3ccccd8be384e1603f4478ef532ac89a644eeddea7c5318bde6aed5c7fa754
           env:
             - name: REX_ENVIRONMENT
               value: prod

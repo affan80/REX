@@ -51,7 +51,7 @@ data:
           user: rex-scheduler,
           password: $NATS_PASSWORD_SCHEDULER,
           permissions: {
-            publish: ["jobs.*.*", "events.evidence.recorded.*"],
+            publish: ["jobs.*.*", "events.evidence.recorded.*", "$JS.ACK.REX.>"],
             subscribe: ["events.artifact.stored.*", "events.dead-letter.*"]
           }
         },
@@ -59,7 +59,7 @@ data:
           user: rex-worker,
           password: $NATS_PASSWORD_WORKER,
           permissions: {
-            publish: ["events.result.*"],
+            publish: ["events.result.*", "$JS.ACK.REX.>"],
             subscribe: ["jobs.analysis.*", "jobs.dynamic.*", "jobs.reverse-engineering.*", "jobs.validation.*"]
           }
         },
@@ -69,7 +69,7 @@ data:
           user: rex,
           password: $NATS_PASSWORD,
           permissions: {
-            publish: ["events.>", "jobs.>", "rex.persist.>", "_INBOX.>", "$JS.API.>"],
+            publish: ["events.>", "jobs.>", "rex.persist.>", "_INBOX.>", "$JS.API.>", "$JS.ACK.REX.>"],
             subscribe: ["events.>", "jobs.>", "rex.persist.>", "_INBOX.>", "$JS.API.>"]
           }
         }

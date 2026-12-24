@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -95,14 +96,19 @@ def test_the_in_memory_broker_mirrors_the_kernel_behavior() -> None:
 PER_SERVICE_USERS = ("rex-api", "rex-scheduler", "rex-worker")
 
 # The subject matrix: what each service role may publish / subscribe (issue #267).
+# Issue #297: every user that SUBSCRIBES also acks its JetStream deliveries by
+# publishing to the consumer's reply subject, `$JS.ACK.<stream>.<consumer>...` — the
+# ack right is scoped to the REX stream (never bare `$JS.ACK.>`), which is not covered
+# by `$JS.API.>` (ACK and API are different subject tokens).
+ACK_SUBJECT = "$JS.ACK.REX.>"
 SUBJECT_MATRIX = {
     "rex-api": {"publish": ["events.artifact.stored.*", "events.dead-letter.*"], "subscribe": []},
     "rex-scheduler": {
-        "publish": ["jobs.*.*", "events.evidence.recorded.*"],
+        "publish": ["jobs.*.*", "events.evidence.recorded.*", ACK_SUBJECT],
         "subscribe": ["events.artifact.stored.*", "events.dead-letter.*"],
     },
     "rex-worker": {
-        "publish": ["events.result.*"],
+        "publish": ["events.result.*", ACK_SUBJECT],
         "subscribe": [
             "jobs.analysis.*",
             "jobs.dynamic.*",
@@ -131,16 +137,25 @@ def _extract_users_block(text: str) -> str:
 
 
 def _users_in(text: str) -> dict[str, str]:
-    """Map user name -> the slice of the users block that is that user's entry."""
+    """Map user name -> the slice of the users block that is that user's entry.
+
+    Entries are delimited by the next ``user: <name>`` marker, not by brace layout:
+    the two configs indent differently, and a too-wide slice would leak one user's
+    subjects into another's assertions (issue #297's negative assertions caught it).
+    """
     block = _extract_users_block(text)
+    marks: list[tuple[int, str]] = []
+    for name in PER_SERVICE_USERS + ("rex",):
+        # `user: rex` must not match `user: rex-api` (the operator's name is a prefix
+        # of the service users'): the marker must end the token.
+        found = re.search(rf"user: {re.escape(name)}(?![\w-])", block)
+        if found is not None:
+            marks.append((found.start(), name))
+    marks.sort(key=lambda mark: mark[0])
     entries: dict[str, str] = {}
-    names = sorted(PER_SERVICE_USERS + ("rex",), reverse=True)
-    for name in names:
-        marker = f"user: {name}"
-        start = block.find(marker)
-        if start < 0:
-            continue
-        entries[name] = block[start : block.find("\n      { user", start + len(marker)) or len(block)]
+    for index, (start, name) in enumerate(marks):
+        end = marks[index + 1][0] if index + 1 < len(marks) else len(block)
+        entries[name] = block[start:end]
     return entries
 
 
@@ -173,6 +188,36 @@ def test_the_service_permission_matrix_matches_the_broker_usage(config_path) -> 
             assert f'"{subject}"' in entry, f"{config_path.name}: {name} must publish {subject}"
         for subject in rights["subscribe"]:
             assert f'"{subject}"' in entry, f"{config_path.name}: {name} must subscribe {subject}"
+
+
+@pytest.mark.parametrize("config_path", [COMPOSE_NATS, K3S_NATS], ids=lambda p: p.parent.parent.parent.name)
+def test_every_subscribing_user_may_ack_its_jetstream_deliveries(config_path) -> None:  # noqa: ANN001
+    """Issue #297: a JetStream delivery is acknowledged by publishing to the consumer's
+    reply subject, ``$JS.ACK.<stream>.<consumer>...``. ``$JS.API.>`` does not cover it
+    (ACK is a different token from API), so without the scoped ack right the server
+    denies every ack and the durable consumer never advances. Every user that
+    subscribes (the operator harness included) needs ``$JS.ACK.REX.>``; rex-api
+    subscribes nothing and stays ack-free."""
+    users = _users_in(config_path.read_text(encoding="utf-8"))
+    for name in (*PER_SERVICE_USERS, "rex"):
+        entry = users[name]
+        subscribes = "subscribe:" in entry and "subscribe: []" not in entry
+        has_ack = f'"{ACK_SUBJECT}"' in entry
+        if subscribes:
+            assert has_ack, f"{config_path.name}: {name} subscribes, so it must be able to ack ({ACK_SUBJECT})"
+        else:
+            assert not has_ack, f"{config_path.name}: {name} subscribes nothing and must not get the ack right"
+
+
+@pytest.mark.parametrize("config_path", [COMPOSE_NATS, K3S_NATS], ids=lambda p: p.parent.parent.parent.name)
+def test_the_ack_right_is_scoped_to_the_rex_stream(config_path) -> None:  # noqa: ANN001
+    """The ack grant must never widen to every stream ($JS.ACK.>), and never to the
+    whole JetStream reply space ($JS.>): it names the REX stream and nothing else."""
+    text = config_path.read_text(encoding="utf-8")
+    block = _extract_users_block(text)
+    assert f'"{ACK_SUBJECT}"' in block, f"{config_path.name}: the scoped ack subject must be present"
+    for too_wide in ("$JS.ACK.>", "$JS.>"):
+        assert f'"{too_wide}"' not in block, f"{config_path.name}: {too_wide} must never be allowed"
 
 
 def test_the_compose_and_k3s_configs_agree_on_the_user_set() -> None:

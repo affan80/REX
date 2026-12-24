@@ -12,6 +12,7 @@ the lab verification steps.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
@@ -261,6 +262,19 @@ def test_first_party_images_from_ghcr() -> None:
                 repository, _, tag = image.partition(":")
                 assert tag and tag != "latest", f"{image}: first-party images must use a real tag, never latest"
                 assert repository.startswith("ghcr.io/affan80/rex-"), f"{image}: unexpected first-party repository"
+
+
+def test_first_party_images_digest_pinned() -> None:
+    """Rule 14 applies to OUR images too (issue #276): a mutable tag on our own
+    deployment let a redeploy silently run an unbuilt, older or foreign image —
+    the same supply-chain exposure the third-party pinning rule closes."""
+    for doc in load_docs():
+        for container in containers(doc):
+            image = container.get("image", "")
+            if image.startswith(FIRST_PARTY_PREFIX):
+                assert "@" in image and re.fullmatch(r".*@sha256:[0-9a-f]{64}", image), (
+                    f"{doc['metadata']['name']}/{container['name']}: first-party image {image.split('@')[0]} must be digest-pinned (issue #276)"
+                )
 
 
 def test_no_secret_objects_in_git() -> None:
