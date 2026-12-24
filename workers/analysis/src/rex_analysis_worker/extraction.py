@@ -160,7 +160,7 @@ def extract_archive(
     report = ExtractionReport()
     root_resolved = root.resolve()
     started = time.monotonic()
-    nested: list[Path] = []
+    nested: list[tuple[Path, str]] = []
 
     def out_of_time() -> bool:
         return time.monotonic() - started > limits.time_seconds
