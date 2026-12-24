@@ -100,8 +100,12 @@ class SandboxSpec:
         args += [
             "-v",
             f"{self.input_dir}:{SANDBOX_INPUT_MOUNT}:ro",
+            # Issue #257: the writable output mount is noexec/nosuid like /tmp —
+            # nothing executes from output today, and the flag removes the whole
+            # class if a future tool change gains an exec path from
+            # attacker-influenced data.
             "-v",
-            f"{self.output_dir}:{SANDBOX_OUTPUT_MOUNT}:rw",
+            f"{self.output_dir}:{SANDBOX_OUTPUT_MOUNT}:rw,noexec,nosuid",
             self.image,
             *self.argv,
         ]

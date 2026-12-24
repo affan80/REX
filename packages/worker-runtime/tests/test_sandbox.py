@@ -83,6 +83,20 @@ def test_input_is_read_only_and_output_is_separate() -> None:
     assert ":rw" in output_bind[0], "only the output mount may be writable"
 
 
+def test_output_mount_is_noexec_and_nosuid() -> None:
+    """Issue #257: the writable output bind mount must not allow exec or suid —
+    nothing in a pipeline executes from output today, and this flag removes the
+    whole class if a future tool change ever gains an exec path from
+    attacker-influenced data."""
+    argv = make_spec().to_docker_args()
+    binds = [argv[i + 1] for i, v in enumerate(argv) if v in {"-v", "--volume"}]
+    output_bind = [b for b in binds if SANDBOX_OUTPUT_MOUNT in b]
+    assert output_bind, "the sandbox needs exactly one writable output mount"
+    mount = output_bind[0]
+    assert mount.endswith(":rw,noexec,nosuid"), f"the output mount must be rw,noexec,nosuid: {mount}"
+    assert "noexec" in mount and "nosuid" in mount
+
+
 def test_env_is_allowlisted_only() -> None:
     spec = make_spec()
     env = dict(spec.env)
