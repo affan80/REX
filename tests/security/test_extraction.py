@@ -153,7 +153,7 @@ def test_extraction_runs_inside_the_sandbox(tmp_path: Path) -> None:
     make_path_traversal_zip(input_dir / "evil.zip")
     (input_dir / "safe.zip").parent.mkdir(exist_ok=True)
 
-    shutil.copy(EXTRACT_MODULE, output_dir / "extraction.py")
+    shutil.copy(EXTRACT_MODULE, input_dir / "extraction.py")  # read-only tool mount channel
     spec = build_spec(
         image="python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e",
         argv=[
@@ -161,7 +161,7 @@ def test_extraction_runs_inside_the_sandbox(tmp_path: Path) -> None:
             "-c",
             (
                 "import runpy, sys; sys.argv = ['rex-extract', '/rex/input', '--output', '/rex/output', "
-                "'--root', '/tmp/rex-extract']; runpy.run_path('/rex/output/extraction.py', run_name='__main__')"
+                "'--root', '/tmp/rex-extract']; runpy.run_path('/rex/input/extraction.py', run_name='__main__')"
             ),
         ],
         job_id="extract-in-sandbox",

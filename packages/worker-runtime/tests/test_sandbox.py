@@ -4,12 +4,19 @@ The sandbox is the trust boundary for hostile samples (hard rules 5, 6). The doc
 argv builder is pure, so every escape-attempt guarantee is asserted here without Docker:
 if a future change drops a flag (``--network none``, ``--read-only`` ...), CI fails here
 before anything ships.
+
+Issues #257/#275 sharpen the output story: the writable output surface is a noexec,
+nosuid, size-capped tmpfs inside the container (never a host bind — docker's ``-v``
+cannot express noexec/nosuid), and the launcher persists it with ``docker cp``. The
+container therefore runs NAMED (no ``--rm``): the launcher needs the name to copy the
+output out and to clean the container up.
 """
 
 from __future__ import annotations
 
 import inspect
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -74,13 +81,52 @@ def test_tmpfs_is_noexec_and_nosuid() -> None:
         assert "size=" in mount, f"/tmp must be size-limited: {mount}"
 
 
-def test_input_is_read_only_and_output_is_separate() -> None:
+def test_the_only_bind_is_the_read_only_input() -> None:
+    """Issue #257: the output is a tmpfs, not a bind — no writable bind may exist at all
+    (docker's ``-v`` mode syntax cannot carry noexec/nosuid, so a writable bind would be
+    an exec-capable surface)."""
     argv = make_spec().to_docker_args()
     binds = [argv[i + 1] for i, v in enumerate(argv) if v in {"-v", "--volume"}]
-    assert f"{Path('/tmp/rex/input')}:{SANDBOX_INPUT_MOUNT}:ro" in binds, binds
-    output_bind = [b for b in binds if SANDBOX_OUTPUT_MOUNT in b]
-    assert output_bind, "the sandbox needs exactly one writable output mount"
-    assert ":rw" in output_bind[0], "only the output mount may be writable"
+    assert binds == [f"{Path('/tmp/rex/input')}:{SANDBOX_INPUT_MOUNT}:ro"], binds
+
+
+def test_output_tmpfs_is_noexec_nosuid_and_restricted() -> None:
+    """Issue #257: the writable output is kernel-enforced noexec/nosuid, owned by the
+    pinned sandbox user, and size-capped like /tmp."""
+    argv = make_spec().to_docker_args()
+    tmpfs = [argv[i + 1] for i, v in enumerate(argv) if v == "--tmpfs"]
+    output = [mount for mount in tmpfs if mount.startswith(f"{SANDBOX_OUTPUT_MOUNT}:")]
+    assert len(output) == 1, tmpfs
+    options = output[0].split(":", 1)[1].split(",")
+    assert "rw" in options
+    assert "noexec" in options, f"the output tmpfs must be noexec: {output[0]}"
+    assert "nosuid" in options, f"the output tmpfs must be nosuid: {output[0]}"
+    assert "uid=65532" in options and "gid=65532" in options, "only the sandbox user writes"
+    assert "mode=750" in options
+    assert any(option.startswith("size=") for option in options), "the output must be size-capped"
+
+
+def test_the_container_is_named_not_auto_removed() -> None:
+    """Issues #257/#275: the launcher persists the output with ``docker cp`` and cleans
+    the container up itself, so the run needs ``--name <spec.container_name>`` and must
+    NOT use ``--rm`` (the container must survive its own exit for the copy)."""
+    spec = make_spec()
+    argv = spec.to_docker_args()
+    assert "--rm" not in argv, "--rm would delete the container before the output is copied out"
+    assert argv[argv.index("--name") + 1] == spec.container_name
+
+
+def test_container_names_are_safe_and_unique() -> None:
+    """The container name is generated per run, docker-valid, and derived from the job id."""
+    docker_name = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
+    first = make_spec(job_id="job-1")
+    second = make_spec(job_id="job-1")
+    third = make_spec(job_id="../../etc/passwd with spaces")
+    for spec in (first, second, third):
+        assert docker_name.fullmatch(spec.container_name), spec.container_name
+        assert spec.container_name.startswith("rex-sbx-"), spec.container_name
+    assert first.container_name != second.container_name, "each run gets its own container"
+    assert "/" not in third.container_name and " " not in third.container_name
 
 
 def test_env_is_allowlisted_only() -> None:

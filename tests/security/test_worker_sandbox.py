@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 
@@ -173,6 +174,39 @@ class TestBenignRun:
         assert "analysis done" in done.stdout
         assert json.loads((output_dir / "result.json").read_text())["bytes"] == 4
         assert done.raw_hash == hashlib.sha256(done.stdout.encode()).hexdigest()
+        # Issue #275: the persisted output lands in a runtime-owned, owner-only directory.
+        mode = stat.S_IMODE(output_dir.stat().st_mode)
+        assert mode & 0o077 == 0, f"the host output dir must be owner-only, got {oct(mode)}"
+
+    def test_the_host_output_dir_is_invisible_to_the_sandbox(self, tmp_path: Path, sandbox_image: str) -> None:
+        """Issues #275/#257: the host output directory is not bind-mounted. The sandbox
+        sees a fresh tmpfs (the runtime's pre-placed files are hidden), writes its output
+        into the tmpfs, and the launcher persists it — the only writer on the host side."""
+        input_dir = tmp_path / "input"
+        output_dir = tmp_path / "output"
+        input_dir.mkdir()
+        output_dir.mkdir(exist_ok=True)
+        (output_dir / "runtime-marker.json").write_text("runtime data")  # pre-placed: the tmpfs hides it
+        code = (
+            "import json, os; "
+            "Path('/rex/output/sandbox.json').write_text(json.dumps({'hidden': "
+            "not os.path.exists('/rex/output/runtime-marker.json')}))"
+        )
+        spec = build_spec(
+            image=sandbox_image,
+            argv=["python", "-c", code],
+            job_id="no-host-output",
+            project_id="11111111-2222-3333-4444-555555555555",
+            artifact_sha256=hashlib.sha256(b"MZX").hexdigest(),
+            input_dir=input_dir,
+            output_dir=output_dir,
+            limits=SandboxLimits(time_seconds=60),
+        )
+        done = DockerLauncher().run(spec)
+        assert done.exit_code == 0, done.stderr
+        persisted = json.loads((output_dir / "sandbox.json").read_text())
+        assert persisted == {"hidden": True}, "the sandbox must not see the host output dir"
+        assert (output_dir / "runtime-marker.json").read_text() == "runtime data", "the runtime's file is untouched"
 
 
 class TestArgvHardeningWithoutDocker:

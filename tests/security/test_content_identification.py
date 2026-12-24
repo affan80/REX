@@ -151,8 +151,9 @@ def test_identification_runs_inside_the_sandbox(tmp_path: Path) -> None:
     """With real Docker: the module executes inside a `--network none` sandbox against the
     read-only artifact mount, and the in-sandbox verdict equals the host verdict.
 
-    The module source is delivered through the per-run output mount by the test itself (it
-    is our own file, not the artifact); production images ship it baked in.
+    The module source rides in beside the artifact through the read-only input mount (it
+    is our own file, not the artifact); production images ship it baked in. The verdicts
+    come back through the noexec/nosuid output tmpfs, persisted by the launcher (#257).
     """
     import hashlib
 
@@ -172,10 +173,10 @@ def test_identification_runs_inside_the_sandbox(tmp_path: Path) -> None:
         "photo.jpg": identify_file(input_dir / "photo.jpg").format,
     }
 
-    shutil.copy(IDENTIFY_MODULE, output_dir / "identify.py")
+    shutil.copy(IDENTIFY_MODULE, input_dir / "identify.py")  # read-only tool mount channel
     code = (
         "import runpy, sys; sys.argv = ['rex-identify', '/rex/input', '--output', '/rex/output']; "
-        "runpy.run_path('/rex/output/identify.py', run_name='__main__')"
+        "runpy.run_path('/rex/input/identify.py', run_name='__main__')"
     )
     spec = build_spec(
         image="python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e",
