@@ -405,7 +405,18 @@ async def _full_slice(
     # Both pipeline stages signed within the same second, so the API list order is not the
     # pipeline order (the runner's stage order is pinned in the glue tests with a FakeLauncher).
     tools = {record["tool_name"] for record in evidence}
-    assert tools >= {"rex-identify", "rex-extract"}, f"evidence so far: {evidence}"
+    if len(evidence) < 2:
+        # Diagnose a failed dispatch: what each sandbox actually left on the runner's disk
+        # (result.json contents, or its absence — a stage that never launched or never
+        # persisted), so a CI failure names the broken stage instead of guessing.
+        for job_dir in sorted(work_root.iterdir()):
+            result_path = job_dir / "output" / "result.json"
+            print(f"sandbox {job_dir.name}: result.json exists={result_path.exists()}")
+            if result_path.exists():
+                print(f"sandbox {job_dir.name}: {result_path.read_text(encoding='utf-8')[:2000]}")
+    assert tools >= {"rex-identify", "rex-extract"}, (
+        f"evidence so far: {evidence}; runner work dirs: {sorted(p.name for p in work_root.iterdir())}"
+    )
 
     # Every record's signature verifies against the runner's evidence public key (rule 11).
     for record in evidence:
