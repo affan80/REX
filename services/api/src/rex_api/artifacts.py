@@ -28,7 +28,7 @@ from rex_service_kit import ApiException
 from rex_service_kit.audit import write_audit
 from rex_service_kit.broker import Message, Publisher
 from rex_service_kit.db import project_scope
-from rex_service_kit.ingestion import IngestionError, ingest_artifact
+from rex_service_kit.ingestion import ArtifactConflictError, IngestionError, ingest_artifact
 from rex_service_kit.telemetry import endpoint_from_env, new_span_id, new_trace_id, span
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -193,6 +193,12 @@ def artifacts_router(
                 upload_span["error"] = repr(exc)
                 await audit.write(project_id, "artifact.ingest", "failure", {"error": str(exc)})
                 return JSONResponse(status_code=413, content={"detail": str(exc)})
+            except ArtifactConflictError as exc:
+                # Issue #251: a repeated artifact id would rewrite the object the evidence
+                # chain attests — refused with 409, the stored bytes stay untouched.
+                upload_span["error"] = repr(exc)
+                await audit.write(project_id, "artifact.ingest", "failure", {"error": str(exc)})
+                return JSONResponse(status_code=409, content={"detail": str(exc)})
 
             upload_span["attributes"]["rex.artifact.sha256"] = ingested.sha256
             envelope = EventEnvelope(

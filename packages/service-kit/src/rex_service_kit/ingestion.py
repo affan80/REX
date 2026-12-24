@@ -20,6 +20,7 @@ from typing import Protocol
 from uuid import UUID
 
 from rex_service_kit.isolation import storage_key
+from rex_service_kit.storage import QUARANTINE_BUCKET
 
 # Hard rule 4: uploads capped at 2 GB
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB
@@ -27,6 +28,14 @@ MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB
 
 class IngestionError(Exception):
     """Raised when an artifact upload is rejected."""
+
+
+class ArtifactConflictError(Exception):
+    """Raised when the artifact id already exists in the project (issue #251).
+
+    The route maps this to 409: a silent overwrite would rewrite the object under a
+    key that signed evidence still attests, splitting the evidence chain.
+    """
 
 
 @dataclass(frozen=True)
@@ -45,6 +54,10 @@ class StreamingStorage(Protocol):
 
     async def stream_put(self, key: str, stream, expected_size: int) -> int:
         """Stream bytes to storage, returning the actual size written."""
+        ...
+
+    async def object_exists(self, bucket: str, key: str) -> bool:
+        """Whether an object is already stored under this key (issue #251)."""
         ...
 
 
@@ -92,6 +105,15 @@ async def ingest_artifact(
 
     sha256 = hasher.hexdigest()
 
+    # Issue #251: the same artifact id must never silently overwrite the stored object —
+    # evidence signed against the previous bytes would attest a hash whose object no
+    # longer exists under that key. A duplicate id is a client error: 409 at the route.
+    if await storage.object_exists(QUARANTINE_BUCKET, key):
+        raise ArtifactConflictError(
+            f"artifact {artifact_id!r} already exists in this project; a re-upload would rewrite "
+            "the object the evidence chain attests — use a new artifact id"
+        )
+
     # Store the artifact
     actual_size = await storage.stream_put(key, content_stream, total_size)
 
@@ -118,6 +140,7 @@ async def _async_iter(stream):
 
 __all__ = [
     "MAX_UPLOAD_BYTES",
+    "ArtifactConflictError",
     "IngestedArtifact",
     "IngestionError",
     "StreamingStorage",

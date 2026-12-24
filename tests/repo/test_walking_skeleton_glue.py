@@ -619,6 +619,7 @@ class _FreshVolumeS3Fake(BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.0"
     buckets: set[str] = set()
+    objects: set[str] = set()
 
     def do_PUT(self) -> None:  # noqa: N802
         length = int(self.headers.get("Content-Length") or 0)
@@ -633,8 +634,17 @@ class _FreshVolumeS3Fake(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"<Error><Code>NoSuchBucket</Code></Error>")
         else:
+            _FreshVolumeS3Fake.objects.add(self.path.strip("/"))
             self.send_response(200)
             self.end_headers()
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        # object_exists issues HEAD (issue #251: the duplicate-id check runs it).
+        if self.path.strip("/") in _FreshVolumeS3Fake.objects:
+            self.send_response(200)
+        else:
+            self.send_response(404)
+        self.end_headers()
 
     def log_message(self, *args) -> None:  # noqa: N802
         pass
@@ -645,6 +655,7 @@ def test_s3_put_provisions_a_missing_bucket_and_retries_once() -> None:
     bucket existed; put_object answered 404 NoSuchBucket and the upload route 500'd. A fresh
     environment must be provisioned on first use: create the bucket, then retry the put once."""
     _FreshVolumeS3Fake.buckets.clear()
+    _FreshVolumeS3Fake.objects.clear()
     server = HTTPServer(("127.0.0.1", 0), _FreshVolumeS3Fake)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -661,6 +672,7 @@ def test_s3_stream_put_provisions_a_missing_bucket_and_retries_once() -> None:
     """The ingestion path streams into the default bucket: a fresh volume must be provisioned the
     same way put_object is (#77 compose E2E — the API's first artifact upload 500'd)."""
     _FreshVolumeS3Fake.buckets.clear()
+    _FreshVolumeS3Fake.objects.clear()
     server = HTTPServer(("127.0.0.1", 0), _FreshVolumeS3Fake)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()

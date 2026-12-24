@@ -34,6 +34,9 @@ class FakeStreamingStorage:
         self.stored[key] = expected_size
         return expected_size
 
+    async def object_exists(self, bucket: str, key: str) -> bool:  # noqa: ARG002
+        return key in self.stored
+
 
 def _run(coro):
     return asyncio.run(coro)
@@ -172,3 +175,29 @@ def test_large_data_is_streamed_in_chunks() -> None:
     )
     assert result.size == len(data)
     assert result.sha256 == hashlib.sha256(data).hexdigest()
+
+
+# --- issue #251: a repeated artifact id must never silently overwrite -----------------------
+
+
+def test_a_duplicate_artifact_id_is_a_conflict_not_an_overwrite() -> None:
+    """ingest_artifact refuses before stream_put when the object already exists.
+
+    A silent overwrite splits the evidence chain: signed evidence keeps attesting a
+    hash whose object was replaced under the same key (the assessment's finding F-08).
+    """
+    from rex_service_kit.ingestion import ArtifactConflictError
+
+    storage = FakeStreamingStorage()
+    storage.stored["projects/" + str(PROJECT_A) + "/art-dup"] = 5
+    with pytest.raises(ArtifactConflictError, match="already exists"):
+        _run(ingest_artifact(PROJECT_A, "art-dup", _sync_stream(b"tampered"), 8, "x", storage))
+    # stream_put was never reached: the stored bytes would have been rewritten.
+    assert storage.stored["projects/" + str(PROJECT_A) + "/art-dup"] == 5
+
+
+def test_a_fresh_artifact_id_stores_normally() -> None:
+    storage = FakeStreamingStorage()
+    ingested = _run(ingest_artifact(PROJECT_A, "art-fresh", _sync_stream(b"payload"), 7, "x", storage))
+    assert ingested.sha256 == hashlib.sha256(b"payload").hexdigest()
+    assert "projects/" + str(PROJECT_A) + "/art-fresh" in storage.stored

@@ -36,7 +36,7 @@ class _FakeStorage:
         self.stored[key] = b"".join(chunks)
         return len(self.stored[key])
 
-    async def object_exists(self, bucket: str, key: str) -> bool:
+    async def object_exists(self, bucket: str, key: str) -> bool:  # noqa: ARG002
         return key in self.stored
 
 
@@ -138,6 +138,68 @@ def test_an_allowed_upload_authorizes_and_leaves_an_audit_trail() -> None:
     asked = {(project, action) for project, action in authorizer.asked}
     assert (PROJECT, "artifact.ingest") in asked
     assert [(action, result) for _, action, result, _ in audit.records] == [("artifact.ingest", "success")]
+
+
+def test_a_repeated_artifact_id_is_a_409_not_a_silent_overwrite() -> None:
+    """Issue #251: re-uploading the same artifact id must not rewrite the stored object.
+
+    A silent overwrite splits the evidence chain: evidence signed against the previous
+    bytes attests a hash whose object no longer exists under that key. The second upload
+    is refused with 409 and the first bytes stay untouched.
+    """
+    storage = _FakeStorage()
+    authorizer = RecordingAuthorizer()
+    audit = RecordingAuditSink()
+    client = _client(storage, authorizer, audit)
+
+    first = client.post(
+        f"/v1/projects/{PROJECT}/artifacts", content=b"original bytes", headers={"x-rex-artifact-id": "art-dup"}
+    )
+    assert first.status_code == 201, first.text
+
+    second = client.post(
+        f"/v1/projects/{PROJECT}/artifacts", content=b"TAMPERED bytes", headers={"x-rex-artifact-id": "art-dup"}
+    )
+    assert second.status_code == 409, second.text
+    assert "already exists" in second.json()["detail"]
+
+    # The original object is intact and the refused re-upload is audited.
+    key = f"projects/{PROJECT}/art-dup"
+    assert storage.stored[key] == b"original bytes"
+    assert [(action, result) for _, action, result, _ in audit.records] == [
+        ("artifact.ingest", "success"),
+        ("artifact.ingest", "failure"),
+    ]
+
+
+def test_a_fresh_artifact_id_after_a_conflict_stores_normally() -> None:
+    """The 409 is scoped to the reused id: a NEW id in the same project uploads fine."""
+    storage = _FakeStorage()
+    client = _client(storage, RecordingAuthorizer(), RecordingAuditSink())
+
+    first = client.post(
+        f"/v1/projects/{PROJECT}/artifacts", content=b"original bytes", headers={"x-rex-artifact-id": "art-a"}
+    )
+    assert first.status_code == 201, first.text
+    second = client.post(
+        f"/v1/projects/{PROJECT}/artifacts", content=b"other bytes", headers={"x-rex-artifact-id": "art-b"}
+    )
+    assert second.status_code == 201, second.text
+
+
+def test_the_same_artifact_id_in_another_project_is_not_a_conflict() -> None:
+    """Ids are project-scoped: the same id in a different project must upload fine."""
+    storage = _FakeStorage()
+    client = _client(storage, RecordingAuthorizer(), RecordingAuditSink())
+
+    first = client.post(
+        f"/v1/projects/{PROJECT}/artifacts", content=b"original bytes", headers={"x-rex-artifact-id": "art-scope"}
+    )
+    assert first.status_code == 201, first.text
+    other = client.post(
+        f"/v1/projects/{OTHER_PROJECT}/artifacts", content=b"other bytes", headers={"x-rex-artifact-id": "art-scope"}
+    )
+    assert other.status_code == 201, other.text
 
 
 def test_the_evidence_view_refuses_before_touching_the_database() -> None:
