@@ -24,9 +24,11 @@ type AppShellProps = {
   inspectorAvailable?: boolean;
   /** Optional inspector content for pages that have real context. */
   inspectorContent?: ReactNode;
+  /** Status-strip note; the server layout computes it from the session. */
+  statusNote?: string;
 };
 
-export function AppShell({ children, actions, inspectorAvailable = false, inspectorContent }: AppShellProps) {
+export function AppShell({ children, actions, inspectorAvailable = false, inspectorContent, statusNote }: AppShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -92,7 +94,7 @@ export function AppShell({ children, actions, inspectorAvailable = false, inspec
         <ContextInspector open={inspectorOpen}>{inspectorContent}</ContextInspector>
       </main>
 
-      <StatusBar />
+      <StatusBar note={statusNote ?? "No authenticated session"} />
     </div>
   );
 }

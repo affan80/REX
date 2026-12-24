@@ -1,20 +1,39 @@
-// CSP middleware for REX web (issue #305, pattern from the Next.js CSP guide).
+// Middleware for REX web (issues #305 and #307).
 //
-// Why middleware and not static headers: Next.js App Router streams its RSC
-// payload through per-request inline <script> tags, so their content changes
-// on every request and cannot be allow-listed by hash. A nonce CSP set here is
-// read back by Next, which stamps the same nonce onto every script it injects;
-// the theme initializer (layout.tsx) gets the nonce the same way. Responses
-// therefore run only scripts that were part of the rendered page — no
-// unsafe-inline, no unsafe-eval, no hash bookkeeping.
-//
-// The other security headers (X-Frame-Options and friends) stay in
-// next.config.mjs: they are static and also cover /_next/static assets that
-// this matcher skips.
+// 1. CSP: a per-request nonce is minted here (the Next.js CSP guide
+//    pattern) because Next.js streams its RSC payload through per-request
+//    inline scripts whose content cannot be hashed. Next reads this header
+//    and stamps the same nonce on every script it injects; the theme
+//    initializer gets the nonce via the layout.
+// 2. Workspace protection (first layer): requests to workspace paths
+//    without a session cookie are redirected into the OIDC flow with a
+//    same-origin returnTo. The authoritative session validation lives in
+//    the (workspace) layout — middleware runs in the edge runtime where
+//    build-time-inlined environment would expose the sealing secret, so
+//    this layer only checks presence, never contents.
 
 import { NextResponse, type NextRequest } from "next/server";
 
+import { NAV_GROUPS } from "@/lib/navigation";
+import { SESSION_COOKIE_NAME } from "@/lib/session";
+
+const WORKSPACE_PATHS = NAV_GROUPS.flatMap((group) =>
+  group.items.filter((item) => item.status === "live").map((item) => item.path),
+);
+
+function isWorkspacePath(pathname: string): boolean {
+  return WORKSPACE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+}
+
 export function middleware(request: NextRequest) {
+  const { pathname } = request.url ? new URL(request.url) : { pathname: "/" };
+
+  if (isWorkspacePath(pathname) && !request.cookies.has(SESSION_COOKIE_NAME)) {
+    const login = new URL("/api/auth/login", request.url);
+    login.searchParams.set("next", pathname);
+    return NextResponse.redirect(login);
+  }
+
   // Web Crypto is available in the middleware runtime; Buffer is polyfilled.
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
 
