@@ -79,9 +79,8 @@ func TestStreamPostsToThePublishedRoute(t *testing.T) {
 	// with the identity headers — not the dead PUT /v1/artifacts the CLI shipped.
 	var gotMethod, gotPath, gotArtifactID, gotFilename, gotAuth, gotContentType string
 	var gotBody []byte
-	var gotStatus int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod, gotPath, gotStatus = r.Method, r.URL.Path, 0
+		gotMethod, gotPath = r.Method, r.URL.Path
 		gotArtifactID = r.Header.Get("x-rex-artifact-id")
 		gotFilename = r.Header.Get("x-rex-filename")
 		gotAuth = r.Header.Get("Authorization")
