@@ -315,6 +315,19 @@ def test_full_slice_with_sandboxes(skeleton: SkeletonStack, tmp_path_factory: py
         text=True,
     )
     assert build.returncode == 0, build.stdout[-4000:] + build.stderr[-4000:]
+    # Issue #276: the runtime refuses unpinned executor images, so the locally built
+    # image is pinned by its image ID (the config digest — a pushed image would carry
+    # its manifest digest instead). The bare `sha256:<id>` reference is used directly:
+    # `name:tag@sha256:<config-digest>` is a canonical reference the daemon resolves by
+    # registry rules, and a locally built image has no manifest to resolve it against.
+    inspect = subprocess.run(
+        ["docker", "inspect", "--format", "{{.Id}}", image],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    image = inspect.stdout.strip()
+    assert image.startswith("sha256:") and len(image) == len("sha256:") + 64, image
     asyncio.run(_full_slice(skeleton, creds, project, work_root, image))
 
 
@@ -395,7 +408,39 @@ async def _full_slice(
     # Both pipeline stages signed within the same second, so the API list order is not the
     # pipeline order (the runner's stage order is pinned in the glue tests with a FakeLauncher).
     tools = {record["tool_name"] for record in evidence}
-    assert tools >= {"rex-identify", "rex-extract"}, f"evidence so far: {evidence}"
+    if len(evidence) < 2:
+        # Diagnose a failed dispatch: what each sandbox actually left on the runner's disk
+        # (result.json contents, or its absence — a stage that never launched or never
+        # persisted), so a CI failure names the broken stage instead of guessing. The
+        # runner cleans each stage's output after reading it, so a completed stage shows
+        # nothing here; the direct probe below shows what the executor image does.
+        for job_dir in sorted(work_root.iterdir()):
+            result_path = job_dir / "output" / "result.json"
+            print(f"sandbox {job_dir.name}: result.json exists={result_path.exists()}")
+            if result_path.exists():
+                print(f"sandbox {job_dir.name}: {result_path.read_text(encoding='utf-8')[:2000]}")
+        from rex_worker_runtime.launcher import DockerLauncher as _Launcher
+        from rex_worker_runtime.sandbox import SandboxLimits as _Limits
+        from rex_worker_runtime.sandbox import build_spec as _build_spec
+
+        probe_in = work_root / "probe-input"
+        probe_out = work_root / "probe-output"
+        probe_in.mkdir(exist_ok=True)
+        probe_spec = _build_spec(
+            image=image,
+            argv=["python", "-c", "print('probe-ok')"],
+            job_id="probe-executor",
+            project_id="11111111-2222-3333-4444-555555555555",
+            artifact_sha256="ab" * 32,
+            input_dir=probe_in,
+            output_dir=probe_out,
+            limits=_Limits(time_seconds=120),
+        )
+        probe = _Launcher().run(probe_spec)
+        print(f"executor probe: exit={probe.exit_code} stdout={probe.stdout[:200]!r} stderr={probe.stderr[:600]!r}")
+    assert tools >= {"rex-identify", "rex-extract"}, (
+        f"evidence so far: {evidence}; runner work dirs: {sorted(p.name for p in work_root.iterdir())}"
+    )
 
     # Every record's signature verifies against the runner's evidence public key (rule 11).
     for record in evidence:

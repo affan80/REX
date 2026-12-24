@@ -415,7 +415,7 @@ def _runner(broker: InMemoryBroker, work_root: Path, signing_key, launcher=None,
         launcher=launcher if launcher is not None else FakeLauncher(),
         verifier_keys=[public_key_to_verifier_key(signing_key)],
         broker=broker,
-        image="fake",
+        image="fake@sha256:" + "ab" * 32,
         allow_dev=True,
     )
     return SkeletonRunner(
@@ -509,7 +509,7 @@ def test_runner_construction_rejects_a_drifted_pipeline(tmp_path: Path) -> None:
                 launcher=FakeLauncher(),
                 verifier_keys=[public_key_to_verifier_key(signing_key)],
                 broker=InMemoryBroker(),
-                image="fake",
+                image="fake@sha256:" + "ab" * 32,
                 allow_dev=True,
             ),
             signing_key,
