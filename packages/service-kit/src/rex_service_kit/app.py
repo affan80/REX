@@ -56,6 +56,62 @@ class RequestIdMiddleware:
         await self.app(scope, receive, with_id)
 
 
+class SecurityHeadersMiddleware:
+    """The browser-facing headers on every response (issue #256).
+
+    The assessment found live API responses carrying only `server: uvicorn` and
+    `x-request-id`: no nosniff, no frame options, no CSP for the docs UI, no HSTS.
+    The API's JSON surface is not an HTML context, so nosniff/frame-options/referrer
+    go on every response while the CSP is scoped to the one HTML surface (the
+    Swagger UI at /docs, whose assets come from the pinned jsDelivr CDN). HSTS is
+    opt-in: it is meaningful only when TLS terminates in front of the service.
+    """
+
+    DOCS_PREFIXES = ("/docs", "/redoc")
+    DOCS_CSP = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "img-src 'self' data: https://cdn.jsdelivr.net; "
+        "font-src 'self' https://cdn.jsdelivr.net; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'"
+    )
+
+    def __init__(self, app: ASGIApp, hsts_max_age: int = 0) -> None:
+        self.app = app
+        self.hsts_max_age = hsts_max_age
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+        is_docs = any(path.startswith(prefix) for prefix in self.DOCS_PREFIXES)
+
+        async def with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = message.setdefault("headers", [])
+                names = {key.lower() for key, _ in headers}
+                additions: list[tuple[bytes, bytes]] = []
+                if b"x-content-type-options" not in names:
+                    additions.append((b"x-content-type-options", b"nosniff"))
+                if b"x-frame-options" not in names:
+                    additions.append((b"x-frame-options", b"DENY"))
+                if b"referrer-policy" not in names:
+                    additions.append((b"referrer-policy", b"no-referrer"))
+                if is_docs and b"content-security-policy" not in names:
+                    additions.append((b"content-security-policy", self.DOCS_CSP.encode()))
+                if self.hsts_max_age > 0 and b"strict-transport-security" not in names:
+                    additions.append(
+                        (b"strict-transport-security", f"max-age={self.hsts_max_age}; includeSubDomains".encode())
+                    )
+                headers.extend(additions)
+            await send(message)
+
+        await self.app(scope, receive, with_headers)
+
+
 class BodyLimitMiddleware:
     """Rejects a body over the limit, by declared size and by bytes actually read (chunked uploads have no size)."""
 
@@ -139,6 +195,7 @@ def create_app(
     readiness_checks: Mapping[str, ReadinessCheck] | None = None,
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
     request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
+    hsts_max_age: int = 0,
     on_shutdown: Sequence[Callable[[], Awaitable[None]]] = (),
 ) -> FastAPI:
     checks = dict(readiness_checks or {})
@@ -164,10 +221,12 @@ def create_app(
     install_openapi(app)
     app.state.shutting_down = False
     install_error_handlers(app)
-    # Last added is outermost: the request id exists before any limit can reject a request.
+    # Last added is outermost: the request id exists before any limit can reject a request,
+    # and the security headers wrap every response the inner layers produce (issue #256).
     app.add_middleware(BodyLimitMiddleware, max_bytes=max_body_bytes)
     app.add_middleware(TimeoutMiddleware, seconds=request_timeout)
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware, hsts_max_age=hsts_max_age)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> dict[str, str]:
