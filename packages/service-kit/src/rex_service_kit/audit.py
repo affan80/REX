@@ -24,10 +24,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 
-class AuditError(Exception):
-    """Raised when an audit record cannot be written."""
-
-
 async def write_audit(
     connection: AsyncConnection,
     *,
@@ -88,7 +84,6 @@ GATEWAY_EGRESS = "gateway.egress"
 
 __all__ = [
     "AUTHZ_DECIDE",
-    "AuditError",
     "GATEWAY_EGRESS",
     "INGEST_ARTIFACT",
     "PERMIT_ISSUE",

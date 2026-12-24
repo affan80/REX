@@ -45,6 +45,11 @@ from rex_contracts.events.event_envelope import EventEnvelope
 # declares `jobs.reverse-engineering.*`), so a subject for that kind must validate.
 _SUBJECT = re.compile(r"^(jobs|events)\.([a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*)\.([0-9a-f-]{36})$")
 
+# The dead-letter subject prefix (issue #302): one source of truth for the subject both the
+# in-memory broker and the NATS broker publish failed-message references to. The NATS server
+# conf's `events.dead-letter.*` permissions and the subject-authz tests pin this shape.
+DEAD_LETTER_SUBJECT_PREFIX = "events.dead-letter."
+
 
 def validate_subject(subject: str) -> None:
     """Raise ``ValueError`` if the subject is not ``jobs.<kind>.<project>`` or ``events.<kind>.<project>``."""
@@ -188,7 +193,7 @@ class InMemoryBroker:
         async with self._lock:
             self._pending.discard(message.key)
             record = Message(
-                subject=f"events.dead-letter.{message.project_id}",
+                subject=f"{DEAD_LETTER_SUBJECT_PREFIX}{message.project_id}",
                 payload=dead_letter_record(message, None),
                 key=f"dead-{message.key}",
                 project_id=message.project_id,
@@ -234,6 +239,7 @@ def _wildcard_match(p_parts: list[str], s_parts: list[str]) -> bool:
 
 __all__ = [
     "Broker",
+    "DEAD_LETTER_SUBJECT_PREFIX",
     "InMemoryBroker",
     "Message",
     "validate_envelope",
