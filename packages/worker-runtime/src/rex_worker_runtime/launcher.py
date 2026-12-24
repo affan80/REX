@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from rex_worker_runtime.sandbox import SandboxSpec
+from rex_worker_runtime.sandbox import SANDBOX_GID, SANDBOX_UID, SandboxSpec
 
 
 @dataclass(frozen=True)
@@ -47,11 +48,7 @@ class DockerLauncher:
     def run(self, spec: SandboxSpec) -> SandboxResult:
         """Launch the sandbox. The argv comes from ``spec.to_docker_args()`` — the launcher adds
         nothing, so the hardening cannot be weakened here."""
-        output_dir = spec.output_dir
-        if not output_dir.exists():
-            output_dir.mkdir(parents=True, exist_ok=True)
-        # The sandbox writes as uid 65532; a fresh per-run directory must accept that.
-        output_dir.chmod(0o777)
+        prepare_output_dir(spec.output_dir)
         argv = spec.to_docker_args()
         try:
             done = subprocess.run(argv, capture_output=True, text=True, timeout=spec.limits.time_seconds, check=False)
@@ -61,6 +58,39 @@ class DockerLauncher:
                 stdout = stdout.decode("utf-8", errors="replace")
             return SandboxResult(exit_code=137, stdout=stdout, stderr=str(exc.stderr or "timed out"), timed_out=True)
         return SandboxResult(exit_code=done.returncode, stdout=done.stdout, stderr=done.stderr)
+
+
+def prepare_output_dir(output_dir: Path) -> None:
+    """Pre-create the per-run output directory owned by the sandbox user (issue #275).
+
+    The sandbox writes as uid 65532; a fresh per-run directory must accept that —
+    but the old ``chmod 0o777`` let ANY local user write into (or tamper with)
+    another job's ``result.json`` before ``read_result_json`` consumed it. The
+    directory is instead:
+
+    - root launcher (the production worker deployment): ``chown 65532:65532`` and
+      ``chmod 0o750`` — the sandbox user writes, nobody else;
+    - non-root but a member of gid 65532 (a provisioned operator): ``chgrp 65532``
+      and ``chmod 0o770``;
+    - neither: ``chmod 0o750`` (owner-only) — never world-writable. A
+      mis-provisioned host is a deployment error; the launcher refuses to loosen
+      the mode to make it work.
+    """
+    if not output_dir.exists():
+        output_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chown(output_dir, SANDBOX_UID, SANDBOX_GID)
+        output_dir.chmod(0o750)
+        return
+    except PermissionError:
+        pass
+    try:
+        os.chown(output_dir, -1, SANDBOX_GID)  # keep the uid, change the group
+        output_dir.chmod(0o770)
+        return
+    except PermissionError:
+        pass
+    output_dir.chmod(0o750)  # owner-only; never world-writable
 
 
 class FakeLauncher:

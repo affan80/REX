@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SANDBOX_USER = "65532:65532"  # nobody: fixed non-root uid, independent of the image's own user
+SANDBOX_UID = 65532  # the host-side owner of per-run output directories (issue #275)
+SANDBOX_GID = 65532
 SANDBOX_INPUT_MOUNT = "/rex/input"  # the staged artifact, read-only
 SANDBOX_OUTPUT_MOUNT = "/rex/output"  # the per-run writable output directory
 ALLOWED_ENV_KEYS = frozenset(
