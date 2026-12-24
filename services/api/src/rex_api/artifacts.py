@@ -239,20 +239,18 @@ def artifacts_router(
         except ApiException as exc:
             await audit.write(project_id, "evidence.read", "deny", {"status": exc.status_code})
             raise
-        rows: list = []
         async with engine.connect() as connection:
             async with connection.begin():
                 async with project_scope(connection, project_id) as scoped:
-                    rows = (
-                        await scoped.execute(
-                            text(
-                                "SELECT evidence_id, project_id, permit_jti, artifact_sha256, tool_name, "
-                                "result_hash, signed_at, signature, signer_kid "
-                                "FROM api.evidence WHERE project_id = :project_id ORDER BY signed_at, evidence_id"
-                            ),
-                            {"project_id": str(project_id)},
-                        )
-                    ).all()
+                    result = await scoped.execute(
+                        text(
+                            "SELECT evidence_id, project_id, permit_jti, artifact_sha256, tool_name, "
+                            "result_hash, signed_at, signature, signer_kid "
+                            "FROM api.evidence WHERE project_id = :project_id ORDER BY signed_at, evidence_id"
+                        ),
+                        {"project_id": str(project_id)},
+                    )
+                    rows = result.all()
                     # The read itself is audited, in the same transaction (issue #270).
                     await write_audit(
                         scoped,
