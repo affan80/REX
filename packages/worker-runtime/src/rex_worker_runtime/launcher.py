@@ -1,4 +1,14 @@
-"""Sandbox launchers (issue #54): the real Docker one, and a fake for tests."""
+"""Sandbox launchers (issue #54): the real Docker one, and a fake for tests.
+
+The output story (issues #257/#275): the sandbox writes its output into an in-container
+tmpfs (``noexec``/``nosuid``, size-capped — see :mod:`rex_worker_runtime.sandbox`), and
+``DockerLauncher`` persists that tmpfs to the host output directory with ``docker cp``
+after the container exits. The sandbox never touches the host filesystem: the host
+directory is owner-only (0o700) and the only identity that writes it is the runtime that
+launches the container. That closes #275's cross-job ``result.json`` tampering (there is
+no bind mount to tamper through) and #257's exec surface (docker's ``-v`` syntax cannot
+express ``noexec``/``nosuid``; a tmpfs can).
+"""
 
 from __future__ import annotations
 
@@ -6,11 +16,11 @@ import hashlib
 import json
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
-from rex_worker_runtime.sandbox import SandboxSpec
+from rex_worker_runtime.sandbox import SANDBOX_OUTPUT_MOUNT, SandboxSpec
 
 
 @dataclass(frozen=True)
@@ -35,32 +45,69 @@ class SandboxLauncher(Protocol):
         ...
 
 
+def prepare_output_dir(output_dir: Path) -> None:
+    """Pre-create the per-run output directory, owner-only (issue #275).
+
+    The old ``chmod 0o777`` let ANY local user write into — or tamper with — another
+    job's ``result.json`` before ``read_result_json`` consumed it. Now the directory is
+    writable by exactly the runtime identity that launches the sandbox (the same identity
+    ``docker cp`` runs as): ``0o700``, never loosened.
+    """
+    if not output_dir.exists():
+        output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.chmod(0o700)
+
+
 class DockerLauncher:
     """Launches the sandbox with the real Docker CLI.
 
     The argv comes from ``spec.to_docker_args()`` — the launcher adds nothing, so the
-    hardening cannot be weakened here. The wall-clock limit is enforced by
-    ``subprocess.run(timeout=...)``: a timed-out run is killed and reported as
-    ``timed_out``, not retried (MaxDeliver=1 semantics, #53).
+    hardening cannot be weakened here. The container runs named (no ``--rm``); after it
+    exits, the launcher copies the output tmpfs out and removes the container, in that
+    order, so a crash never leaves the run's evidence stranded. The wall-clock limit is
+    enforced by ``subprocess.run(timeout=...)``: a timed-out run is killed, whatever was
+    written before the kill is still persisted, and the container is cleaned up.
     """
 
     def run(self, spec: SandboxSpec) -> SandboxResult:
-        """Launch the sandbox. The argv comes from ``spec.to_docker_args()`` — the launcher adds
-        nothing, so the hardening cannot be weakened here."""
-        output_dir = spec.output_dir
-        if not output_dir.exists():
-            output_dir.mkdir(parents=True, exist_ok=True)
-        # The sandbox writes as uid 65532; a fresh per-run directory must accept that.
-        output_dir.chmod(0o777)
-        argv = spec.to_docker_args()
+        """Launch the sandbox, persist its output, remove the container."""
+        prepare_output_dir(spec.output_dir)
         try:
-            done = subprocess.run(argv, capture_output=True, text=True, timeout=spec.limits.time_seconds, check=False)
+            done = subprocess.run(
+                spec.to_docker_args(),
+                capture_output=True,
+                text=True,
+                timeout=spec.limits.time_seconds,
+                check=False,
+            )
+            result = SandboxResult(exit_code=done.returncode, stdout=done.stdout, stderr=done.stderr)
         except subprocess.TimeoutExpired as exc:
             stdout = exc.stdout or ""
             if isinstance(stdout, bytes):  # defensive: the timeout path has used both
                 stdout = stdout.decode("utf-8", errors="replace")
-            return SandboxResult(exit_code=137, stdout=stdout, stderr=str(exc.stderr or "timed out"), timed_out=True)
-        return SandboxResult(exit_code=done.returncode, stdout=done.stdout, stderr=done.stderr)
+            result = SandboxResult(exit_code=137, stdout=stdout, stderr=str(exc.stderr or "timed out"), timed_out=True)
+        failure = _persist_output(spec)
+        if failure:
+            result = replace(result, stderr=f"{result.stderr}\n{failure}".strip())
+        subprocess.run(
+            ["docker", "rm", "--force", spec.container_name], capture_output=True, text=True, timeout=30, check=False
+        )
+        return result
+
+
+def _persist_output(spec: SandboxSpec) -> str | None:
+    """Copy the output tmpfs out of the (exited or killed) container. Returns a note for
+    the result's stderr when the output could not be persisted, ``None`` otherwise."""
+    done = subprocess.run(
+        ["docker", "cp", f"{spec.container_name}:{SANDBOX_OUTPUT_MOUNT}/.", str(spec.output_dir)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if done.returncode == 0:
+        return None
+    return f"rex: failed to persist the sandbox output: {done.stderr.strip()}"
 
 
 class FakeLauncher:

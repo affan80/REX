@@ -7,8 +7,14 @@ to do is written down here as data, so the same argv is built in CI and on PC 2:
 - ``--network none`` — no network at all. Results are relayed by the runtime; outbound
   traffic, when an analysis needs it, goes through the PC 3 gateway (#56), never from
   the sandbox.
-- ``--read-only`` — the container root filesystem cannot change. Only ``/tmp`` (a
-  noexec, nosuid, size-limited tmpfs) and the per-run output mount are writable.
+- ``--read-only`` — the container root filesystem cannot change. Only ``/tmp`` and the
+  per-run output directory are writable, both as size-capped tmpfs mounts.
+- the output directory (issues #257/#275) is a **tmpfs** — ``noexec``/``nosuid`` are
+  kernel-enforced and it is owned by the pinned sandbox user. It is deliberately not a
+  host bind: docker's ``-v`` mode syntax cannot carry ``noexec``/``nosuid``, so a bind
+  would be an exec-capable surface. The launcher persists the tmpfs to the host with
+  ``docker cp`` after the container exits; the container therefore runs ``--named``
+  instead of ``--rm``.
 - ``--cap-drop ALL`` and ``no-new-privileges`` — no capabilities, no way to gain any.
 - a fixed non-root user (65532) — the runtime user inside the image is irrelevant.
 - ``--pids-limit``, ``--memory``, ``--cpus`` and a wall-clock timeout — resource
@@ -20,24 +26,40 @@ to do is written down here as data, so the same argv is built in CI and on PC 2:
 
 from __future__ import annotations
 
+import re
+import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
 SANDBOX_USER = "65532:65532"  # nobody: fixed non-root uid, independent of the image's own user
+SANDBOX_UID = 65532  # the uid/gid of the writable output tmpfs (issues #257/#275)
+SANDBOX_GID = 65532
 SANDBOX_INPUT_MOUNT = "/rex/input"  # the staged artifact, read-only
-SANDBOX_OUTPUT_MOUNT = "/rex/output"  # the per-run writable output directory
+SANDBOX_OUTPUT_MOUNT = "/rex/output"  # the per-run writable output tmpfs (issues #257/#275)
+CONTAINER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
 ALLOWED_ENV_KEYS = frozenset(
     {"REX_JOB_ID", "REX_PROJECT_ID", "REX_ARTIFACT_SHA256", "REX_SANDBOX_INPUT", "REX_SANDBOX_OUTPUT"}
 )
+
+
+def _container_name(job_id: str) -> str:
+    """A docker-valid, unique container name for one run, derived from the job id.
+
+    Job ids are operator-supplied strings, so everything outside docker's name alphabet
+    becomes ``-`` and a random suffix keeps concurrent runs (and retries of one job)
+    collision-free.
+    """
+    base = re.sub(r"[^a-zA-Z0-9_.-]+", "-", job_id)[:40]
+    return f"rex-sbx-{base}-{secrets.token_hex(4)}"
 
 
 @dataclass(frozen=True)
 class SandboxLimits:
     """Resource limits for one sandbox run (rule 5). Time is a wall-clock cap.
 
-    ``tmpfs_mb`` sizes the writable ``/tmp`` tmpfs: extraction jobs (#52) size it to
-    hold the expanded tree up to the expanded-size cap; the default covers ordinary
-    tool runs.
+    ``tmpfs_mb`` sizes BOTH writable tmpfs mounts — the ``/tmp`` scratch and the per-run
+    output tmpfs (issues #257/#275): extraction jobs (#52) size them to hold the expanded
+    tree up to the expanded-size cap; the default covers ordinary tool runs.
     """
 
     memory_mb: int = 512
@@ -64,6 +86,10 @@ class SandboxSpec:
     project_id: str
     artifact_sha256: str
     env: tuple[tuple[str, str], ...] = field(default=())
+    # The container runs named, not --rm: the launcher copies the output tmpfs out of
+    # the exited container and removes it (issues #257/#275). build_spec derives the
+    # name from the job id plus a random suffix.
+    container_name: str = field(default_factory=lambda: _container_name("job"))
 
     def env_keys(self) -> frozenset[str]:
         return frozenset(key for key, _ in self.env)
@@ -72,11 +98,17 @@ class SandboxSpec:
         return tuple(value for _, value in self.env)
 
     def to_docker_args(self) -> list[str]:
-        """The full ``docker run`` argv for this spec — hardened, immutable, testable."""
+        """The full ``docker run`` argv for this spec — hardened, immutable, testable.
+
+        No ``--rm``: the container must survive its own exit so the launcher can copy
+        the output tmpfs out (issues #257/#275); it is removed by name afterwards.
+        """
+        assert CONTAINER_NAME_RE.fullmatch(self.container_name), self.container_name
         args: list[str] = [
             "docker",
             "run",
-            "--rm",
+            "--name",
+            self.container_name,
             "--network",
             "none",
             "--read-only",
@@ -100,8 +132,16 @@ class SandboxSpec:
         args += [
             "-v",
             f"{self.input_dir}:{SANDBOX_INPUT_MOUNT}:ro",
-            "-v",
-            f"{self.output_dir}:{SANDBOX_OUTPUT_MOUNT}:rw",
+            # Issues #257/#275: the writable output is a tmpfs — kernel-enforced noexec
+            # and nosuid, owned by the pinned sandbox user, size-capped like /tmp. It is
+            # not a host bind: docker's ``-v`` mode syntax cannot carry noexec/nosuid,
+            # so a bind would be an exec-capable surface; the launcher persists this
+            # tmpfs to the host output dir with ``docker cp``.
+            "--tmpfs",
+            (
+                f"{SANDBOX_OUTPUT_MOUNT}:rw,noexec,nosuid,uid={SANDBOX_UID},gid={SANDBOX_GID},"
+                f"mode=750,size={self.limits.tmpfs_mb}m"
+            ),
             self.image,
             *self.argv,
         ]
@@ -142,4 +182,5 @@ def build_spec(
         project_id=project_id,
         artifact_sha256=artifact_sha256,
         env=env,
+        container_name=_container_name(job_id),
     )
