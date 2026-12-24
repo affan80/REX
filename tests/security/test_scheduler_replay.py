@@ -50,7 +50,7 @@ def _runner(work_root: Path, launcher) -> SkeletonRunner:
             launcher=launcher,
             verifier_keys=[public_key_to_verifier_key(signing_key)],
             broker=InMemoryBroker(),
-            image="fake",
+            image="fake@sha256:" + "ab" * 32,
             allow_dev=True,
         ),
         signing_key,

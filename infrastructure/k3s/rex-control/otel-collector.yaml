@@ -1,9 +1,14 @@
 # OpenTelemetry Collector — OTLP sink so traces are visible across services (issue #97, #77).
 #
-# Same image and digest, and the same debug-exporter config, as the dev stack
-# (infrastructure/compose/otel/config.yaml); real tracing backends arrive with the observability
-# rollout. The image contains no shell and runs as a non-root user by default; the config is
-# mounted read-only. Workers and control-plane services both send OTLP here.
+# The image and digest match the dev stack (infrastructure/compose/otel/config.yaml); the
+# exporter pipeline does not (issue #276): the dev stack's debug exporter prints every span —
+# including rex.project_id / rex.artifact.sha256 attributes — into pod logs, where they would
+# outlive the trace backend's retention and leak pipeline metadata to anyone with log access.
+# The k3s collector exports OTLP to the observability backend instead: the endpoint is a
+# ConfigMap value so the rollout (#96) can point it at the deployed backend without a rebuild.
+# The collector buffers and retries export failures, so a not-yet-deployed backend delays
+# rather than loses telemetry. The dev stack keeps its debug exporter (the walking skeleton's
+# trace assertions read span names from the collector log).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -20,8 +25,10 @@ data:
             endpoint: 0.0.0.0:4318
 
     exporters:
-      debug:
-        verbosity: basic
+      # Issue #276: spans leave the cluster to the observability backend — they are
+      # never printed to collector logs. The backend endpoint is the only knob.
+      otlphttp:
+        endpoint: http://otel-backend.rex-observability.svc.cluster.local:4318
 
     extensions:
       health_check:
@@ -32,13 +39,13 @@ data:
       pipelines:
         traces:
           receivers: [otlp]
-          exporters: [debug]
+          exporters: [otlphttp]
         metrics:
           receivers: [otlp]
-          exporters: [debug]
+          exporters: [otlphttp]
         logs:
           receivers: [otlp]
-          exporters: [debug]
+          exporters: [otlphttp]
 ---
 apiVersion: v1
 kind: Service

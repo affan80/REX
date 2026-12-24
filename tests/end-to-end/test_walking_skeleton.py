@@ -315,6 +315,16 @@ def test_full_slice_with_sandboxes(skeleton: SkeletonStack, tmp_path_factory: py
         text=True,
     )
     assert build.returncode == 0, build.stdout[-4000:] + build.stderr[-4000:]
+    # Issue #276: the runtime refuses unpinned executor images, so the locally
+    # built image is pinned to its content digest (docker's image ID — the
+    # config digest; a pushed image would carry its manifest digest instead).
+    inspect = subprocess.run(
+        ["docker", "inspect", "--format", "{{.Id}}", image],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    image = f"{image}@{inspect.stdout.strip()}"
     asyncio.run(_full_slice(skeleton, creds, project, work_root, image))
 
 

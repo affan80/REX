@@ -33,6 +33,7 @@ from rex_service_kit.broker import Broker, Message
 from rex_service_kit.permits import PermitError, VerifierKey, verify_permit
 from rex_tool_adapters import ToolResult, ToolVersion
 
+from rex_worker_runtime.admission import ImageAdmission, ImageRefused
 from rex_worker_runtime.launcher import SandboxLauncher, cleanup_output_dir, read_result_json
 from rex_worker_runtime.sandbox import SandboxLimits, SandboxSpec, build_spec
 
@@ -67,6 +68,13 @@ class WorkerRuntime:
     clock: Callable[[], int] | None = None
     allow_dev: bool = False
     limits: SandboxLimits = field(default_factory=SandboxLimits)
+    # Issue #276: the executor identity is admitted before any sandbox is
+    # specified — the permit verifies the job, never the executor, so a
+    # mutable tag or a registry compromise must not silently change what
+    # runs. Default admission is strict: only digest-pinned references
+    # (``name@sha256:<digest>``) are admitted; operators narrow further with
+    # an allow-list and/or the cosign verifier (the CI keyless flow).
+    admission: ImageAdmission = field(default_factory=ImageAdmission)
 
     KINDS = frozenset({"analysis", "dynamic", "reverse-engineering", "validation"})
 
@@ -75,6 +83,15 @@ class WorkerRuntime:
 
     async def run_job(self, job: WorkerJob) -> ToolResult | None:
         """Run one job, or refuse it. ``None`` means refused (never launched)."""
+        # Issue #276: the executor image is admitted before anything else —
+        # an unadmitted executor (mutable tag, unknown build, failed
+        # signature) refuses the job without ever specifying a sandbox.
+        try:
+            self.admission.admit(self.image)
+        except ImageRefused as exc:
+            await self._refuse(job, f"executor image refused: {exc}")
+            return None
+
         now = self._now()
         try:
             claims = verify_permit(job.permit_token, self.verifier_keys, now=now, allow_dev=self.allow_dev)

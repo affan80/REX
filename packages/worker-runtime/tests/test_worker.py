@@ -39,7 +39,7 @@ class Harness:
             "launcher": self.launcher,
             "verifier_keys": [public_key_to_verifier_key(self.key)],
             "broker": self.broker,
-            "image": "ghcr.io/affan80/rex-analysis-worker:dev",
+            "image": "ghcr.io/affan80/rex-analysis-worker@sha256:abababababababababababababababababababababababababababababababab",
             "clock": lambda: self.now,
             "allow_dev": True,
         }
