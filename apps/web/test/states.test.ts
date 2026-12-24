@@ -66,7 +66,7 @@ describe("failure copy (issue #315)", () => {
         "server",
         "unauthorized",
         "unknown",
-      ].sort(),
+      ].toSorted(),
     );
     for (const [kind, copy] of Object.entries(FAILURE_COPY)) {
       match(copy.title, /\S/, `${kind} title`);
