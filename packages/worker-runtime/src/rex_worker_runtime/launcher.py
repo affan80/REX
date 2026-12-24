@@ -7,7 +7,7 @@ import json
 import os
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -47,9 +47,14 @@ class DockerLauncher:
 
     def run(self, spec: SandboxSpec) -> SandboxResult:
         """Launch the sandbox. The argv comes from ``spec.to_docker_args()`` — the launcher adds
-        nothing, so the hardening cannot be weakened here."""
-        prepare_output_dir(spec.output_dir)
-        argv = spec.to_docker_args()
+        nothing, so the hardening cannot be weakened here. The one adaptation is
+        the container user: when the launcher cannot transfer the output
+        directory to the pinned sandbox uid (issue #275), the sandbox runs as
+        the directory's owner instead of the directory ever becoming
+        world-writable."""
+        owner_user = prepare_output_dir(spec.output_dir)
+        effective = replace(spec, user=owner_user) if owner_user else spec
+        argv = effective.to_docker_args()
         try:
             done = subprocess.run(argv, capture_output=True, text=True, timeout=spec.limits.time_seconds, check=False)
         except subprocess.TimeoutExpired as exc:
@@ -60,37 +65,40 @@ class DockerLauncher:
         return SandboxResult(exit_code=done.returncode, stdout=done.stdout, stderr=done.stderr)
 
 
-def prepare_output_dir(output_dir: Path) -> None:
+def prepare_output_dir(output_dir: Path) -> str | None:
     """Pre-create the per-run output directory owned by the sandbox user (issue #275).
 
-    The sandbox writes as uid 65532; a fresh per-run directory must accept that —
-    but the old ``chmod 0o777`` let ANY local user write into (or tamper with)
+    The old ``chmod 0o777`` let ANY local user write into (or tamper with)
     another job's ``result.json`` before ``read_result_json`` consumed it. The
-    directory is instead:
+    directory is instead made writable for exactly one identity, and the
+    function returns the ``--user`` value the sandbox must run as:
 
     - root launcher (the production worker deployment): ``chown 65532:65532`` and
-      ``chmod 0o750`` — the sandbox user writes, nobody else;
-    - non-root but a member of gid 65532 (a provisioned operator): ``chgrp 65532``
-      and ``chmod 0o770``;
-    - neither: ``chmod 0o750`` (owner-only) — never world-writable. A
-      mis-provisioned host is a deployment error; the launcher refuses to loosen
-      the mode to make it work.
+      ``chmod 0o750``; returns ``None`` — the spec keeps the pinned sandbox user;
+    - non-root but able to change the group to 65532 (a provisioned operator):
+      ``chgrp 65532`` and ``chmod 0o770``; returns ``None`` too (the sandbox's
+      gid writes);
+    - neither (a developer laptop, a CI runner): ``chmod 0o750`` (owner-only) and
+      returns the CURRENT uid:gid — the sandbox then runs as the directory's
+      owner. The mode is never loosened to make a mis-provisioned host work;
+      the sandbox identity adapts instead.
     """
     if not output_dir.exists():
         output_dir.mkdir(parents=True, exist_ok=True)
     try:
         os.chown(output_dir, SANDBOX_UID, SANDBOX_GID)
         output_dir.chmod(0o750)
-        return
+        return None
     except PermissionError:
         pass
     try:
         os.chown(output_dir, -1, SANDBOX_GID)  # keep the uid, change the group
         output_dir.chmod(0o770)
-        return
+        return None
     except PermissionError:
         pass
     output_dir.chmod(0o750)  # owner-only; never world-writable
+    return f"{os.getuid()}:{os.getgid()}"
 
 
 class FakeLauncher:

@@ -66,6 +66,12 @@ class SandboxSpec:
     project_id: str
     artifact_sha256: str
     env: tuple[tuple[str, str], ...] = field(default=())
+    # The uid:gid the container runs as. The default is the pinned non-root
+    # nobody (65532), independent of the image's own user; the launcher
+    # substitutes the output directory's owner when it cannot transfer
+    # ownership to the pinned uid (issue #275) — the directory mode is never
+    # loosened to make a mis-provisioned host work.
+    user: str = SANDBOX_USER
 
     def env_keys(self) -> frozenset[str]:
         return frozenset(key for key, _ in self.env)
@@ -87,7 +93,7 @@ class SandboxSpec:
             "--security-opt",
             "no-new-privileges",
             "--user",
-            SANDBOX_USER,
+            self.user,
             "--pids-limit",
             str(self.limits.pids_limit),
             "--memory",

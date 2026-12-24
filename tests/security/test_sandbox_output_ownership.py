@@ -55,6 +55,48 @@ def test_docker_launcher_prepares_the_output_dir(tmp_path: Path) -> None:
     assert _mode_bits(output_dir) & 0o002 == 0
 
 
+def test_launcher_runs_the_sandbox_as_the_dir_owner_when_not_root(tmp_path: Path) -> None:
+    """Non-root launcher: the spec's --user becomes the output dir's owner."""
+    output_dir = tmp_path / "output"
+    spec = _spec(tmp_path, output_dir)
+    pinned_argv = spec.to_docker_args()
+    assert "65532:65532" in pinned_argv  # the spec default
+
+    with (
+        patch("rex_worker_runtime.launcher.os.chown", side_effect=PermissionError(1, "not permitted")),
+        patch("rex_worker_runtime.launcher.os.getuid", return_value=1001),
+        patch("rex_worker_runtime.launcher.os.getgid", return_value=1001),
+        patch("rex_worker_runtime.launcher.subprocess.run") as run,
+    ):
+        run.return_value.returncode = 0
+        run.return_value.stdout = ""
+        run.return_value.stderr = ""
+        result = DockerLauncher().run(spec)
+    assert result.exit_code == 0
+    argv = run.call_args[0][0]
+    assert "1001:1001" in argv, argv
+    assert "65532:65532" not in argv
+    assert _mode_bits(output_dir) & 0o002 == 0  # still never world-writable
+
+
+def test_launcher_keeps_the_pinned_user_when_ownership_transfers(tmp_path: Path) -> None:
+    """The chown path (root, or a provisioned group member) keeps 65532:65532."""
+    output_dir = tmp_path / "owned"
+    spec = _spec(tmp_path, output_dir)
+    with (
+        patch("rex_worker_runtime.launcher.os.chown", return_value=None),  # simulated root
+        patch("rex_worker_runtime.launcher.os.getuid", return_value=0),
+        patch("rex_worker_runtime.launcher.os.getgid", return_value=0),
+        patch("rex_worker_runtime.launcher.subprocess.run") as run,
+    ):
+        run.return_value.returncode = 0
+        run.return_value.stdout = ""
+        run.return_value.stderr = ""
+        DockerLauncher().run(spec)
+    argv = run.call_args[0][0]
+    assert "65532:65532" in argv
+
+
 def test_docker_launcher_preps_an_existing_directory_too(tmp_path: Path) -> None:
     output_dir = tmp_path / "output"
     output_dir.mkdir()
@@ -75,7 +117,7 @@ def test_docker_launcher_preps_an_existing_directory_too(tmp_path: Path) -> None
 @pytest.mark.skipif(os.geteuid() != 0, reason="the chown branch needs root (runs in the compose E2E)")
 def test_root_launcher_gives_the_dir_to_the_sandbox_user(tmp_path: Path) -> None:
     output_dir = tmp_path / "owned"
-    prepare_output_dir(output_dir)
+    assert prepare_output_dir(output_dir) is None  # the pinned sandbox user stays
     bits = _mode_bits(output_dir)
     assert bits & 0o022 == 0  # neither group- nor world-writable in the root branch
     assert output_dir.stat().st_uid == SANDBOX_UID
@@ -83,10 +125,16 @@ def test_root_launcher_gives_the_dir_to_the_sandbox_user(tmp_path: Path) -> None
 
 
 def test_non_root_fallback_is_never_world_writable(tmp_path: Path) -> None:
-    """Without any chown capability the mode is owner-only — the hole stays closed."""
+    """Without any chown capability the mode is owner-only and the SANDBOX USER
+    becomes the directory's owner — the hole stays closed, the run still works."""
     output_dir = tmp_path / "fallback"
-    with patch("rex_worker_runtime.launcher.os.chown", side_effect=PermissionError(1, "not permitted")):
-        prepare_output_dir(output_dir)
+    with (
+        patch("rex_worker_runtime.launcher.os.chown", side_effect=PermissionError(1, "not permitted")),
+        patch("rex_worker_runtime.launcher.os.getuid", return_value=1001),
+        patch("rex_worker_runtime.launcher.os.getgid", return_value=1001),
+    ):
+        user = prepare_output_dir(output_dir)
+    assert user == "1001:1001"
     bits = _mode_bits(output_dir)
     assert bits & 0o002 == 0  # world-writable is the vulnerability being fixed
     assert bits & 0o020 == 0  # not even group-writable without the group
@@ -102,7 +150,7 @@ def test_partial_chown_group_branch(tmp_path: Path) -> None:
         raise PermissionError(1, "not permitted")
 
     with patch("rex_worker_runtime.launcher.os.chown", side_effect=chown_only_group):
-        prepare_output_dir(output_dir)
+        assert prepare_output_dir(output_dir) is None  # the sandbox gid writes
     bits = _mode_bits(output_dir)
     assert bits == 0o770
     assert bits & 0o002 == 0  # still never world-writable
