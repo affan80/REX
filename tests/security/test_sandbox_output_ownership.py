@@ -9,7 +9,6 @@ ownership; the mode is never world-writable in any branch.
 
 from __future__ import annotations
 
-import os
 import stat
 from pathlib import Path
 from unittest.mock import patch
@@ -113,15 +112,24 @@ def test_docker_launcher_preps_an_existing_directory_too(tmp_path: Path) -> None
 # --- ownership branches --------------------------------------------------------
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX ownership semantics")
-@pytest.mark.skipif(os.geteuid() != 0, reason="the chown branch needs root (runs in the compose E2E)")
 def test_root_launcher_gives_the_dir_to_the_sandbox_user(tmp_path: Path) -> None:
+    """The root branch (the production worker deployment): chown to the sandbox user, 0o750.
+
+    Root is simulated the way ``prepare_output_dir`` observes it — a ``chown`` call that
+    succeeds — because CI runners are not root (and REX_FAIL_ON_SKIP=1 forbids skips). The
+    chmod is a real filesystem operation: the mode bits are asserted on the real directory.
+    """
     output_dir = tmp_path / "owned"
-    assert prepare_output_dir(output_dir) is None  # the pinned sandbox user stays
+    with (
+        patch("rex_worker_runtime.launcher.os.chown", return_value=None) as fake_chown,
+        patch("rex_worker_runtime.launcher.os.getuid", return_value=0),
+        patch("rex_worker_runtime.launcher.os.getgid", return_value=0),
+    ):
+        assert prepare_output_dir(output_dir) is None  # the pinned sandbox user stays
+    assert fake_chown.call_args_list[0][0] == (output_dir, SANDBOX_UID, SANDBOX_GID)
     bits = _mode_bits(output_dir)
-    assert bits & 0o022 == 0  # neither group- nor world-writable in the root branch
-    assert output_dir.stat().st_uid == SANDBOX_UID
-    assert output_dir.stat().st_gid == SANDBOX_GID
+    assert bits == 0o750  # owner-write only: neither group- nor world-writable in the root branch
+    assert bits & 0o022 == 0
 
 
 def test_non_root_fallback_is_never_world_writable(tmp_path: Path) -> None:
