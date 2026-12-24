@@ -1,0 +1,98 @@
+"use client";
+
+// AppShell: the workspace chrome for REX (issue #306).
+//
+// Layout: left sidebar (240px, collapsible to 68px), topbar (~60px), flexible
+// main, optional right inspector (300–340px), bottom status strip (~28px).
+// Below 1024px the sidebar becomes a drawer opened from the topbar.
+//
+// Keyboard support: a skip link, real links/buttons throughout, Escape closes
+// the drawer and returns focus to the trigger.
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+
+import { ContextInspector } from "@/components/shell/context-inspector";
+import { Sidebar } from "@/components/shell/sidebar";
+import { StatusBar } from "@/components/shell/status-bar";
+import { Topbar } from "@/components/shell/topbar";
+type AppShellProps = {
+  /** Page content; the shell never touches it beyond layout. */
+  children: ReactNode;
+  /** Right-hand controls for the topbar (theme toggle). */
+  actions?: ReactNode;
+  /** Whether the current page offers inspector context. Default: no. */
+  inspectorAvailable?: boolean;
+  /** Optional inspector content for pages that have real context. */
+  inspectorContent?: ReactNode;
+};
+
+export function AppShell({ children, actions, inspectorAvailable = false, inspectorContent }: AppShellProps) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const drawerTriggerRef = useRef<HTMLButtonElement>(null);
+  const drawerNavRef = useRef<HTMLElement>(null);
+
+  // Escape closes the drawer and hands focus back to the trigger.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setDrawerOpen(false);
+        drawerTriggerRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen]);
+
+  // Move focus into the drawer when it opens (mount effect of the nav).
+  useEffect(() => {
+    if (drawerOpen) drawerNavRef.current?.focus();
+  }, [drawerOpen]);
+
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+
+  return (
+    <div
+      className={[
+        "shell",
+        collapsed ? "shell--collapsed" : "",
+        drawerOpen ? "shell--drawer-open" : "",
+        inspectorOpen && inspectorAvailable ? "shell--inspector" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      <a className="shell__skip-link" href="#shell-main">
+        Skip to content
+      </a>
+
+      <div className="shell__drawer-backdrop" onClick={closeDrawer} />
+
+      <Sidebar
+        collapsed={collapsed}
+        drawerOpen={drawerOpen}
+        onCollapseToggle={() => setCollapsed((value) => !value)}
+        onDrawerClose={closeDrawer}
+        navRef={drawerNavRef}
+      />
+
+      <Topbar
+        drawerOpen={drawerOpen}
+        onDrawerOpen={() => setDrawerOpen(true)}
+        onDrawerClose={closeDrawer}
+        inspectorOpen={inspectorOpen}
+        onInspectorToggle={() => setInspectorOpen((value) => !value)}
+        actions={actions}
+      />
+
+      <main className="shell__main" id="shell-main" tabIndex={-1}>
+        <div className="shell__content">{children}</div>
+        <ContextInspector open={inspectorOpen}>{inspectorContent}</ContextInspector>
+      </main>
+
+      <StatusBar />
+    </div>
+  );
+}

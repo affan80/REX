@@ -158,3 +158,485 @@ a {
   outline-offset: var(--rex-focus-ring-offset);
   border-radius: var(--rex-radius-sm);
 }
+
+/* ------------------------------------------------------------------ */
+/* Workspace shell (issue #306)                                        */
+/* Desktop grid: sidebar 240px (68px collapsed) | topbar 60px / main / */
+/* status 28px; the inspector is an optional column inside main.       */
+/* Below 1024px the sidebar becomes a drawer over a backdrop.          */
+/* ------------------------------------------------------------------ */
+
+.shell {
+  --shell-sidebar-w: 240px;
+  --shell-topbar-h: 60px;
+  --shell-status-h: 28px;
+  --shell-inspector-w: 320px;
+
+  display: grid;
+  grid-template-columns: var(--shell-sidebar-w) minmax(0, 1fr);
+  grid-template-rows: var(--shell-topbar-h) minmax(0, 1fr) var(--shell-status-h);
+  grid-template-areas:
+    "sidebar topbar"
+    "sidebar main"
+    "sidebar status";
+  min-height: 100dvh;
+}
+
+.shell--collapsed {
+  --shell-sidebar-w: 68px;
+}
+
+.shell--inspector .shell__main {
+  grid-template-columns: minmax(0, 1fr) var(--shell-inspector-w);
+}
+
+.shell__skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 30;
+  padding: var(--rex-space-2) var(--rex-space-3);
+  background-color: var(--rex-color-accent);
+  color: var(--rex-color-bg);
+  border-radius: 0 0 var(--rex-radius-sm) 0;
+}
+
+.shell__skip-link:focus-visible {
+  left: 0;
+}
+
+/* Sidebar ----------------------------------------------------------- */
+
+.shell__sidebar {
+  grid-area: sidebar;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background-color: var(--rex-color-surface-1);
+  border-right: 1px solid var(--rex-color-border);
+}
+
+.shell__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 0 var(--rex-space-2);
+  padding: var(--rex-space-4);
+  border-bottom: 1px solid var(--rex-color-border);
+}
+
+.shell__identity-mark {
+  display: none;
+}
+
+.shell__identity-name {
+  font-size: var(--rex-text-section);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.shell__identity-sub {
+  font-size: var(--rex-text-xs);
+  color: var(--rex-color-text-muted);
+}
+
+.shell--collapsed .shell__identity {
+  align-items: center;
+  padding: var(--rex-space-3) var(--rex-space-2);
+}
+
+.shell--collapsed .shell__identity-name,
+.shell--collapsed .shell__identity-sub {
+  display: none;
+}
+
+.shell--collapsed .shell__identity-mark {
+  display: inline;
+  font-size: var(--rex-text-section);
+  font-weight: 700;
+  color: var(--rex-color-accent);
+}
+
+.shell__nav-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--rex-space-2);
+}
+
+.shell__nav-section {
+  margin-bottom: var(--rex-space-4);
+}
+
+.shell__nav-title {
+  margin: 0 0 var(--rex-space-1) var(--rex-space-2);
+  font-size: var(--rex-text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--rex-color-text-muted);
+}
+
+.shell--collapsed .shell__nav-title {
+  visibility: hidden;
+  height: var(--rex-space-2);
+  margin: 0;
+}
+
+.shell__nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shell__nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--rex-space-2);
+  width: 100%;
+  padding: var(--rex-space-2);
+  font-size: var(--rex-text-body);
+  color: var(--rex-color-text-secondary);
+  background: none;
+  border: none;
+  border-radius: var(--rex-radius-sm);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.shell__nav-item:hover {
+  background-color: var(--rex-color-surface-2);
+  color: var(--rex-color-text);
+}
+
+.shell__nav-item--active,
+.shell__nav-item--active:hover {
+  background-color: var(--rex-color-surface-3);
+  color: var(--rex-color-text);
+  font-weight: 600;
+}
+
+.shell__nav-item--planned {
+  color: var(--rex-color-text-muted);
+  cursor: not-allowed;
+}
+
+.shell__nav-item--planned:hover {
+  background: none;
+  color: var(--rex-color-text-muted);
+}
+
+.shell__nav-monogram {
+  display: none;
+  flex: 0 0 auto;
+  width: 24px;
+  text-align: center;
+  font-family: var(--rex-font-mono);
+  font-size: var(--rex-text-xs);
+  color: var(--rex-color-text-muted);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-sm);
+  padding: 1px 0;
+}
+
+.shell__nav-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shell__nav-badge {
+  flex: 0 0 auto;
+  font-size: var(--rex-text-xs);
+  color: var(--rex-color-text-muted);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-sm);
+  padding: 0 var(--rex-space-1);
+}
+
+.shell--collapsed .shell__nav-monogram {
+  display: inline-block;
+}
+
+.shell--collapsed .shell__nav-label,
+.shell--collapsed .shell__nav-badge {
+  display: none;
+}
+
+.shell__collapse-btn {
+  margin: var(--rex-space-2);
+  padding: var(--rex-space-1) var(--rex-space-2);
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text-secondary);
+  background: none;
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-sm);
+  cursor: pointer;
+}
+
+/* Topbar ------------------------------------------------------------ */
+
+.shell__topbar {
+  grid-area: topbar;
+  display: flex;
+  align-items: center;
+  gap: var(--rex-space-3);
+  padding: 0 var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border-bottom: 1px solid var(--rex-color-border);
+}
+
+.shell__drawer-open,
+.shell__drawer-close {
+  display: none;
+  padding: var(--rex-space-1) var(--rex-space-2);
+  font-size: var(--rex-text-section);
+  color: var(--rex-color-text-secondary);
+  background: none;
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-sm);
+  cursor: pointer;
+}
+
+.shell__topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--rex-space-2);
+  margin-left: auto;
+}
+
+.shell__topbar-btn,
+.theme-toggle {
+  padding: var(--rex-space-1) var(--rex-space-3);
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text-secondary);
+  background-color: var(--rex-color-surface-2);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-md);
+  cursor: pointer;
+}
+
+.shell__topbar-btn:hover,
+.theme-toggle:hover {
+  color: var(--rex-color-text);
+}
+
+.shell__topbar-btn--active {
+  color: var(--rex-color-accent);
+  border-color: var(--rex-color-accent);
+}
+
+/* Breadcrumbs -------------------------------------------------------- */
+
+.shell__breadcrumbs ol {
+  display: flex;
+  align-items: center;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  gap: var(--rex-space-1);
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text-muted);
+}
+
+.shell__breadcrumbs a {
+  color: var(--rex-color-text-secondary);
+  text-decoration: none;
+}
+
+.shell__breadcrumbs a:hover {
+  color: var(--rex-color-text);
+}
+
+.shell__breadcrumbs [aria-current="page"] {
+  color: var(--rex-color-text);
+}
+
+.shell__breadcrumb-sep {
+  margin: 0 var(--rex-space-1);
+}
+
+/* Main + inspector ---------------------------------------------------- */
+
+.shell__main {
+  grid-area: main;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--rex-space-5);
+  gap: var(--rex-space-4);
+}
+
+.shell__main:focus-visible {
+  outline: none;
+}
+
+.shell__inspector {
+  min-width: 0;
+  align-self: start;
+  padding: var(--rex-space-3);
+  background-color: var(--rex-color-surface-1);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-md);
+}
+
+.shell__inspector-title {
+  margin: 0 0 var(--rex-space-2);
+  font-size: var(--rex-text-body);
+}
+
+.shell__inspector-empty {
+  margin: 0;
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text-muted);
+}
+
+/* Status strip -------------------------------------------------------- */
+
+.shell__status {
+  grid-area: status;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--rex-space-3);
+  font-size: var(--rex-text-xs);
+  font-family: var(--rex-font-mono);
+  color: var(--rex-color-text-muted);
+  background-color: var(--rex-color-surface-1);
+  border-top: 1px solid var(--rex-color-border);
+}
+
+/* Page primitives (used by workspace screens) ------------------------- */
+
+.page {
+  max-width: 960px;
+}
+
+.page__title {
+  margin: 0 0 var(--rex-space-4);
+  font-size: var(--rex-text-page);
+}
+
+.page__card {
+  padding: var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-md);
+}
+
+.page__card-title {
+  margin: 0 0 var(--rex-space-2);
+  font-size: var(--rex-text-section);
+}
+
+.page__card p {
+  margin: 0 0 var(--rex-space-2);
+}
+
+.page__card-note {
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text-muted);
+}
+
+/* Landing page theme toggle slot -------------------------------------- */
+
+.landing-theme-toggle {
+  position: fixed;
+  top: var(--rex-space-3);
+  right: var(--rex-space-3);
+  z-index: 10;
+}
+
+/* Drawer behaviour below 1024px --------------------------------------- */
+
+@media (max-width: 1023px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "topbar"
+      "main"
+      "status";
+  }
+
+  .shell__sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    width: 240px;
+    transform: translateX(-100%);
+    transition: transform 120ms ease-out;
+  }
+
+  .shell__sidebar--drawer-open {
+    transform: translateX(0);
+  }
+
+  /* The drawer always shows full labels regardless of collapse state. */
+  .shell--collapsed .shell__identity-name,
+  .shell--collapsed .shell__identity-sub {
+    display: block;
+  }
+
+  .shell--collapsed .shell__nav-label {
+    display: inline;
+  }
+
+  .shell--collapsed .shell__nav-badge {
+    display: inline-block;
+  }
+
+  .shell--collapsed .shell__nav-title {
+    visibility: visible;
+    height: auto;
+    margin: 0 0 var(--rex-space-1) var(--rex-space-2);
+  }
+
+  .shell--collapsed .shell__identity-mark {
+    display: none;
+  }
+
+  .shell--collapsed .shell__identity {
+    flex-direction: column;
+  }
+
+  .shell__drawer-open,
+  .shell__drawer-close {
+    display: inline-flex;
+  }
+
+  .shell__collapse-btn {
+    display: none;
+  }
+
+  .shell__drawer-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 15;
+    background-color: rgb(0 0 0 / 0.55);
+    border: none;
+    padding: 0;
+  }
+
+  .shell--drawer-open .shell__drawer-backdrop {
+    display: block;
+  }
+
+  /* The inspector is optional; on narrow screens it never squeezes content. */
+  .shell--inspector .shell__main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shell--inspector .shell__inspector {
+    grid-row: 2;
+  }
+}

@@ -49,3 +49,75 @@ test("the theme toggle switches to light, persists it, and switches back", async
   await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(11, 13, 16)");
 });
+
+// Workspace shell (issue #306): the shell wraps workspace routes, the active
+// route is marked, planned features are explicit, and the sidebar collapses.
+test("the overview page renders inside the workspace shell", async ({ page }) => {
+  await page.goto("/overview");
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Overview");
+  await expect(page.getByRole("contentinfo")).toContainText("REX web");
+
+  const overviewLink = page.getByRole("link", { name: "Overview" });
+  await expect(overviewLink).toHaveAttribute("aria-current", "page");
+
+  // Planned destinations are explicit, never fake links: they are disabled
+  // buttons with a visible "Planned" badge and a title explaining why.
+  const planned = page.getByRole("button", { name: /Planned$/ });
+  const plannedCount = await planned.count();
+  expect(plannedCount).toBeGreaterThanOrEqual(7);
+  const findings = page.getByRole("button", { name: /Findings/ });
+  await expect(findings).toHaveAttribute("aria-disabled", "true");
+  await expect(findings).toHaveAttribute("title", /No findings API/);
+
+  // No account menu: authentication is not wired yet (#307).
+  await expect(page.getByRole("button", { name: /sign out|account/i })).toHaveCount(0);
+});
+
+test("the sidebar collapses and expands on desktop", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/overview");
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+
+  const collapse = page.getByRole("button", { name: "Collapse sidebar" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", /dark|light/); // hydrated
+  await collapse.click();
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  await expect(page.locator(".shell__sidebar")).toHaveCSS("width", "68px");
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect(page.locator(".shell__sidebar")).toHaveCSS("width", "240px");
+});
+
+test("the context inspector opens and collapses without horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/overview");
+  await page.getByRole("button", { name: "Toggle context inspector" }).click();
+  await expect(page.getByRole("complementary", { name: "Context inspector" })).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(true);
+
+  await page.getByRole("button", { name: "Toggle context inspector" }).click();
+  await expect(page.getByRole("complementary", { name: "Context inspector" })).toHaveCount(0);
+});
+
+test("narrow screens open navigation as a drawer", async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 800 });
+  await page.goto("/overview");
+  // Off-screen (translateX(-100%)) rather than hidden: assert the box.
+  let box = await page.locator(".shell__sidebar").boundingBox();
+  expect(box?.x ?? 0).toBeLessThan(0);
+
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  // Poll through the 120ms slide-in transition.
+  await expect
+    .poll(async () => (await page.locator(".shell__sidebar").boundingBox())?.x ?? -1)
+    .toBe(0);
+  await expect(page.getByRole("link", { name: "Overview" })).toBeInViewport();
+
+  await page.keyboard.press("Escape");
+  await expect
+    .poll(async () => (await page.locator(".shell__sidebar").boundingBox())?.x ?? 0)
+    .toBeLessThan(0);
+});

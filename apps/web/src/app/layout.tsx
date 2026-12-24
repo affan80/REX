@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 
-import { ThemeToggle } from "@/components/theme-toggle";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 // oxlint-disable-next-line import/no-unassigned-import -- Next.js CSS entry point
@@ -30,7 +29,6 @@ export default async function RootLayout({
         {/* CSP-noncéd static initializer: applies the stored theme before
             first paint so a light-theme user sees no dark flash. */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-        <ThemeToggle />
         {children}
       </body>
     </html>
