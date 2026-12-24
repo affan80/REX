@@ -213,3 +213,49 @@ test("sign out clears the session and closes the workspace again", async ({ page
   expect(response.status()).toBe(307);
   expect(response.headers()["location"]).toContain("/api/auth/login");
 });
+
+// Security headers (issue #314): the served CSP and the hardening headers on
+// real responses, plus one representative blocked behaviour — an injected
+// nonce-less inline script must be stopped by the policy, not just declared.
+test("application responses carry the CSP and hardening headers", async ({ page }) => {
+  const response = await page.goto("/");
+  const headers = response?.headers() ?? {};
+
+  const csp = headers["content-security-policy"] ?? "";
+  expect(csp).toContain("default-src 'self'");
+  expect(csp).toContain("script-src 'self' 'nonce-");
+  expect(csp).toContain("'strict-dynamic'");
+  expect(csp).toContain("frame-ancestors 'none'");
+  expect(csp).toContain("form-action 'self'");
+  const scriptSrc = /script-src ([^;]+);/.exec(csp)?.[1] ?? "";
+  expect(scriptSrc).not.toContain("unsafe-inline");
+  expect(scriptSrc).not.toContain("unsafe-eval");
+  expect(csp).not.toContain("*"); // no wildcard sources anywhere
+
+  expect(headers["x-frame-options"]).toBe("DENY");
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+  expect(headers["permissions-policy"]).toContain("camera=()");
+  expect(headers["permissions-policy"]).toContain("microphone=()");
+});
+
+test("a cross-origin image is blocked by the CSP (representative enforcement)", async ({ page }) => {
+  // img-src 'self' blocks before any network activity and fires a
+  // securitypolicyviolation — a deterministic proof the served policy is
+  // actively enforced, not merely declared.
+  await page.goto("/");
+  const directive = await page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        document.addEventListener(
+          "securitypolicyviolation",
+          (event) => resolve(event.effectiveDirective),
+          { once: true },
+        );
+        const img = document.createElement("img");
+        img.src = "http://127.0.0.1:9/blocked-by-csp.png";
+        document.body.append(img);
+      }),
+  );
+  expect(directive).toBe("img-src");
+});

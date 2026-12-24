@@ -49,6 +49,31 @@ describe("CSP middleware (issue #305)", () => {
     strictEqual(configSource.includes("Content-Security-Policy"), false);
   });
 
+  it("denies every sensitive browser capability statically (issue #314)", () => {
+    // Static, not middleware: the header must also cover /_next/static
+    // responses the middleware matcher skips.
+    const directive = /"Permissions-Policy",\s*\n?\s*value:\s*\n?\s*"([^"]+)"/.exec(configSource)?.[1] ?? "";
+    for (const feature of [
+      "camera=()",
+      "microphone=()",
+      "geolocation=()",
+      "payment=()",
+      "usb=()",
+      "serial=()",
+      "bluetooth=()",
+      "midi=()",
+      "accelerometer=()",
+      "gyroscope=()",
+      "interest-cohort=()",
+    ]) {
+      if (!directive.includes(feature)) {
+        throw new Error(`Permissions-Policy lost the feature: ${feature}`);
+      }
+    }
+    // Deny-only policy: no feature is granted to any origin.
+    match(directive, /^(\w[\w-]*=\(\)(, )?)+$/);
+  });
+
   it("renders the theme initializer from the shared constant with the nonce", () => {
     match(layoutSource, /<script nonce=\{nonce\} dangerouslySetInnerHTML=\{\{ __html: THEME_INIT_SCRIPT \}\}/);
     // The raw script text lives only in src/lib/theme.ts.

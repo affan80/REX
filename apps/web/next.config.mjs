@@ -24,6 +24,14 @@ const nextConfig = {
             key: "Referrer-Policy",
             value: "strict-origin-when-cross-origin",
           },
+          {
+            // The workstation needs none of these browser capabilities; every
+            // feature is denied statically so it also covers /_next/static
+            // responses the middleware matcher skips (issue #314).
+            key: "Permissions-Policy",
+            value:
+              "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), midi=(), accelerometer=(), gyroscope=(), interest-cohort=()",
+          },
         ],
       },
     ];
