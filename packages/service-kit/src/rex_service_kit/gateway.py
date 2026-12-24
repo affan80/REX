@@ -218,6 +218,13 @@ class SecurityGateway:
         assertions (rule 7). Without a verifiable scope, nothing is allowed.
 
         Every decision is logged before it is returned.
+
+        The transport MUST NOT re-resolve DNS at send time: once this decision allows
+        a destination, it calls ``egress_pinning.pin_destination`` — resolve once,
+        re-match every resolved address against the verified claims, pin the address
+        for the connection, log name and IP (issue #260: a DNS rebinding between the
+        decision and the connection would make the record say one host and the bytes
+        go to another).
         """
         now = now if now is not None else int(time.time())
         forged = MappingProxyType(request.worker_policy) if request.worker_policy else None

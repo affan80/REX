@@ -93,6 +93,9 @@ services:
     command: ["nats-server", "--config", "/etc/rex/nats.conf"]
     environment:
       NATS_PASSWORD: ${REX_NATS_PASSWORD:?run `just dev-env` to generate local credentials}
+      NATS_PASSWORD_API: ${REX_NATS_PASSWORD_API:?run `just dev-env` to generate local credentials}
+      NATS_PASSWORD_SCHEDULER: ${REX_NATS_PASSWORD_SCHEDULER:?run `just dev-env` to generate local credentials}
+      NATS_PASSWORD_WORKER: ${REX_NATS_PASSWORD_WORKER:?run `just dev-env` to generate local credentials}
     cap_drop:
       - ALL
     read_only: true

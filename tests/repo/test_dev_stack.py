@@ -32,6 +32,9 @@ SECRET_KEYS = [
     "REX_S3_ACCESS_KEY",
     "REX_S3_SECRET_KEY",
     "REX_NATS_PASSWORD",
+    "REX_NATS_PASSWORD_API",
+    "REX_NATS_PASSWORD_SCHEDULER",
+    "REX_NATS_PASSWORD_WORKER",
     "REX_GRAFANA_PASSWORD",
 ]
 # `compose config` refuses to start without these (the :? interpolation errors).
