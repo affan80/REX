@@ -46,5 +46,6 @@ uv run --no-project --with markdown-it-py==4.3.0 python scripts/check_docs.py
 | [0022](0022-rpo-rto-targets.md) | Per-data-class recovery targets: evidence and database near-continuous, artifacts daily, cluster state best-effort — strict set proposed as the default | accepted | #16 |
 | [0023](0023-commercial-open-source-split.md) | Keep REX a single Apache-2.0 codebase, with an optional open-core boundary documented for a future enterprise tier | accepted | #17 |
 | [0024](0024-dev-postgres-mcp-server.md) | Ship the dev database MCP server in-tree as a stdlib script, connected as a SELECT-only role | accepted | #122 |
+| [0025](0025-evidence-signer-key-distribution.md) | Evidence signer keys are versioned bundles distributed from PC 1, with kid-epoch rotation — not per-process ephemeral keys | accepted | #261 |
 
 <!-- adr-index:end -->

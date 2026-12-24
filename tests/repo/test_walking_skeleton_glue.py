@@ -218,11 +218,21 @@ class _AllowAll:
         return None
 
 
+class _RecordingAudit:
+    """DB-free audit sink (issue #270): the glue tests assert the trail separately."""
+
+    def __init__(self) -> None:
+        self.records: list[tuple[object, str, str, dict]] = []
+
+    async def write(self, project_id, action: str, result: str, detail: dict) -> None:
+        self.records.append((project_id, action, result, detail))
+
+
 def _make_app(broker: InMemoryBroker, storage: _FakeStorage):
     settings = ApiSettings(
         postgres_host="127.0.0.1", postgres_port=1, postgres_user="u", postgres_password="p", postgres_db="d"
     )
-    return create_api(settings, _AllowAll(), broker=broker, storage=storage)
+    return create_api(settings, _AllowAll(), broker=broker, storage=storage, audit_sink=_RecordingAudit())
 
 
 def test_upload_artifact_publishes_the_stored_event() -> None:

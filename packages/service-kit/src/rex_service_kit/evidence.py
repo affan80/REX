@@ -138,7 +138,12 @@ class EvidenceSigner:
 
 
 class EvidenceVerifier:
-    """Verifies evidence signatures (rule 11: vetted crypto, no custom schemes)."""
+    """Verifies evidence signatures (rule 11: vetted crypto, no custom schemes).
+
+    Issue #261: verifiers pin a *key ring* of versioned public keys — one entry per
+    ``kid`` — built from signed-key bundles distributed by PC 1, not from an
+    out-of-band PEM file that silently rots across signer restarts.
+    """
 
     def __init__(self, public_key: Ed25519PublicKey, kid: str) -> None:
         self._public_key = public_key
@@ -154,6 +159,53 @@ class EvidenceVerifier:
             return True
         except InvalidSignature:
             return False
+
+
+def signer_public_key_bundle(signer: EvidenceSigner, *, key_epoch: int = 1) -> bytes:
+    """The versioned, distributable public-key record for a signer (issue #261).
+
+    PC 1 publishes one bundle per evidence signing key; verifiers (the API's evidence
+    route, the restore drill, any consumer of the evidence chain) pin the bundles
+    instead of handling raw PEM out of band. The format is deliberately tiny and
+    versioned: ``v1`` of the bundle schema, Ed25519 only.
+    """
+    return json.dumps(
+        {
+            "bundle_version": 1,
+            "algorithm": "Ed25519",
+            "kid": signer.kid,
+            "key_epoch": key_epoch,
+            "public_key_pem": signer.public_key_pem.decode("utf-8"),
+        },
+        sort_keys=True,
+    ).encode("utf-8")
+
+
+def verify_with_bundle(record: EvidenceRecord, bundle: bytes) -> bool:
+    """Verify one evidence record against a distributed key bundle (issue #261).
+
+    The record's ``signer_kid`` must equal the bundle's ``kid`` — a record signed by
+    an unpinned kid does not verify, which is exactly the property that makes signer
+    key rotation auditable: the bundle set defines which signatures the chain accepts.
+    """
+    try:
+        parsed = json.loads(bundle)
+    except ValueError as exc:
+        raise EvidenceError(f"malformed signer key bundle: {exc}") from exc
+    if parsed.get("bundle_version") != 1:
+        raise EvidenceError(f"unsupported signer key bundle version: {parsed.get('bundle_version')}")
+    if parsed.get("algorithm") != "Ed25519":
+        raise EvidenceError(f"unsupported signer algorithm: {parsed.get('algorithm')}")
+    if record.signer_kid != parsed.get("kid"):
+        return False
+    key = serialization.load_pem_public_key(parsed["public_key_pem"].encode("utf-8"))
+    if not isinstance(key, Ed25519PublicKey):
+        raise EvidenceError("the bundle's public key is not an Ed25519 key")
+    try:
+        key.verify(record.signature, _record_payload(record))
+        return True
+    except InvalidSignature:
+        return False
 
 
 # SQL for the append-only evidence table (migration)
@@ -189,4 +241,6 @@ __all__ = [
     "EvidenceRecord",
     "EvidenceSigner",
     "EvidenceVerifier",
+    "signer_public_key_bundle",
+    "verify_with_bundle",
 ]

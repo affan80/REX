@@ -274,7 +274,15 @@ class SkeletonRunner:
             return EvidenceRow.from_record(record)
 
     def persist_evidence(self, rows: list[EvidenceRow], database_url: str = "") -> None:
-        """Write evidence rows into api.evidence (append-only table, migration 0004)."""
+        """Write evidence rows into api.evidence (append-only table, migration 0004).
+
+        Each project's rows are written in their own transaction with
+        ``rex.project_id`` set first (issue #264): under FORCE RLS a least-privilege
+        role's INSERT is refused without the scope, and with it the write stays inside
+        the project the evidence belongs to. The same transaction appends the
+        permit-issuance audit records (#270), so evidence and its audit trail commit
+        or roll back together.
+        """
         if not database_url:
             database_url = self._evidence_dsn
         if not database_url or not rows:
@@ -283,28 +291,59 @@ class SkeletonRunner:
         async def write() -> None:
             connection = await asyncpg.connect(database_url)
             try:
-                for row in rows:
-                    await connection.execute(
-                        """
-                        INSERT INTO api.evidence
-                            (evidence_id, project_id, permit_jti, artifact_sha256, tool_name,
-                             result_hash, signed_at, signature, signer_kid)
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-                        """,
-                        row.evidence_id,
-                        row.project_id,
-                        row.permit_jti,
-                        row.artifact_sha256,
-                        row.tool_name,
-                        row.result_hash,
-                        row.signed_at,
-                        row.signature,
-                        row.signer_kid,
-                    )
+                for project_id, project_rows in group_evidence_rows(rows).items():
+                    async with connection.transaction():
+                        # The row-level-security scope for THIS project's writes (#264).
+                        await connection.execute(
+                            "SELECT set_config('rex.project_id', $1, true)",
+                            project_id,
+                        )
+                        for row in project_rows:
+                            await connection.execute(
+                                """
+                                INSERT INTO api.evidence
+                                    (evidence_id, project_id, permit_jti, artifact_sha256, tool_name,
+                                     result_hash, signed_at, signature, signer_kid)
+                                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                                """,
+                                row.evidence_id,
+                                row.project_id,
+                                row.permit_jti,
+                                row.artifact_sha256,
+                                row.tool_name,
+                                row.result_hash,
+                                row.signed_at,
+                                row.signature,
+                                row.signer_kid,
+                            )
+                            # The permit that produced this evidence is consumed here:
+                            # one jti, one evidence row, one audit record (issue #263/#270).
+                            await connection.execute(
+                                """
+                                INSERT INTO api.audit_log
+                                    (actor, action, project_id, result, detail)
+                                VALUES ($1, 'permit.issue', $2::uuid, 'success', $3::jsonb)
+                                """,
+                                "rex-analysis",
+                                row.project_id,
+                                json.dumps({"permit_jti": row.permit_jti, "tool": row.tool_name}),
+                            )
             finally:
                 await connection.close()
 
         asyncio.run(write())
+
+
+def group_evidence_rows(rows: list[EvidenceRow]) -> dict[str, list[EvidenceRow]]:
+    """Group evidence rows by project (insertion order preserved within a project).
+
+    Each group is one RLS scope (#264): the writer sets ``rex.project_id`` per group,
+    so a slice that somehow spans projects writes every project inside its own scope.
+    """
+    grouped: dict[str, list[EvidenceRow]] = {}
+    for row in rows:
+        grouped.setdefault(row.project_id, []).append(row)
+    return grouped
 
 
 def _stage_argv(tool: str) -> list[str]:
@@ -319,4 +358,11 @@ def _stage_argv(tool: str) -> list[str]:
     raise ValueError(f"no sandbox argv for tool {tool!r}")
 
 
-__all__ = ["ARTIFACT_STORED_EVENT", "EVIDENCE_RECORDED_EVENT", "EvidenceRow", "JobOutcome", "SkeletonRunner"]
+__all__ = [
+    "ARTIFACT_STORED_EVENT",
+    "EVIDENCE_RECORDED_EVENT",
+    "EvidenceRow",
+    "JobOutcome",
+    "SkeletonRunner",
+    "group_evidence_rows",
+]
