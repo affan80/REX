@@ -23,3 +23,29 @@ test("sign in redirects to the identity provider's authorization endpoint", asyn
   expect(url.searchParams.get("scope")).toContain("openid");
   expect(url.searchParams.get("redirect_uri")).toBe(process.env.REX_OIDC_REDIRECT_URI);
 });
+
+// Theme foundation (issue #305): dark is the default, light is selectable and
+// the choice persists across reloads (the init script re-applies it pre-paint).
+test("the app renders the dark theme by default", async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem("rex.theme"));
+  await page.goto("/");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(11, 13, 16)");
+  await expect(page.locator("body")).toHaveCSS("color", "rgb(232, 237, 243)");
+});
+
+test("the theme toggle switches to light, persists it, and switches back", async ({ page }) => {
+  await page.goto("/");
+  // The button is SSR-rendered but interactive only after hydration; the
+  // mount effect writing data-theme is the hydration marker.
+  await expect(page.locator("html")).toHaveAttribute("data-theme", /dark|light/);
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(247, 249, 251)");
+  await expect(page.locator("body")).toHaveCSS("color", "rgb(16, 22, 32)");
+
+  await page.reload();
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(247, 249, 251)");
+  await expect(page.getByRole("button", { name: "Switch to dark theme" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(11, 13, 16)");
+});
