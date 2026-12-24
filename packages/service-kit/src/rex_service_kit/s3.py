@@ -76,19 +76,31 @@ class S3Storage:
     # --- request core ---------------------------------------------------------------------------------
 
     def _request(
-        self, method: str, path: str, body: bytes = b"", headers: dict[str, str] | None = None
+        self, method: str, path: str, body: bytes | Any = b"", headers: dict[str, str] | None = None
     ) -> tuple[int, bytes]:
-        """One signed request; returns (status, body)."""
+        """One signed request; returns (status, body).
+
+        ``body`` may be a bytes payload or a file-like object (issue #273): a
+        file object is streamed off disk by the HTTP layer and the request is
+        signed ``UNSIGNED-PAYLOAD`` (the caller sets ``x-amz-content-sha256``
+        accordingly; this method never materialises a file body in RAM).
+        """
+        if isinstance(body, (bytes, bytearray)):
+            payload_hash = hashlib.sha256(body).hexdigest()
+            data = bytes(body) if body else (body if method in {"PUT", "POST"} else None)
+        else:
+            payload_hash = "UNSIGNED-PAYLOAD"
+            data = body  # a file-like object: urllib streams it, Content-Length is required
         signed_headers = {
             "Host": self._host,
-            "x-amz-content-sha256": hashlib.sha256(body).hexdigest(),
+            "x-amz-content-sha256": payload_hash,
             "x-amz-date": datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%SZ"),
             **(headers or {}),
         }
-        authorization = self._authorization(method, path, signed_headers, hashlib.sha256(body).hexdigest())
+        authorization = self._authorization(method, path, signed_headers, payload_hash)
         request = urllib.request.Request(
             f"{self._endpoint}{path}",
-            data=body if body or method in {"PUT", "POST"} else None,
+            data=data,
             method=method,
             headers={**signed_headers, "Authorization": authorization},
         )
@@ -177,8 +189,12 @@ class S3Storage:
     async def stream_put(self, key: str, stream: Any, expected_size: int) -> int:
         """Upload a stream with bounded memory; the SHA-256 is computed while streaming.
 
-        ``stream`` is a sync iterator of bytes chunks (the ingestion protocol). The body is
-        spooled to a temporary file so a 2 GB upload never sits in RAM.
+        ``stream`` is a sync iterator of bytes chunks (the ingestion protocol). The body
+        is spooled to a disk-backed temporary file, and the FILE OBJECT — never a full
+        in-RAM copy (issue #273) — is handed to the HTTP layer: the request is signed as
+        ``UNSIGNED-PAYLOAD`` (the streaming SigV4 form, the same one the presigned path
+        uses) with an explicit ``Content-Length``. The integrity re-hash re-reads the
+        spool in chunks, so a 2 GB upload keeps resident memory flat.
         """
         import tempfile
 
@@ -194,25 +210,41 @@ class S3Storage:
                 if written > expected_size:
                     raise S3Error(f"stream exceeded the expected size {expected_size}")
             spool.seek(0)
-            body = spool.read()
 
-        async def job() -> tuple[int, bytes]:
-            return await asyncio.to_thread(
-                self._request,
-                "PUT",
-                f"/{self._bucket}/{key}",
-                body,
-                {"Content-Length": str(len(body))},
-            )
+            headers = {
+                "Content-Length": str(written),
+                "x-amz-content-sha256": "UNSIGNED-PAYLOAD",
+            }
 
-        status, response = await job()
-        if status == 404:  # fresh volume: provision the bucket, then retry once (compose E2E #77)
-            await self.ensure_bucket(self._bucket)
+            async def job() -> tuple[int, bytes]:
+                # rewind before every attempt: the first request consumes the
+                # file object, and the 404-retry must send the body again
+                spool.seek(0)
+                return await asyncio.to_thread(
+                    self._request,
+                    "PUT",
+                    f"/{self._bucket}/{key}",
+                    spool,  # the file object: the HTTP layer streams it off disk
+                    headers,
+                )
+
             status, response = await job()
-        if status not in {200, 201}:
-            raise S3Error(f"stream put {key}: status {status}: {response[:200]!r}")
-        if digest.hexdigest() != hashlib.sha256(body).hexdigest():
-            raise S3Error("internal sha256 mismatch — the spool lost bytes")
+            if status == 404:  # fresh volume: provision the bucket, then retry once (compose E2E #77)
+                await self.ensure_bucket(self._bucket)
+                status, response = await job()
+            if status not in {200, 201}:
+                raise S3Error(f"stream put {key}: status {status}: {response[:200]!r}")
+            # Integrity: re-hash the spool in chunks (RAM-bounded) and compare with
+            # the digest computed while streaming.
+            spool.seek(0)
+            verify = hashlib.sha256()
+            while True:
+                chunk = spool.read(1024 * 1024)
+                if not chunk:
+                    break
+                verify.update(chunk)
+            if digest.hexdigest() != verify.hexdigest():
+                raise S3Error("internal sha256 mismatch — the spool lost bytes")
         return written
 
 
