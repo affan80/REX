@@ -3,6 +3,7 @@
 // The theme toggle (issue #305): the only UI needed to make the light theme
 // selectable. It flips one attribute on <html> and persists only the
 // appearance preference. No provider, no context, no dependency.
+// Positioning belongs to the parent (landing page header or shell topbar).
 
 import { useEffect, useState } from "react";
 
@@ -45,18 +46,7 @@ export function ThemeToggle() {
       onClick={toggle}
       data-testid="theme-toggle"
       aria-label={`Switch to ${opposite(theme)} theme`}
-      style={{
-        position: "fixed",
-        top: "var(--rex-space-3)",
-        right: "var(--rex-space-3)",
-        padding: "var(--rex-space-2) var(--rex-space-3)",
-        fontSize: "var(--rex-text-sm)",
-        color: "var(--rex-color-text-secondary)",
-        backgroundColor: "var(--rex-color-surface-1)",
-        border: "1px solid var(--rex-color-border)",
-        borderRadius: "var(--rex-radius-md)",
-        cursor: "pointer",
-      }}
+      className="theme-toggle"
     >
       {opposite(theme) === "light" ? "Light" : "Dark"}
     </button>
