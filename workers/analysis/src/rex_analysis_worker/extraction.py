@@ -68,15 +68,29 @@ class EntryVerdict:
 
 @dataclass
 class ExtractionReport:
-    """The whole extraction: verdicts, totals, and whether a limit truncated it."""
+    """The whole extraction: verdicts, totals, and whether a limit truncated it.
+
+    ``rejected_files`` counts every ``rejected:*`` verdict (issue #258): a
+    hostile archive full of rejected members must hit the same entry-count cap
+    as a hostile archive full of extractable ones — otherwise the verdict list
+    grows with the member count, bounded only by the sandbox tmpfs.
+    """
 
     verdicts: list[EntryVerdict] = field(default_factory=list)
     extracted_files: int = 0
     extracted_bytes: int = 0
+    rejected_files: int = 0
     truncated: bool = False
 
     def record(self, path: str, verdict: str, size: int = 0) -> None:
         self.verdicts.append(EntryVerdict(path=path, verdict=verdict, size=size))
+        if verdict.startswith("rejected"):
+            self.rejected_files += 1
+
+    @property
+    def total_entries(self) -> int:
+        """Every member seen so far: extracted plus rejected (issue #258)."""
+        return self.extracted_files + self.rejected_files
 
 
 def _normalise_member(name: str) -> str | None:
@@ -88,6 +102,28 @@ def _normalise_member(name: str) -> str | None:
     if not parts or any(part == ".." for part in parts):
         return None
     return cleaned
+
+
+def _nested_archive_kind(path: Path) -> str | None:
+    """Sniff an extracted file's archive kind by CONTENT (issue #258).
+
+    Returns ``"zip"`` or ``"tar"`` — nesting is dispatched by what the bytes
+    are, not by the member's name (a tar inside a zip was extracted as an
+    opaque file and never re-opened before). ``None`` when it is not an
+    archive we expand.
+    """
+    try:
+        with path.open("rb") as fh:
+            if fh.read(4) == b"PK\x03\x04":
+                return "zip"
+    except OSError:
+        return None
+    try:
+        if tarfile.is_tarfile(path):
+            return "tar"
+    except tarfile.TarError, OSError, ValueError:
+        return None
+    return None
 
 
 def _is_zip_path(path: Path) -> bool:
@@ -134,6 +170,14 @@ def extract_archive(
             for info in zf.infolist():
                 if info.is_dir():
                     continue
+                # Issue #258: the entry cap counts EXTRACTED and REJECTED members
+                # alike, and it is checked before the per-entry reason checks — a
+                # flood of rejected members must stop at the cap, not grow the
+                # verdict list unboundedly.
+                if report.total_entries >= limits.count:
+                    report.record(prefix + info.filename, "rejected:count")
+                    report.truncated = True
+                    break
                 member = prefix + info.filename
                 cleaned = _normalise_member(info.filename)
                 if cleaned is None:
@@ -147,10 +191,6 @@ def extract_archive(
                     report.record(member, "rejected:ratio", info.file_size)
                     report.truncated = True
                     continue
-                if report.extracted_files >= limits.count:
-                    report.record(member, "rejected:count")
-                    report.truncated = True
-                    break
                 remaining = limits.size_bytes - report.extracted_bytes
                 if info.file_size > remaining:
                     report.record(member, "rejected:size", info.file_size)
@@ -175,36 +215,66 @@ def extract_archive(
                 report.extracted_files += 1
                 report.extracted_bytes += len(data)
                 report.record(member, "extracted", len(data))
-                if _is_zip_path(target):
-                    nested.append(target)
+                kind = _nested_archive_kind(target)
+                if kind is not None:
+                    nested.append((target, kind))
     except zipfile.BadZipFile:
         report.record(prefix + archive.name, "rejected:not-an-archive")
 
     # Nested archives within the depth cap; deeper ones stay packed and recorded.
+    # Issue #258: the dispatch is by content sniffing (zip AND tar), not by the
+    # member's name or magic alone — a tar inside a zip is re-opened too.
     if depth < limits.depth:
-        for nested_path in nested:
+        for nested_path, nested_kind in nested:
             inner_prefix = f"{prefix}{nested_path.relative_to(root).as_posix()}!"
-            inner = extract_archive(nested_path, root, limits, prefix=inner_prefix, depth=depth + 1)
+            inner = _dispatch_nested(nested_path, nested_kind, root, limits, prefix=inner_prefix, depth=depth + 1)
             report.verdicts.extend(inner.verdicts)
             report.extracted_files += inner.extracted_files
             report.extracted_bytes += inner.extracted_bytes
             report.truncated = report.truncated or inner.truncated
     elif nested:
-        for nested_path in nested:
+        for nested_path, _ in nested:
             report.record(f"{prefix}{nested_path.relative_to(root).as_posix()}", "rejected:depth")
     return report
 
 
-def extract_tar(archive: Path, root: Path, limits: ExtractionLimits, *, prefix: str = "") -> ExtractionReport:
-    """Extract a (possibly compressed) tar archive with the same guarantees."""
+def _dispatch_nested(
+    nested_path: Path,
+    kind: str,
+    root: Path,
+    limits: ExtractionLimits,
+    *,
+    prefix: str,
+    depth: int,
+) -> ExtractionReport:
+    """Re-expand one nested archive of the sniffed kind (issue #258)."""
+    if kind == "zip":
+        return extract_archive(nested_path, root, limits, prefix=prefix, depth=depth)
+    return extract_tar(nested_path, root, limits, prefix=prefix, depth=depth)
+
+
+def extract_tar(
+    archive: Path, root: Path, limits: ExtractionLimits, *, prefix: str = "", depth: int = 1
+) -> ExtractionReport:
+    """Extract a (possibly compressed) tar archive with the same guarantees.
+
+    Issue #258: the entry cap counts rejected members too (checked before the
+    per-entry reasons), and nested archives are collected by content sniffing —
+    a zip inside a tar is re-expanded under the same depth cap.
+    """
     report = ExtractionReport()
     root_resolved = root.resolve()
     started = time.monotonic()
+    nested: list[tuple[Path, str]] = []
     with tarfile.open(archive, mode="r:*") as tf:  # noqa: SIM115 - the context manager closes it
         for member in tf.getmembers():
             member_path = prefix + member.name
             if member.isdir():
                 continue
+            if report.total_entries >= limits.count:
+                report.record(member_path, "rejected:count")
+                report.truncated = True
+                break
             if member.issym() or member.islnk():
                 report.record(member_path, "rejected:symlink" if member.issym() else "rejected:hardlink")
                 continue
@@ -215,10 +285,6 @@ def extract_tar(archive: Path, root: Path, limits: ExtractionLimits, *, prefix: 
             if cleaned is None:
                 report.record(member_path, "rejected:traversal")
                 continue
-            if report.extracted_files >= limits.count:
-                report.record(member_path, "rejected:count")
-                report.truncated = True
-                break
             remaining = limits.size_bytes - report.extracted_bytes
             if member.size > remaining:
                 report.record(member_path, "rejected:size", member.size)
@@ -246,6 +312,22 @@ def extract_tar(archive: Path, root: Path, limits: ExtractionLimits, *, prefix: 
             report.extracted_files += 1
             report.extracted_bytes += len(data)
             report.record(member_path, "extracted", len(data))
+            kind = _nested_archive_kind(target)
+            if kind is not None:
+                nested.append((target, kind))
+    # Issue #258: nested archives (sniffed by content) re-expand within the
+    # depth cap; deeper ones stay packed and recorded.
+    if depth < limits.depth:
+        for nested_path, nested_kind in nested:
+            inner_prefix = f"{prefix}{nested_path.relative_to(root).as_posix()}!"
+            inner = _dispatch_nested(nested_path, nested_kind, root, limits, prefix=inner_prefix, depth=depth + 1)
+            report.verdicts.extend(inner.verdicts)
+            report.extracted_files += inner.extracted_files
+            report.extracted_bytes += inner.extracted_bytes
+            report.truncated = report.truncated or inner.truncated
+    elif nested:
+        for nested_path, _ in nested:
+            report.record(f"{prefix}{nested_path.relative_to(root).as_posix()}", "rejected:depth")
     return report
 
 
@@ -258,10 +340,11 @@ def extract_tree(input_dir: Path, root: Path, limits: ExtractionLimits) -> Extra
         if not path.is_file():
             continue
         rel = f"{path.relative_to(input_dir).as_posix()}!"
-        is_tar = path.name.endswith((".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz"))
-        if _is_zip_path(path):
+        # Issue #258: dispatch by content sniffing (zip AND tar), not by name.
+        kind = _nested_archive_kind(path)
+        if kind == "zip":
             inner = extract_archive(path, root, limits, prefix=rel)
-        elif is_tar:
+        elif kind == "tar":
             inner = extract_tar(path, root, limits, prefix=rel)
         else:
             continue
