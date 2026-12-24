@@ -142,7 +142,7 @@ def go_arg(name: str) -> str:
     """
     normalized = name.replace("-", "_")
     if normalized.startswith("x_rex_"):
-        normalized = normalized[len("x_rex_"):]
+        normalized = normalized[len("x_rex_") :]
     words = [word for word in normalized.split("_") if word]
     if len(words) > 1 and words[-1] == "id":
         pascal_head = "".join(word.capitalize() for word in words[:-1])
@@ -219,10 +219,10 @@ def render(doc: dict) -> str:
             for param in query_params:
                 arg = go_arg(param)
                 lines.append("\tif " + arg + ' != "" {')
-                lines.append("\t\tquery.Add(\"" + param + "\", " + arg + ")")
+                lines.append('\t\tquery.Add("' + param + '", ' + arg + ")")
                 lines.append("\t}")
             lines.append("\tif len(query) > 0 {")
-            lines.append("\t\tpath += \"?\" + query.Encode()")
+            lines.append('\t\tpath += "?" + query.Encode()')
             lines.append("\t}")
         fields: list[tuple[str, str]] = [("method", '"' + method + '"')]
         if query_params:
