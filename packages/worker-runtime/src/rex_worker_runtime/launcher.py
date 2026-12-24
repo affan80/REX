@@ -107,10 +107,28 @@ class DockerLauncher:
             )
             result = self._collect(spec)
         except subprocess.TimeoutExpired:
-            result = SandboxResult(exit_code=137, stdout="", stderr="timed out", timed_out=True)
+            result = self._timed_out(spec)
         finally:
             _run(["docker", "rm", "--force", spec.container_name], 30)
         return result
+
+    def _timed_out(self, spec: SandboxSpec) -> SandboxResult:
+        """The ready marker never appeared within the wall-clock cap. The container's
+        own logs and state name why (a tool that hangs, a wrapper error, a crash) —
+        they are evidence, not decoration: a run that silently times out cannot be
+        told apart from one the tool broke."""
+        state = _run(
+            ["docker", "inspect", "--format", "{{.State.Status}} exit={{.State.ExitCode}} err={{.State.Error}}", spec.container_name],
+            30,
+        )
+        logs = _run(["docker", "logs", spec.container_name], 30)
+        detail = " ".join(part for part in (state.stdout.strip(), state.stderr.strip()) if part)
+        stderr = "timed out"
+        if detail:
+            stderr = f"{stderr} ({detail})"
+        if logs.stdout or logs.stderr:
+            stderr = f"{stderr}\n--- container logs ---\n{logs.stdout}{logs.stderr}".rstrip()
+        return SandboxResult(exit_code=137, stdout="", stderr=stderr, timed_out=True)
 
     def _collect(self, spec: SandboxSpec) -> SandboxResult:
         """Copy the output out of the RUNNING container, release it, read the result."""

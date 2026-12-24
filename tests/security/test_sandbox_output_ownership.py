@@ -177,8 +177,9 @@ def test_a_timeout_still_cleans_up_and_reports(tmp_path: Path) -> None:
         result = DockerLauncher().run(spec)
     assert result.timed_out is True
     assert result.exit_code == 137
+    assert result.stderr.startswith("timed out")
     kinds = [argv[1] for argv in _argvs(calls)]
-    assert kinds == ["run", "exec", "rm"], kinds  # no copy from a killed container
+    assert kinds == ["run", "exec", "inspect", "logs", "rm"], kinds  # state + logs are evidence
     assert kinds[-1] == "rm", "no container is left behind"
 
 
