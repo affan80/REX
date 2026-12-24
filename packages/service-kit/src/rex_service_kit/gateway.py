@@ -28,6 +28,7 @@ from types import MappingProxyType
 from typing import Any
 from uuid import UUID, uuid4
 
+from rex_service_kit.budgets import BudgetLedger, InMemoryBudgetLedger
 from rex_service_kit.permits import VerifierKey
 from rex_service_kit.target_scope import PROTOCOLS, TargetScopeClaims, TargetScopeError, verify_target_scope
 
@@ -131,15 +132,23 @@ class SecurityGateway:
     """The PC 3 egress decision engine (issue #56, rule 7).
 
     Rules are the control-plane policy, pinned at construction. Budgets are
-    tracked per rule across requests. Every decision is appended to the
-    decision log; the log is exposed append-only.
+    tracked per rule across requests through a :class:`BudgetLedger`
+    (issue #272): every charge is an atomic compare-and-add, so a denied
+    request consumes nothing and concurrent callers cannot overspend. The
+    default ledger is in-memory — identical behavior for a standalone
+    kernel — but a restart with the default resets every budget and N
+    replicas with separate ledgers multiply the effective budget, so
+    production deployments MUST pass a durable shared ledger (e.g.
+    ``SqliteBudgetLedger`` or a PostgreSQL-backed implementation): all
+    replicas point at the same store or the budget is N x the signed
+    budget. Every decision is appended to the decision log; the log is
+    exposed append-only.
     """
 
     rules: tuple[EgressRule, ...]
     scope_verifier_keys: tuple[VerifierKey, ...] = ()
-    _budget_used: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
+    budget_ledger: BudgetLedger = field(default_factory=InMemoryBudgetLedger, repr=False, compare=False)
     _decisions: list[GatewayDecision] = field(default_factory=list, repr=False, compare=False)
-    _scope_budget_used: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         for rule in self.rules:
@@ -193,11 +202,10 @@ class SecurityGateway:
         if matched is None:
             return self._decision(False, DEFAULT_DENY, None, now, project_id, permit_jti, forged)
 
-        used = self._budget_used.get(matched.rule_id, 0)
-        if used + request.payload_bytes > matched.budget_bytes:
+        charge = self.budget_ledger.try_charge(f"rule:{matched.rule_id}", request.payload_bytes, matched.budget_bytes)
+        if not charge.allowed:
             return self._decision(False, BUDGET_EXCEEDED, matched.rule_id, now, project_id, permit_jti, forged)
 
-        self._budget_used[matched.rule_id] = used + request.payload_bytes
         return self._decision(True, ALLOWED, matched.rule_id, now, project_id, permit_jti, forged)
 
     def decide_external(
@@ -255,8 +263,8 @@ class SecurityGateway:
                 )
             )
 
-        used = self._scope_budget_used.get(str(claims.scope_jti), 0)
-        if used + request.payload_bytes > claims.budget_bytes:
+        charge = self.budget_ledger.try_charge(f"scope:{claims.scope_jti}", request.payload_bytes, claims.budget_bytes)
+        if not charge.allowed:
             return self._log(
                 self._decision(
                     False,
@@ -270,7 +278,6 @@ class SecurityGateway:
                 )
             )
 
-        self._scope_budget_used[str(claims.scope_jti)] = used + request.payload_bytes
         return self._log(
             self._decision(
                 True,
