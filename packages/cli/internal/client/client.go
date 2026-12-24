@@ -79,7 +79,6 @@ func (c *Client) do(r request) ([]byte, error) {
 	return payload, nil
 }
 
-
 // UploadArtifact Upload an artifact (streamed, 2 GB cap, SHA-256 on the stream) (generated from the OpenAPI path /v1/projects/{project_id}/artifacts).
 func (c *Client) UploadArtifact(projectID string, body io.Reader, contentLength int64, artifactID string, filename string) ([]byte, error) {
 	return c.do(request{

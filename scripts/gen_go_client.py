@@ -186,7 +186,7 @@ def render(doc: dict) -> str:
     if needs_query:
         header = header.replace('\t"net/http"\n', '\t"net/http"\n\t"net/url"\n')
 
-    lines: list[str] = [header, ""]
+    lines: list[str] = [header]  # header ends with a newline; methods follow after one blank line
     for path, method, operation in operations:
         params = operation.get("parameters", [])
         path_params = [p["name"] for p in params if p["in"] == "path"]
