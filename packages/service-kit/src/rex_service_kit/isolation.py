@@ -25,6 +25,23 @@ _STORAGE_PREFIX = "projects/{project_id}/"
 _CACHE_PREFIX = "rex:project:{project_id}:"
 
 
+def validate_storage_segments(key: str) -> None:
+    """Reject the key shapes that make an object key ambiguous or hostile (issue #274).
+
+    The assessment showed the damage of a validation gap: '..' probes surfaced as 500s
+    (a hostile probe treated as a server fault, logged as unhandled_error every time)
+    and ``a//b`` was ACCEPTED — a double-slash key two distinct artifact ids collide
+    into. Every segment must be real text: no empty segments (which ``//`` and a
+    trailing ``/`` produce), no ``.`` or ``..``.
+    """
+    if not key:
+        raise ValueError("storage key must not be empty")
+    if key.startswith("/"):
+        raise ValueError(f"storage key {key!r} contains a path traversal (leading '/')")
+    if any(segment in {"", ".", ".."} for segment in key.split("/")):
+        raise ValueError(f"storage key {key!r} contains a path traversal (an empty, '.' or '..' path segment)")
+
+
 def storage_key(project_id: UUID, key: str) -> str:
     """Prefix an object-storage key with the project id (hard rule 10).
 
@@ -36,12 +53,10 @@ def storage_key(project_id: UUID, key: str) -> str:
         A storage key prefixed with ``projects/<project_id>/``
 
     Raises:
-        ValueError: if the key is empty or contains a path traversal
+        ValueError: if the key is empty or contains a path traversal or an ambiguous
+            segment (empty, ``.`` or ``..`` — issue #274)
     """
-    if not key:
-        raise ValueError("storage key must not be empty")
-    if ".." in key or key.startswith("/"):
-        raise ValueError(f"storage key {key!r} contains a path traversal")
+    validate_storage_segments(key)
     return _STORAGE_PREFIX.format(project_id=project_id) + key
 
 
