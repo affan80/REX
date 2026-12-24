@@ -640,3 +640,75 @@ a {
     grid-row: 2;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Shared states (issue #315)                                          */
+/* ------------------------------------------------------------------ */
+
+.state {
+  padding: var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-md);
+  max-width: 560px;
+}
+
+.state--failure {
+  border-color: var(--rex-color-danger);
+}
+
+.state--planned {
+  border-style: dashed;
+}
+
+.state__title {
+  margin: 0 0 var(--rex-space-2);
+  font-size: var(--rex-text-section);
+}
+
+.state__body {
+  margin: 0;
+  color: var(--rex-color-text-secondary);
+}
+
+.state__meta {
+  margin: var(--rex-space-2) 0 0;
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text-muted);
+}
+
+.state__actions {
+  margin: var(--rex-space-3) 0 0;
+}
+
+.state__retry {
+  margin-top: var(--rex-space-3);
+  padding: var(--rex-space-1) var(--rex-space-3);
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text);
+  background-color: var(--rex-color-surface-2);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-md);
+  cursor: pointer;
+}
+
+.state__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rex-space-2);
+  margin-top: var(--rex-space-3);
+}
+
+.state__skeleton span {
+  height: 12px;
+  border-radius: var(--rex-radius-sm);
+  background-color: var(--rex-color-surface-3);
+}
+
+.state__skeleton span:nth-child(2) {
+  width: 70%;
+}
+
+.state__skeleton span:nth-child(3) {
+  width: 45%;
+}

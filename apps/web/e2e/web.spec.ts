@@ -259,3 +259,16 @@ test("a cross-origin image is blocked by the CSP (representative enforcement)", 
   );
   expect(directive).toBe("img-src");
 });
+
+// Shared states (issue #315): the global not-found page is reachable,
+// restrained, and offers both escape hatches.
+test("unknown addresses render the not-found page", async ({ page }) => {
+  await page.goto("/this-route-does-not-exist");
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await expect(page.getByText("The address does not match anything in this workspace.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to the workspace" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "return to the start" })).toBeVisible();
+  // No stack traces or internals on the error surface.
+  const body = await page.locator("body").innerText();
+  expect(body).not.toMatch(/error|exception|stack|at /i);
+});
