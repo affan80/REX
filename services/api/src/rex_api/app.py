@@ -10,11 +10,13 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 from rex_service_kit import create_app
+from rex_service_kit.app import RouteLimit
 from rex_service_kit.broker import Publisher
+from rex_service_kit.ingestion import MAX_UPLOAD_BYTES
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from rex_api.artifacts import AuditSink, artifacts_router
+from rex_api.artifacts import UPLOAD_TIMEOUT_SECONDS, AuditSink, artifacts_router
 from rex_api.authorization import DenyAll, ProjectAuthorizer
 from rex_api.notes import notes_router
 from rex_api.settings import ApiSettings
@@ -64,6 +66,16 @@ def create_api(
         API_VERSION,
         readiness_checks={"database": database_ready},
         on_shutdown=[engine.dispose],
+        # Issue #273: the artifacts upload route carries its real 2 GB class and
+        # its 3600 s window (the cap, not a watchdog, is the limit there); every
+        # other route keeps the 1 MiB / 30 s defaults.
+        route_limits=[
+            RouteLimit(
+                pattern=r"^/v1/projects/[^/]+/artifacts$",
+                max_bytes=MAX_UPLOAD_BYTES,
+                timeout_seconds=UPLOAD_TIMEOUT_SECONDS,
+            )
+        ],
     )
     app.include_router(notes_router(engine, authorizer or DenyAll()))
     if broker is not None and storage is not None:
