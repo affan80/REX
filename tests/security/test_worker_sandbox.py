@@ -142,6 +142,17 @@ class TestProcessEscape:
         assert done.exit_code != 0
         assert "Permission denied" in done.stderr or "Exec format error" in done.stderr
 
+    def test_cannot_exec_from_the_output_mount(self, tmp_path: Path, sandbox_image: str) -> None:
+        """Issue #257: the writable output is bound noexec/nosuid through the per-run
+        volume — a dropped payload in the output directory must not run either."""
+        code = (
+            "open('/rex/output/payload.sh','w').write('#!/bin/sh\\nexit 0\\n'); "
+            "import os; os.chmod('/rex/output/payload.sh', 0o755); os.execv('/rex/output/payload.sh', ['/rex/output/payload.sh'])"
+        )
+        done = probe(tmp_path, sandbox_image, code)
+        assert done.exit_code != 0
+        assert "Permission denied" in done.stderr or "Exec format error" in done.stderr, done.stderr
+
 
 @docker_ready
 class TestBenignRun:

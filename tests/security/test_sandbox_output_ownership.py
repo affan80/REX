@@ -5,32 +5,23 @@ into the sandbox: any local user could tamper with another job's ``result.json``
 ``read_result_json`` consumed it (#275), and the writable bind could never be made
 noexec/nosuid — docker's ``-v`` mode syntax rejects those flags (#257).
 
-The fix makes the host output directory owner-only (0o700) and the ONLY writer is the
-runtime itself: the sandbox writes its output into an in-container tmpfs, the container
-runs DETACHED under the persistence wrapper, and ``DockerLauncher`` copies the output
-out of the RUNNING container (``docker cp`` — a tmpfs dies with the container's mount
-namespace, so the copy must happen while it is up), releases the wrapper with a stop
-marker, reads the exit code and streams, and removes the container. The subprocess
-calls are faked here; the real-Docker round trip lives in ``test_worker_sandbox.py``
-and the pipeline tests.
+The fix gives the directory to the sandbox user by ownership (the mode is never
+world-writable in any branch), and mounts the output through a per-run local volume
+bound to the host directory with ``o=bind,noexec,nosuid`` — kernel-enforced flags plus
+live host persistence through the bind. The docker calls are faked here; the real-Docker
+round trip (including the noexec probe against the volume) lives in
+``test_worker_sandbox.py`` and the pipeline tests.
 """
 
 from __future__ import annotations
 
-import os
 import stat
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
-import rex_worker_runtime.launcher as launcher_module
-from rex_worker_runtime.launcher import DockerLauncher, prepare_output_dir
-from rex_worker_runtime.sandbox import (
-    SANDBOX_OUTPUT_MOUNT,
-    SANDBOX_READY_MARKER,
-    SandboxLimits,
-    build_spec,
-)
+from rex_worker_runtime.launcher import DockerLauncher, _volume_create_argv, prepare_output_dir
+from rex_worker_runtime.sandbox import SANDBOX_GID, SANDBOX_UID, SandboxLimits, build_spec
 
 
 def _spec(tmp_path: Path, output_dir: Path, job_id: str = "job-275"):
@@ -53,209 +44,187 @@ def _mode_bits(path: Path) -> int:
 
 
 def _ok_run(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
-    """A docker call that succeeds; the ready-marker copy succeeds; ``docker wait``
-    reports the wrapper's exit 0."""
-    stdout = "0" if "wait" in argv else ""
-    return subprocess.CompletedProcess(argv, returncode=0, stdout=stdout, stderr="")
+    return subprocess.CompletedProcess(argv, returncode=0, stdout="", stderr="")
 
 
-# --- the host-side directory ---------------------------------------------------
+# --- ownership branches (issue #275) -------------------------------------------
 
 
-def test_prepare_output_dir_is_owner_only(tmp_path: Path) -> None:
-    """Issue #275: the per-run directory is writable by exactly the runtime identity."""
-    output_dir = tmp_path / "fresh" / "nested"
-    prepare_output_dir(output_dir)
-    assert output_dir.exists()
+def test_root_launcher_gives_the_dir_to_the_sandbox_user(tmp_path: Path) -> None:
+    """The root branch (the production worker deployment): chown to the sandbox user,
+    0o750. Root is simulated the way ``prepare_output_dir`` observes it — a ``chown``
+    call that succeeds — because CI runners are not root (and REX_FAIL_ON_SKIP=1 forbids
+    skips). The chmod is a real filesystem operation: the mode bits are asserted on the
+    real directory."""
+    output_dir = tmp_path / "owned"
+    with (
+        patch("rex_worker_runtime.launcher.os.chown", return_value=None) as fake_chown,
+        patch("rex_worker_runtime.launcher.os.getuid", return_value=0),
+        patch("rex_worker_runtime.launcher.os.getgid", return_value=0),
+    ):
+        assert prepare_output_dir(output_dir) is None  # the pinned sandbox user stays
+    assert fake_chown.call_args_list[0][0] == (output_dir, SANDBOX_UID, SANDBOX_GID)
     bits = _mode_bits(output_dir)
-    assert bits & 0o022 == 0, "the output dir must never be group/world-writable"
-    assert bits & 0o077 == 0, "owner-only (0o700) — no other identity touches result.json"
+    assert bits == 0o750  # owner-write only: neither group- nor world-writable
+    assert bits & 0o022 == 0
 
 
-def test_prepare_output_dir_tightens_a_loose_directory(tmp_path: Path) -> None:
-    output_dir = tmp_path / "loose"
-    output_dir.mkdir()
-    output_dir.chmod(0o777)  # as if a previous run had left it loose
-    prepare_output_dir(output_dir)
-    assert _mode_bits(output_dir) == 0o700
+def test_non_root_fallback_is_never_world_writable(tmp_path: Path) -> None:
+    """Without any chown capability the mode is owner-only and the SANDBOX USER becomes
+    the directory's owner — the hole stays closed, the run still works."""
+    output_dir = tmp_path / "fallback"
+    with (
+        patch("rex_worker_runtime.launcher.os.chown", side_effect=PermissionError(1, "not permitted")),
+        patch("rex_worker_runtime.launcher.os.getuid", return_value=1001),
+        patch("rex_worker_runtime.launcher.os.getgid", return_value=1001),
+    ):
+        user = prepare_output_dir(output_dir)
+    assert user == "1001:1001"
+    bits = _mode_bits(output_dir)
+    assert bits & 0o002 == 0  # world-writable is the vulnerability being fixed
+    assert bits & 0o020 == 0  # not even group-writable without the group
 
 
-def test_the_launcher_prepares_the_directory_before_running(tmp_path: Path) -> None:
+def test_partial_chown_group_branch(tmp_path: Path) -> None:
+    """A launcher that can change the group (member of gid 65532) gets 0o770."""
+
+    output_dir = tmp_path / "group"
+
+    def chown_only_group(path, uid, gid):
+        if uid == -1:
+            return None  # group change granted
+        raise PermissionError(1, "not permitted")
+
+    with patch("rex_worker_runtime.launcher.os.chown", side_effect=chown_only_group):
+        assert prepare_output_dir(output_dir) is None  # the sandbox gid writes
+    bits = _mode_bits(output_dir)
+    assert bits == 0o770
+    assert bits & 0o002 == 0  # still never world-writable
+
+
+def test_prepare_creates_missing_parents(tmp_path: Path) -> None:
+    output_dir = tmp_path / "a" / "b" / "c"
+    with patch("rex_worker_runtime.launcher.os.chown", side_effect=PermissionError(1, "no")):
+        prepare_output_dir(output_dir)
+    assert output_dir.exists()
+
+
+def test_the_launcher_substitutes_the_dir_owner_when_chown_fails(tmp_path: Path) -> None:
+    """On a non-root host the spec's --user becomes the output dir's owner: the sandbox
+    writes through the volume as the directory's owner, never as world."""
     output_dir = tmp_path / "output"
     spec = _spec(tmp_path, output_dir)
-    with patch("rex_worker_runtime.launcher._run", side_effect=_ok_run):
+    pinned_argv = spec.to_docker_args()
+    assert "65532:65532" in pinned_argv  # the spec default
+    with (
+        patch("rex_worker_runtime.launcher.os.chown", side_effect=PermissionError(1, "not permitted")),
+        patch("rex_worker_runtime.launcher.os.getuid", return_value=1001),
+        patch("rex_worker_runtime.launcher.os.getgid", return_value=1001),
+        patch("rex_worker_runtime.launcher.subprocess.run", side_effect=_ok_run) as calls,
+    ):
         result = DockerLauncher().run(spec)
     assert result.exit_code == 0
-    assert output_dir.exists()
-    assert _mode_bits(output_dir) & 0o077 == 0
+    run_argv = [call[0][0] for call in calls.call_args_list if call[0][0][1] == "run"][0]
+    assert "1001:1001" in run_argv, run_argv
+    assert "65532:65532" not in run_argv
+    assert _mode_bits(output_dir) & 0o002 == 0  # still never world-writable
 
 
-# --- the container lifecycle: run detached -> poll marker -> cp out -> wait -> logs -> rm ---
+# --- the per-run volume (issue #257) -------------------------------------------
 
 
-def _argvs(mock: object) -> list[list[str]]:
-    """The docker argv of every recorded `_run` call, in order."""
-    return [call[0][0] for call in mock.call_args_list]  # type: ignore[attr-defined]
-
-
-def test_run_persists_the_output_from_the_running_container(tmp_path: Path) -> None:
+def test_the_launcher_creates_and_removes_the_output_volume(tmp_path: Path) -> None:
+    """The volume lifecycle wraps the run: create (bind,noexec,nosuid) -> run -> rm."""
     output_dir = tmp_path / "output"
     spec = _spec(tmp_path, output_dir)
-    with (
-        patch("rex_worker_runtime.launcher._run", side_effect=_ok_run) as calls,
-        patch.object(launcher_module, "POLL_INTERVAL_SECONDS", 0),
-    ):
-        DockerLauncher().run(spec)
-    argvs = _argvs(calls)
-    kinds = [argv[1] for argv in argvs]
-    assert kinds == ["run", "cp", "cp", "wait", "logs", "rm"], kinds
-    # 1. the hardened detached run: named, never --rm (the output is copied while running)
-    run_argv = argvs[0]
-    assert run_argv[0:2] == ["docker", "run"] and "--detach" in run_argv
-    assert "--rm" not in run_argv
-    assert run_argv[run_argv.index("--name") + 1] == spec.container_name
-    assert f"{spec.output_dir}:{SANDBOX_OUTPUT_MOUNT}" not in " ".join(run_argv), (
-        "the host output dir must never be bind-mounted into the sandbox (issue #275)"
-    )
-    # 2. the ready marker is polled out of the RUNNING container, then the output copy
-    assert argvs[1][2] == f"{spec.container_name}:{SANDBOX_OUTPUT_MOUNT}/{SANDBOX_READY_MARKER}", argvs[1]
-    assert argvs[2][:3] == ["docker", "cp", f"{spec.container_name}:{SANDBOX_OUTPUT_MOUNT}/."], argvs[2]
-    assert argvs[2][3] == str(output_dir)
-    # 3. the wrapper exits with the tool's code after the grace window; the streams follow
-    assert argvs[3][1:3] == ["wait", spec.container_name]
-    assert argvs[4][1:3] == ["logs", spec.container_name]
-    # 4. the container is removed last, by name
-    assert argvs[5][:4] == ["docker", "rm", "--force", spec.container_name], argvs[5]
-
-
-def test_run_copies_even_when_the_tool_fails(tmp_path: Path) -> None:
-    """A non-zero sandbox exit still persists its output: a failed run's evidence matters."""
-    output_dir = tmp_path / "output"
-    spec = _spec(tmp_path, output_dir)
-
-    def failed(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
-        stdout = "1" if "wait" in argv else ""
-        stderr = "boom" if "logs" in argv else ""
-        return subprocess.CompletedProcess(argv, returncode=0, stdout=stdout, stderr=stderr)
-
-    with (
-        patch("rex_worker_runtime.launcher._run", side_effect=failed) as calls,
-        patch.object(launcher_module, "POLL_INTERVAL_SECONDS", 0),
-    ):
+    with patch("rex_worker_runtime.launcher.subprocess.run", side_effect=_ok_run) as calls:
         result = DockerLauncher().run(spec)
-    assert result.exit_code == 1
-    assert "boom" in result.stderr
-    assert [argv[1] for argv in _argvs(calls)] == ["run", "cp", "cp", "wait", "logs", "rm"], (
-        "the output is still persisted after a failed run"
-    )
+    assert result.exit_code == 0
+    argvs = [call[0][0] for call in calls.call_args_list]
+    kinds = [argv[1] for argv in argvs]
+    assert kinds == ["volume", "run", "volume"], kinds
+    create, run_argv, remove = argvs
+    assert create[:2] == ["docker", "volume"] and create[2] == "create"
+    assert create[create.index("--name") + 1] == spec.output_volume
+    assert f"device={output_dir}" in create
+    assert "o=bind,noexec,nosuid" in create, "the kernel flags are the whole point (issue #257)"
+    mounts = [run_argv[i + 1] for i, v in enumerate(run_argv) if v == "-v"]
+    assert f"{spec.output_volume}:/rex/output:rw" in mounts, run_argv
+    assert remove[:3] == ["docker", "volume", "rm"]
+    assert remove[remove.index("--force") + 1] == spec.output_volume
+    # the host output dir is exposed ONLY through the volume's device= — never a direct bind
+    assert str(output_dir) not in " ".join(run_argv), "the host dir must not be bind-mounted directly"
 
 
-def test_a_failed_copy_is_reported_not_swallowed(tmp_path: Path) -> None:
-    """If the output cannot be persisted, the result says so instead of silently
-    returning an empty output directory (the runtime would report a result-less run)."""
+def test_the_volume_create_failure_refuses_the_run(tmp_path: Path) -> None:
+    """No volume, no sandbox: the run is refused with the CLI error instead of falling
+    back to a plain (unhardened) bind."""
     output_dir = tmp_path / "output"
     spec = _spec(tmp_path, output_dir)
 
-    def cp_fails(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
-        if argv[1] == "cp" and argv[2].endswith("/."):
-            return subprocess.CompletedProcess(argv, returncode=1, stdout="", stderr="No such container")
+    def volume_fails(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
+        if argv[1] == "volume":
+            return subprocess.CompletedProcess(argv, returncode=1, stdout="", stderr="cannot create volume")
         return _ok_run(argv)
 
-    with (
-        patch("rex_worker_runtime.launcher._run", side_effect=cp_fails),
-        patch.object(launcher_module, "POLL_INTERVAL_SECONDS", 0),
-    ):
+    with patch("rex_worker_runtime.launcher.subprocess.run", side_effect=volume_fails) as calls:
         result = DockerLauncher().run(spec)
-    assert result.exit_code == 0  # the tool itself succeeded
-    assert "failed to persist the sandbox output" in result.stderr
-    assert "No such container" in result.stderr
+    assert result.exit_code == 126
+    assert "cannot create volume" in result.stderr
+    argvs = [call[0][0] for call in calls.call_args_list]
+    assert [argv[1] for argv in argvs] == ["volume", "volume"], "create fails, cleanup runs, the sandbox never starts"
 
 
-def test_a_timeout_still_cleans_up_and_reports(tmp_path: Path) -> None:
-    """A wall-clock kill does not leak the container and reports ``timed_out`` with the
-    container's own state and logs as evidence."""
+def test_volume_create_argv_is_bound_to_the_output_dir(tmp_path: Path) -> None:
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    spec = _spec(tmp_path, output_dir)
+    argv = _volume_create_argv(spec)
+    assert argv[argv.index("--name") + 1] == spec.output_volume
+    assert argv[argv.index("--opt") + 1] == "type=none"
+    assert f"device={output_dir}" in argv
+    assert "o=bind,noexec,nosuid" in argv
+
+
+def test_a_volume_rm_failure_does_not_mask_the_run(tmp_path: Path) -> None:
+    """The cleanup is best effort: a failed volume removal does not change the result."""
     output_dir = tmp_path / "output"
     spec = _spec(tmp_path, output_dir)
 
-    def marker_never_appears(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
-        if argv[1] == "cp" and argv[2].endswith(SANDBOX_READY_MARKER):
-            return subprocess.CompletedProcess(argv, returncode=1, stdout="", stderr="no such file")
-        stdout = "running exit=0" if "inspect" in argv else ""
-        return subprocess.CompletedProcess(argv, returncode=0, stdout=stdout, stderr="")
+    def rm_fails(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
+        if argv[1] == "volume" and argv[2] == "rm":
+            raise subprocess.TimeoutExpired(cmd=argv, timeout=30)
+        return _ok_run(argv)
 
-    with (
-        patch("rex_worker_runtime.launcher._run", side_effect=marker_never_appears) as calls,
-        patch.object(launcher_module, "POLL_INTERVAL_SECONDS", 0),
-    ):
+    with patch("rex_worker_runtime.launcher.subprocess.run", side_effect=rm_fails):
+        result = DockerLauncher().run(spec)
+    assert result.exit_code == 0
+
+
+def test_hostile_job_ids_make_safe_volume_names(tmp_path: Path) -> None:
+    output_dir = tmp_path / "output"
+    spec = _spec(tmp_path, output_dir, job_id="../../pwned $(rm -rf)")
+    with patch("rex_worker_runtime.launcher.subprocess.run", side_effect=_ok_run) as calls:
+        DockerLauncher().run(spec)
+    create_argv = [call[0][0] for call in calls.call_args_list][0]
+    name = create_argv[create_argv.index("--name") + 1]
+    assert "/" not in name and "$" not in name and " " not in name, name
+    assert name.startswith("rex-out-")
+
+
+def test_the_timeout_still_removes_the_volume(tmp_path: Path) -> None:
+    """A wall-clock kill does not leak the volume."""
+    output_dir = tmp_path / "output"
+    spec = _spec(tmp_path, output_dir)
+
+    def timeout_on_run(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
+        if argv[1] == "run":
+            raise subprocess.TimeoutExpired(cmd=argv, timeout=spec.limits.time_seconds, output=b"partial")
+        return _ok_run(argv)
+
+    with patch("rex_worker_runtime.launcher.subprocess.run", side_effect=timeout_on_run) as calls:
         result = DockerLauncher().run(spec)
     assert result.timed_out is True
     assert result.exit_code == 137
-    assert "wall-clock budget" in result.stderr
-    assert "running exit=0" in result.stderr
-    kinds = [argv[1] for argv in _argvs(calls)]
-    assert kinds[0] == "run" and kinds[-1] == "rm", kinds  # no copy out, no container left
-    assert "cp" not in kinds[1:-1] or all(
-        argv[2].endswith(SANDBOX_READY_MARKER) for argv in _argvs(calls)[1:-1] if argv[1] == "cp"
-    )
-    assert _argvs(calls)[-1][:4] == ["docker", "rm", "--force", spec.container_name]
-
-
-def test_a_failed_start_never_touches_the_container_lifecycle(tmp_path: Path) -> None:
-    """`docker run -d` failing (bad image) returns the CLI error; no cp, no rm."""
-    output_dir = tmp_path / "output"
-    spec = _spec(tmp_path, output_dir)
-
-    def failed_start(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
-        return subprocess.CompletedProcess(argv, returncode=125, stdout="", stderr="manifest unknown")
-
-    with patch("rex_worker_runtime.launcher._run", side_effect=failed_start) as calls:
-        result = DockerLauncher().run(spec)
-    assert result.exit_code == 125
-    assert "manifest unknown" in result.stderr
-    assert _argvs(calls) == [spec.to_docker_args()]
-
-
-def test_hostile_job_ids_make_safe_container_names(tmp_path: Path) -> None:
-    output_dir = tmp_path / "output"
-    spec = _spec(tmp_path, output_dir, job_id="../../pwned $(rm -rf)")
-    with patch("rex_worker_runtime.launcher._run", side_effect=_ok_run) as calls:
-        DockerLauncher().run(spec)
-    run_argv = _argvs(calls)[0]
-    name = run_argv[run_argv.index("--name") + 1]
-    assert "/" not in name and "$" not in name and " " not in name, name
-    assert name.startswith("rex-sbx-")
-
-
-def test_the_ready_marker_never_reaches_the_host_output(tmp_path: Path) -> None:
-    """The wrapper's metadata stays out of the tool output the runtime consumes."""
-    output_dir = tmp_path / "output"
-    spec = _spec(tmp_path, output_dir)
-
-    def cp_writes_marker(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
-        if argv[1] == "cp" and argv[2].endswith("/."):
-            (output_dir / SANDBOX_READY_MARKER).write_text("", encoding="utf-8")
-            (output_dir / "result.json").write_text("{}", encoding="utf-8")
-        return _ok_run(argv)
-
-    with (
-        patch("rex_worker_runtime.launcher._run", side_effect=cp_writes_marker),
-        patch.object(launcher_module, "POLL_INTERVAL_SECONDS", 0),
-    ):
-        result = DockerLauncher().run(spec)
-    assert result.exit_code == 0
-    assert (output_dir / "result.json").exists()
-    assert not (output_dir / SANDBOX_READY_MARKER).exists(), "the marker is deleted after the copy"
-
-
-def test_the_spec_keeps_the_pinned_sandbox_user(tmp_path: Path) -> None:
-    """Issue #275, resolved differently: the sandbox user never needs host-side identity
-    — the launcher's directory is owner-only and the sandbox never writes it. The argv
-    therefore keeps the pinned non-root user, and no chown of the host directory happens."""
-    output_dir = tmp_path / "output"
-    spec = _spec(tmp_path, output_dir)
-    argv = spec.to_docker_args()
-    assert argv[argv.index("--user") + 1] == "65532:65532"
-    with patch("os.chown", side_effect=AssertionError("no chown")) as chown:
-        prepare_output_dir(output_dir)
-    assert chown.call_count == 0
-    assert os.stat(output_dir).st_uid == os.getuid(), "the runtime user owns the directory"
+    kinds = [call[0][0][1] for call in calls.call_args_list]
+    assert kinds == ["volume", "run", "volume"], kinds  # create, run (killed), rm
