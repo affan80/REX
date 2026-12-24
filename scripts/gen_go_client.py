@@ -243,9 +243,10 @@ def render(doc: dict) -> str:
         lines.extend(emit_fields(fields, "\t\t"))
         if header_params:
             lines.append("\t\theaders: map[string]string{")
-            max_key = max(len('"' + param + '"') for param in header_params)
+            # gofmt aligns VALUES; the colon sits directly on the (quoted) key.
+            max_key_col = max(len('"' + param + '":') for param in header_params)
             for param in header_params:
-                lines.append("\t\t\t" + ('"' + param + '"').ljust(max_key) + ": " + go_arg(param) + ",")
+                lines.append("\t\t\t" + ('"' + param + '":').ljust(max_key_col) + " " + go_arg(param) + ",")
             lines.append("\t\t},")
         lines.append("\t})")
         lines.append("}")

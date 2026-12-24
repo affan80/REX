@@ -90,7 +90,7 @@ func (c *Client) UploadArtifact(projectID string, body io.Reader, contentLength 
 		contentLength: contentLength,
 		headers: map[string]string{
 			"x-rex-artifact-id": artifactID,
-			"x-rex-filename"   : filename,
+			"x-rex-filename":    filename,
 		},
 	})
 }
