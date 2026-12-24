@@ -21,9 +21,7 @@ import urllib.parse
 import urllib.request
 from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
 
-from rex_service_kit.isolation import storage_key
 from rex_service_kit.storage import QUARANTINE_BUCKET
 
 _REGION = "us-east-1"
@@ -272,9 +270,4 @@ class S3Storage:
         return written
 
 
-def project_artifact_key(project_id: UUID, artifact_id: str) -> str:
-    """The canonical storage key for one artifact (rule 10: project-scoped prefix)."""
-    return storage_key(project_id, artifact_id)
-
-
-__all__ = ["S3Error", "S3Storage", "project_artifact_key"]
+__all__ = ["S3Error", "S3Storage"]

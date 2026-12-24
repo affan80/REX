@@ -32,10 +32,6 @@ OUTPUTS_BUCKET = "rex-outputs"
 PRESIGNED_URL_EXPIRY_SECONDS = 300
 
 
-class StorageError(Exception):
-    """Raised when a storage operation fails."""
-
-
 @dataclass(frozen=True)
 class ArtifactLocation:
     """Where an artifact is stored: bucket, key, and SHA-256."""
@@ -158,5 +154,4 @@ __all__ = [
     "ArtifactStore",
     "ObjectStorage",
     "PresignedURL",
-    "StorageError",
 ]

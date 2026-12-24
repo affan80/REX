@@ -24,7 +24,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from rex_contracts.events.event_envelope import EventEnvelope
-from rex_service_kit.broker import InMemoryBroker, Message
+from rex_service_kit.broker import DEAD_LETTER_SUBJECT_PREFIX, InMemoryBroker, Message
 from rex_service_kit.nats_broker import dead_letter_record
 
 REPO_BASE = Path(__file__).resolve().parents[2]
@@ -84,11 +84,38 @@ def test_the_in_memory_broker_mirrors_the_kernel_behavior() -> None:
     asyncio.run(broker.dead_letter(message, "handler failed"))
     assert broker._dead_letters, "the dead letter is recorded"
     recorded, error = broker._dead_letters[0]
-    assert recorded.subject.startswith("events.dead-letter.")
+    assert recorded.subject == f"{DEAD_LETTER_SUBJECT_PREFIX}{message.project_id}"
     assert b"attacker-controlled" not in recorded.payload
     parsed = json.loads(recorded.payload)
     assert parsed["payload_sha256"] == hashlib.sha256(message.payload).hexdigest()
     assert error == "handler failed"
+
+
+def test_both_brokers_compose_the_dead_letter_subject_from_one_shared_prefix() -> None:
+    """Issue #302: the subject is built from DEAD_LETTER_SUBJECT_PREFIX, not two literals."""
+    assert DEAD_LETTER_SUBJECT_PREFIX == "events.dead-letter."
+
+    import asyncio
+
+    from rex_service_kit.nats_broker import NatsBroker
+
+    published: list[tuple[str, bytes]] = []
+
+    class _FakeJs:
+        async def publish(self, subject: str, payload: bytes) -> None:
+            published.append((subject, payload))
+
+    broker = NatsBroker("nats://127.0.0.1:4222", "u", "p")
+    broker._js = _FakeJs()  # type: ignore[assignment]
+    message = _stored_message()
+    asyncio.run(broker._dead_letter(message))
+
+    assert published, "the NATS broker dead-lettered the failed message"
+    assert published[0][0] == f"{DEAD_LETTER_SUBJECT_PREFIX}{message.project_id}"
+    # and the in-memory side agrees with the same constant
+    memory = InMemoryBroker()
+    asyncio.run(memory.dead_letter(message, "x"))
+    assert memory._dead_letters[0][0].subject == published[0][0]
 
 
 # --- the NATS configs declare least-privilege service users ----------------------------------

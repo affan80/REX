@@ -42,7 +42,6 @@ from rex_scheduler.pipelines import (
 from rex_scheduler.scheduler import PERMIT_LIFETIME_SECONDS
 
 ARTIFACT_STORED_EVENT = "rex.artifact.stored.v1"
-EVIDENCE_RECORDED_EVENT = "rex.evidence.recorded.v1"
 
 # The sandbox argv registry (issue #268): the single source of truth mapping a
 # pipeline stage's tool to the command the sandbox runs. A pipeline stage whose
@@ -421,7 +420,6 @@ def _stage_argv(tool: str) -> list[str]:
 
 __all__ = [
     "ARTIFACT_STORED_EVENT",
-    "EVIDENCE_RECORDED_EVENT",
     "EvidenceRow",
     "JobOutcome",
     "SANDBOX_ARGV",

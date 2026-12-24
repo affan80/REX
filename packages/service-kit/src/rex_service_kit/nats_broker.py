@@ -28,11 +28,16 @@ from nats.js import JetStreamContext
 from nats.js.api import ConsumerConfig, StorageType, StreamConfig
 from rex_contracts.events.event_envelope import EventEnvelope
 
-from rex_service_kit.broker import Message, dead_letter_record, validate_envelope, validate_subject
+from rex_service_kit.broker import (
+    DEAD_LETTER_SUBJECT_PREFIX,
+    Message,
+    dead_letter_record,
+    validate_envelope,
+    validate_subject,
+)
 
 REX_STREAM = "REX"
 REX_STREAM_SUBJECTS = ["jobs.>", "events.>"]  # `>`: the kind is multi-part, `*` reaches one token only
-DEAD_LETTER_SUFFIX = ".dead-letter"
 
 
 class NatsBroker:
@@ -128,7 +133,7 @@ class NatsBroker:
             return
         try:
             await self._js.publish(
-                f"events.dead-letter.{message.project_id}",
+                f"{DEAD_LETTER_SUBJECT_PREFIX}{message.project_id}",
                 dead_letter_record(message, None),
             )
         except Exception:  # noqa: BLE001 - dead-lettering is best effort
@@ -165,4 +170,4 @@ def _matches(pattern: str, subject: str) -> bool:
     return len(pattern_parts) == len(subject_parts)
 
 
-__all__ = ["DEAD_LETTER_SUFFIX", "NatsBroker", "REX_STREAM"]
+__all__ = ["NatsBroker", "REX_STREAM"]
