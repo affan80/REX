@@ -118,7 +118,13 @@ class DockerLauncher:
         they are evidence, not decoration: a run that silently times out cannot be
         told apart from one the tool broke."""
         state = _run(
-            ["docker", "inspect", "--format", "{{.State.Status}} exit={{.State.ExitCode}} err={{.State.Error}}", spec.container_name],
+            [
+                "docker",
+                "inspect",
+                "--format",
+                "{{.State.Status}} exit={{.State.ExitCode}} err={{.State.Error}}",
+                spec.container_name,
+            ],
             30,
         )
         logs = _run(["docker", "logs", spec.container_name], 30)
