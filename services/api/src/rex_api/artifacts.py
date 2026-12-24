@@ -29,6 +29,7 @@ from rex_service_kit.audit import write_audit
 from rex_service_kit.broker import Message, Publisher
 from rex_service_kit.db import project_scope
 from rex_service_kit.ingestion import ArtifactConflictError, IngestionError, ingest_artifact
+from rex_service_kit.s3 import S3Error
 from rex_service_kit.telemetry import endpoint_from_env, new_span_id, new_trace_id, span
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -216,6 +217,18 @@ def artifacts_router(
                 upload_span["error"] = repr(exc)
                 await audit.write(project_id, "artifact.ingest", "failure", {"error": str(exc)})
                 return JSONResponse(status_code=409, content={"detail": str(exc)})
+            except S3Error as exc:
+                # Issue #274: an infrastructure failure is a 502 with the request id in
+                # the canonical envelope — not a 500 internal_error.
+                upload_span["error"] = repr(exc)
+                await audit.write(project_id, "artifact.ingest", "failure", {"error": "storage unavailable"})
+                raise ApiException(502, "storage_unavailable", "the artifact storage rejected the upload") from exc
+            except ValueError as exc:
+                # Issue #274: a malformed artifact id (traversal, empty/'.'/'..'
+                # segments) is the caller's fault — 422 invalid_request, not a 500.
+                upload_span["error"] = repr(exc)
+                await audit.write(project_id, "artifact.ingest", "failure", {"error": str(exc)})
+                raise ApiException(422, "invalid_request", str(exc)) from exc
 
             upload_span["attributes"]["rex.artifact.sha256"] = ingested.sha256
             envelope = EventEnvelope(

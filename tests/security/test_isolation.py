@@ -58,6 +58,30 @@ def test_storage_key_rejects_empty_key() -> None:
         storage_key(PROJECT_A, "")
 
 
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        "a/../b",  # traversal via a '..' segment
+        "../../../etc/passwd",
+        "./probe",  # a '.' segment (the assessment got this INTO S3)
+        "a/./b",
+        "a//b",  # an empty segment: distinct ids collide into one object key
+        "a/",  # trailing empty segment
+        "..",
+        "/absolute/path",
+    ],
+)
+def test_storage_key_rejects_ambiguous_or_hostile_segments(malformed: str) -> None:
+    """Issue #274: every segment of a storage key must be real text.
+
+    The assessment showed '..' probes surfacing as 500s (a hostile probe treated as a
+    server fault) and 'a//b' ACCEPTED with a double-slash key — two distinct artifact
+    ids colliding into one object. Empty, '.' and '..' segments are all refused now.
+    """
+    with pytest.raises(ValueError):
+        storage_key(PROJECT_A, malformed)
+
+
 def test_validate_storage_key_detects_cross_project_access() -> None:
     """A key from project B is rejected when checking against project A (rule 10)."""
     key_b = storage_key(PROJECT_B, "secret.bin")

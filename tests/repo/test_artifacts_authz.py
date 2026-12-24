@@ -172,6 +172,74 @@ def test_a_repeated_artifact_id_is_a_409_not_a_silent_overwrite() -> None:
     ]
 
 
+def test_a_malformed_artifact_id_is_a_422_not_a_500() -> None:
+    """Issue #274: a hostile '..' probe is a client error (422), not a server fault.
+
+    The assessment showed x-rex-artifact-id: a/../b surfacing as 500 internal_error
+    with an unhandled_error event every probe — a scriptable 500 storm.
+    """
+    client = _client(_FakeStorage(), RecordingAuthorizer(), RecordingAuditSink())
+    response = client.post(
+        f"/v1/projects/{PROJECT}/artifacts",
+        content=b"payload",
+        headers={"x-rex-artifact-id": "a/../b"},
+    )
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert body["code"] == "invalid_request"
+    assert "request_id" in body
+    assert response.headers.get("x-request-id")
+
+
+def test_a_double_slash_artifact_id_is_rejected() -> None:
+    """'a//b' must not produce an ambiguous double-slash object key (issue #274)."""
+    client = _client(_FakeStorage(), RecordingAuthorizer(), RecordingAuditSink())
+    response = client.post(
+        f"/v1/projects/{PROJECT}/artifacts",
+        content=b"payload",
+        headers={"x-rex-artifact-id": "a//b"},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "invalid_request"
+
+
+def test_a_dot_segment_artifact_id_is_rejected() -> None:
+    """'./probe' passed validation and reached S3 before the fix (issue #274)."""
+    client = _client(_FakeStorage(), RecordingAuthorizer(), RecordingAuditSink())
+    response = client.post(
+        f"/v1/projects/{PROJECT}/artifacts",
+        content=b"payload",
+        headers={"x-rex-artifact-id": "./probe"},
+    )
+    assert response.status_code == 422, response.text
+
+
+def test_a_storage_failure_is_a_502_with_the_request_id() -> None:
+    """Issue #274: S3 infrastructure errors are 502 bad gateway, not 500 internal_error."""
+    from rex_service_kit.s3 import S3Error
+
+    class _BrokenStorage:
+        async def stream_put(self, key: str, stream, expected_size: int) -> int:  # noqa: ARG002
+            raise S3Error("stream put: status 503 from the backend")
+
+        async def object_exists(self, bucket: str, key: str) -> bool:  # noqa: ARG002
+            return False
+
+    audit = RecordingAuditSink()
+    client = _client(_BrokenStorage(), RecordingAuthorizer(), audit)
+    response = client.post(
+        f"/v1/projects/{PROJECT}/artifacts",
+        content=b"payload",
+        headers={"x-rex-artifact-id": "art-s3"},
+    )
+    assert response.status_code == 502, response.text
+    body = response.json()
+    assert body["code"] == "storage_unavailable"
+    assert "request_id" in body
+    # The refusal is in the audit trail.
+    assert any(record[2] == "failure" for record in audit.records)
+
+
 def test_a_fresh_artifact_id_after_a_conflict_stores_normally() -> None:
     """The 409 is scoped to the reused id: a NEW id in the same project uploads fine."""
     storage = _FakeStorage()
