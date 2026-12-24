@@ -187,6 +187,9 @@ importers:
 
   apps/web:
     dependencies:
+      jose:
+        specifier: 6.3.1
+        version: 6.3.1
       next:
         specifier: 16.5.3
         version: 16.5.3(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -845,6 +848,9 @@ packages:
       picomatch:
         optional: true
 
+  jose@6.3.1:
+    resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
+
   js-yaml@4.3.2:
     resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
     hasBin: true
@@ -1342,6 +1348,8 @@ snapshots:
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
       picomatch: 4.0.7
+
+  jose@6.3.1: {}
 
   js-yaml@4.3.2:
     dependencies:

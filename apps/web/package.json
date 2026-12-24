@@ -15,17 +15,18 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "jose": "6.3.1",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "oxlint": "1.98.0",
-    "typescript": "7.1.2",
-    "@playwright/test": "1.66.1",
-    "playwright": "1.66.1"
+    "playwright": "1.66.1",
+    "typescript": "7.1.2"
   }
 }

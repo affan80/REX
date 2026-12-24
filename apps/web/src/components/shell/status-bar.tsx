@@ -1,16 +1,14 @@
-// Bottom status strip (issue #306). Only real, local facts: the web app
-// version and the honest session state. No fabricated service/health status —
-// the UI probes nothing yet, so it claims nothing.
+// Bottom status strip (issue #306). Presentational only: the note comes from
+// the server layout (which owns the session state — see #307). It renders
+// only real, local facts and never fabricated service/health status.
 
 import { version } from "../../../package.json";
 
-export function StatusBar() {
+export function StatusBar({ note }: { note: string }) {
   return (
     <footer className="shell__status" role="contentinfo">
-      <span>
-        REX web {version}
-      </span>
-      <span className="shell__status-note">No authenticated session — sign-in pending</span>
+      <span>REX web {version}</span>
+      <span className="shell__status-note">{note}</span>
     </footer>
   );
 }

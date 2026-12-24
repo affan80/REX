@@ -245,9 +245,12 @@ jobs:
       - name: Run the browser E2E against the built app
         shell: bash
         env:
-          REX_WEB_E2E_BASE_URL: http://127.0.0.1:3100
-          REX_OIDC_ISSUER: http://127.0.0.1:3100/oidc-fake
-          REX_OIDC_REDIRECT_URI: http://127.0.0.1:3100/api/auth/callback
+          REX_WEB_E2E_BASE_URL: http://localhost:3100
+          REX_OIDC_ISSUER: http://127.0.0.1:3101/oidc-fake
+          REX_OIDC_REDIRECT_URI: http://localhost:3100/api/auth/callback
+          # E2E-only fixture: seals the test session cookie (issue #307). It
+          # guards nothing outside the throwaway `next start` process.
+          REX_SESSION_SECRET: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
         run: |
           set -euo pipefail
           pnpm --filter @rex/web exec next start --port 3100 --hostname 127.0.0.1 &

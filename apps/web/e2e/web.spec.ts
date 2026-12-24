@@ -1,10 +1,26 @@
-// Browser E2E for the web app (issue #30). The app's home page renders and the sign-in link
-// navigates to the OIDC issuer's authorization endpoint with the right query shape. CI runs the
-// app with REX_OIDC_ISSUER pointed at a path of the app itself, so the redirect lands on a real
-// (404) page instead of a connection error and the URL is assertable without a Keycloak.
+// Browser E2E for the web app (issues #30, #307). The home page renders and the sign-in link
+// navigates to the OIDC issuer's authorization endpoint with the right query shape. The fake IdP
+// (fake-idp.ts) is a real HTTP server owned by the suite, so the full authorization-code + PKCE
+// flow runs against a key generated at test time — no Keycloak needed.
 import { expect, test } from "@playwright/test";
 
-const issuer = process.env.REX_OIDC_ISSUER || "http://127.0.0.1:3100/oidc-fake";
+import {
+  fakeIdpCaptured,
+  setFakeIdpMode,
+  startFakeIdp,
+  stopFakeIdp,
+} from "./fake-idp";
+
+// The fake IdP is a real HTTP server (see fake-idp.ts): the app talks to it
+// server-side for discovery, token exchange and JWKS, and the browser only
+// sees the authorization redirect. It lives for the whole suite.
+test.beforeAll(async () => {
+  await startFakeIdp();
+});
+
+test.afterAll(async () => {
+  await stopFakeIdp();
+});
 
 test("the home page renders the product and the sign-in link", async ({ page }) => {
   await page.goto("/");
@@ -12,16 +28,22 @@ test("the home page renders the product and the sign-in link", async ({ page }) 
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
 });
 
-test("sign in redirects to the identity provider's authorization endpoint", async ({ page }) => {
+test("sign in sends the ADR-0013 authorization parameters", async ({ page }) => {
+  // The 302 chain is too fast to catch mid-flight; assert on the request the
+  // fake IdP actually received for the authorization redirect.
   await page.goto("/");
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.waitForURL(new RegExp(`^${issuer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
-  const url = new URL(page.url());
-  expect(url.pathname).toContain("/protocol/openid-connect/auth");
-  expect(url.searchParams.get("client_id")).toBe("rex-web");
-  expect(url.searchParams.get("response_type")).toBe("code");
-  expect(url.searchParams.get("scope")).toContain("openid");
-  expect(url.searchParams.get("redirect_uri")).toBe(process.env.REX_OIDC_REDIRECT_URI);
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible(); // flow completed
+
+  const authQuery = fakeIdpCaptured().authQuery;
+  expect(authQuery.response_type).toBe("code");
+  expect(authQuery.client_id).toBe("rex-web");
+  expect(authQuery.scope).toContain("openid");
+  expect(authQuery.redirect_uri).toBe(process.env.REX_OIDC_REDIRECT_URI);
+  expect(authQuery.state).toBeTruthy();
+  expect(authQuery.nonce).toBeTruthy();
+  expect(authQuery.code_challenge).toBeTruthy();
+  expect(authQuery.code_challenge_method).toBe("S256");
 });
 
 // Theme foundation (issue #305): dark is the default, light is selectable and
@@ -120,4 +142,74 @@ test("narrow screens open navigation as a drawer", async ({ page }) => {
   await expect
     .poll(async () => (await page.locator(".shell__sidebar").boundingBox())?.x ?? 0)
     .toBeLessThan(0);
+});
+
+// Authentication flow (issue #307): the session boundary, the state binding,
+// login cancellation, and sign-out — exercised against the test-owned IdP.
+test("workspace routes redirect unauthenticated requests into the login flow", async ({ request }) => {
+  const response = await request.get("/overview", { maxRedirects: 0 });
+  expect(response.status()).toBe(307);
+  const location = response.headers()["location"];
+  expect(location).toContain("/api/auth/login");
+  expect(location).toContain("next=%2Foverview");
+});
+
+test("an unreachable identity provider fails closed", async ({ page }) => {
+  setFakeIdpMode("fail-discovery");
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/auth\/cancelled\?reason=unavailable/);
+  await expect(page.getByText("Authentication is temporarily unavailable")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Primary" })).toHaveCount(0);
+});
+
+test("sign-in completes through the identity provider and opens the workspace", async ({ page }) => {
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/overview$/);
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+
+  // The code exchange carried the real PKCE verifier (43+ chars).
+  expect(fakeIdpCaptured().verifier.length).toBeGreaterThanOrEqual(43);
+
+  // The session cookie is HttpOnly and Lax; no token material in storage.
+  const cookies = await page.context().cookies();
+  const session = cookies.find((cookie) => cookie.name === "rex.session");
+  expect(session).toBeTruthy();
+  expect(session?.httpOnly).toBe(true);
+  expect(session?.sameSite.toLowerCase()).toBe("lax");
+  const storage = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+  expect(storage).not.toContain("token");
+  expect(storage).not.toContain("e2e-access-token");
+  expect(storage).not.toContain("eyJ"); // no JWT-looking value
+});
+
+test("a forged state is rejected without a session", async ({ page }) => {
+  setFakeIdpMode("tamper-state");
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/auth\/cancelled\?reason=state/);
+  await expect(page.getByText("We could not verify that this response belongs to the sign-in")).toBeVisible();
+  const cookies = await page.context().cookies();
+  expect(cookies.find((cookie) => cookie.name === "rex.session")).toBeUndefined();
+});
+
+test("login cancellation lands on the cancelled page without a session", async ({ page }) => {
+  setFakeIdpMode("deny");
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/auth\/cancelled\?reason=denied/);
+  await expect(page.getByText("You cancelled sign-in")).toBeVisible();
+  const cookies = await page.context().cookies();
+  expect(cookies.find((cookie) => cookie.name === "rex.session")).toBeUndefined();
+});
+
+test("sign out clears the session and closes the workspace again", async ({ page, request }) => {
+  await page.goto("/overview");
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+
+  // The workspace is closed again: cookie-less requests restart the flow.
+  const response = await request.get("/overview", { maxRedirects: 0 });
+  expect(response.status()).toBe(307);
+  expect(response.headers()["location"]).toContain("/api/auth/login");
 });

@@ -1,8 +1,11 @@
 # REX frontend capability matrix
 
 Status: verified baseline for the frontend backlog (#323), produced by the audit in #304 on branch `dev`.
-Every claim below was checked against the cited source file; nothing is assumed. The matrix is a snapshot of
-API v1.2.0 and web app 0.1.0 — re-verify against the cited files before building on any row.
+Later UI work updates specific sections with pointers rather than rewriting history; authentication,
+for example, moved from §5's "no session" state to the implemented flow in
+[`auth-flow.md`](auth-flow.md) (#307). Every claim below was checked against the cited source file;
+nothing is assumed. The matrix is a snapshot of API v1.2.0 and web app 0.1.0 — re-verify against the
+cited files before building on any row.
 
 ## 1. Existing frontend baseline
 
@@ -88,6 +91,11 @@ backend contract lands (searched: `services/api/src/rex_api/` routes and
 | Whoami / session / profile | **No route** (identity #3 / ADR-0013 decides the provider; the API has no session introspection) |
 
 ## 5. Authentication / session findings
+
+> **Update (#307):** the browser flow described here is now implemented — Authorization Code + PKCE,
+> state/nonce binding, JWE session cookie, server-side workspace protection and sign-out. See
+> [`auth-flow.md`](auth-flow.md) for the authoritative description; what follows is the
+> pre-implementation baseline. The API-side findings below remain true.
 
 - **Browser side:** only the redirect exists. `/api/auth/login` builds the Keycloak authorization URL from
   `REX_OIDC_ISSUER`, `REX_OIDC_CLIENT_ID`, `REX_OIDC_REDIRECT_URI` (defaults for local dev) and redirects
