@@ -24,9 +24,25 @@ TARGET = Path("docs") / "api" / "openapi.json"
 def render() -> str:
     from rex_api.app import create_api
     from rex_api.settings import ApiSettings
+    from rex_service_kit.broker import Message
 
     # Explicit values win over any REX_* variable in the environment, so the output never depends on it.
-    app = create_api(ApiSettings(environment="test", postgres_host="127.0.0.1", postgres_port=5432))
+    # The artifacts router only mounts when broker AND storage are wired (issue #269):
+    # the contract must document the real route set, so generation passes inert stubs —
+    # handlers never execute during app.openapi(), only their signatures are inspected.
+
+    class _ContractBroker:
+        async def publish(self, message: Message) -> None:  # pragma: no cover - never called
+            raise AssertionError("the contract broker must never publish")
+
+    class _ContractStorage:
+        pass
+
+    app = create_api(
+        ApiSettings(environment="test", postgres_host="127.0.0.1", postgres_port=5432),
+        broker=_ContractBroker(),
+        storage=_ContractStorage(),
+    )
     return json.dumps(app.openapi(), indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 

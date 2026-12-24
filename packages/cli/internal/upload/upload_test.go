@@ -1,9 +1,17 @@
 package upload
 
 import (
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/affan80/rex/packages/cli/internal/client"
 )
 
 func TestHashFileComputesSHA256(t *testing.T) {
@@ -63,5 +71,82 @@ func TestHashFileFailsOnMissingFile(t *testing.T) {
 	_, err := HashFile("/nonexistent/path/file.bin")
 	if err == nil {
 		t.Error("expected error for missing file")
+	}
+}
+
+func TestStreamPostsToThePublishedRoute(t *testing.T) {
+	// Issue #269: the upload must go to POST /v1/projects/{project_id}/artifacts
+	// with the identity headers — not the dead PUT /v1/artifacts the CLI shipped.
+	var gotMethod, gotPath, gotArtifactID, gotFilename, gotAuth, gotContentType string
+	var gotBody []byte
+	var gotStatus int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath, gotStatus = r.Method, r.URL.Path, 0
+		gotArtifactID = r.Header.Get("x-rex-artifact-id")
+		gotFilename = r.Header.Get("x-rex-filename")
+		gotAuth = r.Header.Get("Authorization")
+		gotContentType = r.Header.Get("Content-Type")
+		gotBody, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		sha := sha256.Sum256([]byte("hello rex"))
+		_, _ = fmt.Fprintf(w, `{"artifact_id":"probe","project_id":"p","sha256":"%x","size":9,"storage_key":"k"}`, sha)
+	}))
+	defer server.Close()
+
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "sample.bin")
+	if err := os.WriteFile(path, []byte("hello rex"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	apiClient := client.New(server.URL, "secret-token")
+	result, err := Stream(apiClient, "11111111-1111-4111-8111-111111111111", "probe", "sample.bin", path)
+	if err != nil {
+		t.Fatalf("Stream failed: %v", err)
+	}
+
+	if gotMethod != "POST" || gotPath != "/v1/projects/11111111-1111-4111-8111-111111111111/artifacts" {
+		t.Errorf("wrong request: %s %s (want POST /v1/projects/{id}/artifacts)", gotMethod, gotPath)
+	}
+	if gotArtifactID != "probe" || gotFilename != "sample.bin" {
+		t.Errorf("identity headers missing: artifact-id=%q filename=%q", gotArtifactID, gotFilename)
+	}
+	if gotAuth != "Bearer secret-token" {
+		t.Errorf("bearer token missing: %q", gotAuth)
+	}
+	if gotContentType != "application/octet-stream" {
+		t.Errorf("content type: %q (want application/octet-stream)", gotContentType)
+	}
+	if string(gotBody) != "hello rex" {
+		t.Errorf("body: %q (want the file bytes)", gotBody)
+	}
+	local, _ := HashFile(path)
+	if result.SHA256 != local || result.ServerSHA256 != local {
+		t.Errorf("hash mismatch: local=%s streamed=%s server=%s", local, result.SHA256, result.ServerSHA256)
+	}
+}
+
+func TestStreamSurfacesAPIErrors(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":"forbidden","message":"no"}`))
+	}))
+	defer server.Close()
+
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "sample.bin")
+	if err := os.WriteFile(path, []byte("hello rex"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	apiClient := client.New(server.URL, "secret-token")
+	_, err := Stream(apiClient, "11111111-1111-4111-8111-111111111111", "probe", "sample.bin", path)
+	if err == nil {
+		t.Fatal("expected the 403 to surface as an error")
+	}
+	if !strings.Contains(err.Error(), "403") || !strings.Contains(err.Error(), "forbidden") {
+		t.Errorf("error should carry the status and the API's body: %v", err)
 	}
 }

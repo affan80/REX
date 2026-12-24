@@ -15,12 +15,12 @@ import asyncio
 import json
 import uuid
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Annotated, Protocol
 from uuid import UUID
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from rex_contracts.events.event_envelope import EventEnvelope
@@ -145,8 +145,27 @@ def artifacts_router(
         response_model=ArtifactUploaded,
         name="upload_artifact",
         summary="Upload an artifact (streamed, 2 GB cap, SHA-256 on the stream)",
+        # The body is streamed raw (request.stream()), so FastAPI cannot infer it:
+        # declare the octet-stream body in the contract explicitly (issue #269) —
+        # the generated CLI client and every SDK build requests from this document.
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+                },
+            }
+        },
     )
-    async def upload_artifact(project_id: UUID, request: Request) -> object:
+    async def upload_artifact(
+        project_id: UUID,
+        request: Request,
+        # The artifact identity headers are part of the published contract (issue #269):
+        # declaring them as parameters puts them in the OpenAPI document the CLI and SDKs
+        # are generated from, instead of an invisible request.headers.get() read.
+        x_rex_artifact_id: Annotated[str | None, Header(alias="x-rex-artifact-id")] = None,
+        x_rex_filename: Annotated[str | None, Header(alias="x-rex-filename")] = None,
+    ) -> object:
         try:
             await authorizer.authorize(request, project_id, "artifact.ingest")
         except ApiException as exc:
@@ -154,10 +173,10 @@ def artifacts_router(
             # request is still refused (B1-5) - the exception below propagates.
             await audit.write(project_id, "artifact.ingest", "deny", {"status": exc.status_code})
             raise
-        artifact_id = request.headers.get("x-rex-artifact-id") or request.query_params.get("artifact_id")
+        artifact_id = x_rex_artifact_id or request.query_params.get("artifact_id")
         if not artifact_id:
             return JSONResponse(status_code=400, content={"detail": "the x-rex-artifact-id header is required"})
-        declared_filename = request.headers.get("x-rex-filename", "artifact")
+        declared_filename = x_rex_filename or "artifact"
 
         # Spool the body once (bounded memory), then hand a re-iterable view to ingestion:
         # one pass hashes it (rule 4), the second uploads it to object storage.

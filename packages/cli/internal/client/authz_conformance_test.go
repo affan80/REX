@@ -80,7 +80,7 @@ func TestAuthzConformance(t *testing.T) {
 	if note.Body != "go-conformance" || note.ProjectID != projectA {
 		t.Fatalf("unexpected note: %+v", note)
 	}
-	fetched, err := client.GetNote(projectA, note.ID)
+	fetched, err := client.ReadNote(projectA, note.ID)
 	if err != nil {
 		t.Fatalf("read note request failed: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestAuthzConformance(t *testing.T) {
 	if err := json.Unmarshal(fetched, &again); err != nil || again.ID != note.ID {
 		t.Fatalf("read back: %v (%s)", err, fetched)
 	}
-	listed, err := client.ListNotes(projectA)
+	listed, err := client.ListNote(projectA, "", "")
 	if err != nil {
 		t.Fatalf("list notes request failed: %v", err)
 	}
