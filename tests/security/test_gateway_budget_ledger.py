@@ -12,10 +12,10 @@ from __future__ import annotations
 from uuid import UUID
 
 import pytest
-from rex_shared_config.budgets import InMemoryBudgetLedger, SqliteBudgetLedger
 from rex_service_kit.gateway import EgressRequest, EgressRule, SecurityGateway
 from rex_service_kit.permits import generate_signing_key, public_key_to_verifier_key
 from rex_service_kit.target_scope import TargetScopeClaims, issue_target_scope
+from rex_shared_config.budgets import InMemoryBudgetLedger, SqliteBudgetLedger
 
 PROJECT_A = UUID("00000000-0000-4000-8000-00000000000a")
 SCOPE_JTI = UUID("00000000-0000-4000-8000-000000005c0e")

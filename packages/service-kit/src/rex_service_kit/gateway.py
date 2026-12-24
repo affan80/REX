@@ -29,6 +29,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from rex_shared_config.budgets import BudgetLedger, InMemoryBudgetLedger
+
 from rex_service_kit.permits import VerifierKey
 from rex_service_kit.target_scope import PROTOCOLS, TargetScopeClaims, TargetScopeError, verify_target_scope
 
