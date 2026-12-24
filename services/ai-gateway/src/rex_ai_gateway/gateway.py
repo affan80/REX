@@ -14,8 +14,9 @@ are the only path. No direct model calls bypass the gateway.
 from __future__ import annotations
 
 import hashlib
-import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -25,6 +26,7 @@ from rex_shared_config.ai_redaction import (
     redact_for_ai,
     should_send,
 )
+from rex_shared_config.budgets import BudgetLedger, InMemoryBudgetLedger
 
 
 class AIGatewayError(Exception):
@@ -65,27 +67,18 @@ class AIProvider(Protocol):
         ...
 
 
-@dataclass
+@dataclass(frozen=True)
 class ProjectBudget:
-    """Per-project token budget (acceptance criterion 5)."""
+    """Per-project token budget *configuration* (acceptance criterion 5).
+
+    The spend state itself lives in the gateway's ``BudgetLedger``
+    (issue #255): keyed by ``(project, UTC day)`` with an atomic increment
+    before the provider call, so budgets survive restarts and aggregate
+    across replicas that share the same store.
+    """
 
     project_id: UUID
     max_tokens_per_day: int = 100000
-    tokens_used_today: int = 0
-    last_reset: float = field(default_factory=time.time)
-
-    def can_spend(self, tokens: int) -> bool:
-        """Check if the project can spend this many tokens."""
-        now = time.time()
-        # Reset daily (86400 seconds)
-        if now - self.last_reset > 86400:
-            self.tokens_used_today = 0
-            self.last_reset = now
-        return self.tokens_used_today + tokens <= self.max_tokens_per_day
-
-    def spend(self, tokens: int) -> None:
-        """Record token usage."""
-        self.tokens_used_today += tokens
 
 
 class AIGateway:
@@ -99,9 +92,26 @@ class AIGateway:
     - Per-project context, no shared memory (ADR-0012 condition 7)
     """
 
-    def __init__(self, provider: AIProvider) -> None:
+    def __init__(
+        self,
+        provider: AIProvider,
+        *,
+        token_ledger: BudgetLedger | None = None,
+        budgets: dict[UUID, ProjectBudget] | None = None,
+        _today: Callable[[], datetime] | None = None,
+    ) -> None:
         self._provider = provider
-        self._budgets: dict[UUID, ProjectBudget] = {}
+        # Spend state lives in a shared atomic ledger (issue #255): keyed by
+        # (project, UTC day), charged atomically BEFORE the provider call.
+        # The default is in-memory — behavior-compatible for a standalone
+        # gateway — but production deployments MUST pass a durable shared
+        # ledger (e.g. SqliteBudgetLedger on shared storage): per-process
+        # ledgers reset on restart and N replicas each enforce their own
+        # budget, exactly the defect this closes.
+        self._token_ledger: BudgetLedger = token_ledger if token_ledger is not None else InMemoryBudgetLedger()
+        self._budgets: dict[UUID, ProjectBudget] = dict(budgets) if budgets else {}
+        self._default_budget = ProjectBudget(project_id=UUID(int=0))
+        self._today = _today if _today is not None else (lambda: datetime.now(UTC))
 
     async def send(
         self,
@@ -163,12 +173,20 @@ class AIGateway:
         prompt_text = str(redacted_messages)
         redacted_hash = hashlib.sha256(prompt_text.encode()).hexdigest()[:16]
 
-        # Step 3: Check per-project budget (acceptance criterion 5)
-        budget = self._budgets.setdefault(project_id, ProjectBudget(project_id=project_id))
-        if not budget.can_spend(max_tokens):
+        # Step 3: check the per-project budget (acceptance criterion 5) and
+        # reserve max_tokens atomically BEFORE the provider call (issue #255).
+        # The reservation bounds what the call can spend; after the response
+        # the reservation is reconciled to the actual usage (refund the unused
+        # part; record any overage — the response already happened, so the
+        # trail must reflect reality, and the next call sees the exhausted
+        # budget). On provider failure the reservation is fully refunded.
+        ledger_key = self._ledger_key(project_id)
+        limit = self._limit_for(project_id)
+        charge = self._token_ledger.try_charge(ledger_key, max_tokens, limit)
+        if not charge.allowed:
             raise AIGatewayError(
                 f"AI call refused: project {project_id} budget exceeded "
-                f"({budget.tokens_used_today}/{budget.max_tokens_per_day} tokens used today)"
+                f"({self._token_ledger.used(ledger_key)}/{limit} tokens used today)"
             )
 
         # Step 4: Build the request and send to the provider
@@ -182,12 +200,36 @@ class AIGateway:
             classifications=classifications,
         )
 
-        response = await self._provider.complete(request)
+        try:
+            response = await self._provider.complete(request)
+        except BaseException:
+            self._token_ledger.refund(ledger_key, max_tokens)
+            raise
 
-        # Step 5: Record token usage
-        budget.spend(response.prompt_tokens + response.completion_tokens)
+        # Step 5: reconcile the reservation to the actual usage
+        actual = response.prompt_tokens + response.completion_tokens
+        if actual < max_tokens:
+            self._token_ledger.refund(ledger_key, max_tokens - actual)
+        elif actual > max_tokens:
+            # Overage beyond the reservation is recorded so the ledger total
+            # matches reality; the day limit check on the NEXT call sees it.
+            self._token_ledger.try_charge(ledger_key, actual - max_tokens, 10**18)
 
         return response
+
+    def _ledger_key(self, project_id: UUID) -> str:
+        """The ledger key: one fixed UTC-day window per project (issue #255).
+
+        A fixed day replaces the old per-project sliding 86400 s window:
+        the day boundary is auditable, identical on every replica, and does
+        not drift with process start time.
+        """
+        day = self._today().astimezone(UTC).strftime("%Y%m%d")
+        return f"project:{project_id}:{day}"
+
+    def _limit_for(self, project_id: UUID) -> int:
+        budget = self._budgets.get(project_id, self._default_budget)
+        return budget.max_tokens_per_day
 
 
 __all__ = [
