@@ -189,7 +189,7 @@ class TestBenignRun:
         (output_dir / "runtime-marker.json").write_text("runtime data")  # pre-placed: the tmpfs hides it
         code = (
             "import json, os; "
-            "Path('/rex/output/sandbox.json').write_text(json.dumps({'hidden': "
+            "open('/rex/output/sandbox.json', 'w').write(json.dumps({'hidden': "
             "not os.path.exists('/rex/output/runtime-marker.json')}))"
         )
         spec = build_spec(

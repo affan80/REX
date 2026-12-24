@@ -24,7 +24,11 @@ from rex_worker_runtime.sandbox import (
     ALLOWED_ENV_KEYS,
     SANDBOX_INPUT_MOUNT,
     SANDBOX_OUTPUT_MOUNT,
+    SANDBOX_READY_MARKER,
+    SANDBOX_STOP_MARKER,
     SANDBOX_USER,
+    SANDBOX_WRAPPER_ARG0,
+    SANDBOX_WRAPPER_SH,
     SandboxLimits,
     SandboxSpec,
     build_spec,
@@ -106,14 +110,30 @@ def test_output_tmpfs_is_noexec_nosuid_and_restricted() -> None:
     assert any(option.startswith("size=") for option in options), "the output must be size-capped"
 
 
-def test_the_container_is_named_not_auto_removed() -> None:
-    """Issues #257/#275: the launcher persists the output with ``docker cp`` and cleans
-    the container up itself, so the run needs ``--name <spec.container_name>`` and must
-    NOT use ``--rm`` (the container must survive its own exit for the copy)."""
+def test_the_container_is_detached_and_named_not_auto_removed() -> None:
+    """Issues #257/#275: the output tmpfs dies with the container's mount namespace, so
+    the launcher copies the output out of the RUNNING container: the run is detached and
+    named, never --rm (the wrapper holds it open until the stop marker arrives)."""
     spec = make_spec()
     argv = spec.to_docker_args()
-    assert "--rm" not in argv, "--rm would delete the container before the output is copied out"
+    assert "--detach" in argv
+    assert "--rm" not in argv, "--rm would destroy the tmpfs before the output is copied out"
     assert argv[argv.index("--name") + 1] == spec.container_name
+
+
+def test_the_tool_runs_under_the_persistence_wrapper() -> None:
+    """The wrapper runs the tool argv ("$@"), drops the ready marker into the live
+    tmpfs, waits for the launcher's stop marker, and exits with the tool's code."""
+    spec = make_spec(argv=["python", "-m", "rex_analysis_worker"])
+    argv = spec.to_docker_args()
+    entry = argv.index("--entrypoint")
+    assert argv[entry + 1] == "/bin/sh"
+    image_index = argv.index("ghcr.io/affan80/rex-analysis-worker:dev")
+    assert argv[image_index + 1 : image_index + 3] == ["-c", SANDBOX_WRAPPER_SH]
+    assert argv[image_index + 3] == SANDBOX_WRAPPER_ARG0
+    assert argv[image_index + 4 :] == ["python", "-m", "rex_analysis_worker"]
+    assert "rex-sh" in SANDBOX_WRAPPER_SH or SANDBOX_WRAPPER_ARG0 == "rex-sh"
+    assert SANDBOX_READY_MARKER in SANDBOX_WRAPPER_SH and SANDBOX_STOP_MARKER in SANDBOX_WRAPPER_SH
 
 
 def test_container_names_are_safe_and_unique() -> None:
@@ -165,8 +185,11 @@ def test_limits_propagate() -> None:
 
 def test_image_and_argv_come_last() -> None:
     argv = make_spec().to_docker_args()
-    assert argv[-4:] == [
+    assert argv[-7:] == [
         "ghcr.io/affan80/rex-analysis-worker:dev",
+        "-c",
+        SANDBOX_WRAPPER_SH,
+        SANDBOX_WRAPPER_ARG0,
         "python",
         "-m",
         "rex_analysis_worker",

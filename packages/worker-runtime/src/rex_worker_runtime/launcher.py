@@ -1,26 +1,38 @@
 """Sandbox launchers (issue #54): the real Docker one, and a fake for tests.
 
 The output story (issues #257/#275): the sandbox writes its output into an in-container
-tmpfs (``noexec``/``nosuid``, size-capped — see :mod:`rex_worker_runtime.sandbox`), and
-``DockerLauncher`` persists that tmpfs to the host output directory with ``docker cp``
-after the container exits. The sandbox never touches the host filesystem: the host
-directory is owner-only (0o700) and the only identity that writes it is the runtime that
-launches the container. That closes #275's cross-job ``result.json`` tampering (there is
-no bind mount to tamper through) and #257's exec surface (docker's ``-v`` syntax cannot
-express ``noexec``/``nosuid``; a tmpfs can).
+tmpfs (``noexec``/``nosuid``, size-capped — see :mod:`rex_worker_runtime.sandbox`). A
+tmpfs dies with the container's mount namespace, so the launcher runs the container
+DETACHED under the persistence wrapper shell and, once the tool has finished (the ready
+marker appears in the live tmpfs), copies the output OUT of the running container with
+``docker cp``, releases the container with a stop marker, reads the tool's exit code and
+streams via ``docker wait``/``docker logs``, and removes the container.
+
+The sandbox never touches the host filesystem: the host output directory is owner-only
+(0o700) and the only identity that writes it is the runtime that runs ``docker cp``.
+That closes #275's cross-job ``result.json`` tampering (there is no bind mount to tamper
+through) and #257's exec surface (docker's ``-v`` syntax cannot express
+``noexec``/``nosuid``; a tmpfs can).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
-from dataclasses import dataclass, replace
+import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from rex_worker_runtime.sandbox import SANDBOX_OUTPUT_MOUNT, SandboxSpec
+from rex_worker_runtime.sandbox import (
+    SANDBOX_OUTPUT_MOUNT,
+    SANDBOX_READY_MARKER,
+    SANDBOX_STOP_MARKER,
+    SandboxSpec,
+)
 
 
 @dataclass(frozen=True)
@@ -58,56 +70,79 @@ def prepare_output_dir(output_dir: Path) -> None:
     output_dir.chmod(0o700)
 
 
+def _run(argv: list[str], timeout: int) -> subprocess.CompletedProcess:
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+
+
 class DockerLauncher:
     """Launches the sandbox with the real Docker CLI.
 
     The argv comes from ``spec.to_docker_args()`` — the launcher adds nothing, so the
-    hardening cannot be weakened here. The container runs named (no ``--rm``); after it
-    exits, the launcher copies the output tmpfs out and removes the container, in that
-    order, so a crash never leaves the run's evidence stranded. The wall-clock limit is
-    enforced by ``subprocess.run(timeout=...)``: a timed-out run is killed, whatever was
-    written before the kill is still persisted, and the container is cleaned up.
+    hardening cannot be weakened here. The container runs detached under the persistence
+    wrapper (see :mod:`rex_worker_runtime.sandbox`); the wall-clock limit is enforced on
+    the wait for the ready marker: a timed-out run is killed, reported as ``timed_out``,
+    never retried (MaxDeliver=1 semantics, #53), and its container is always removed.
     """
 
     def run(self, spec: SandboxSpec) -> SandboxResult:
-        """Launch the sandbox, persist its output, remove the container."""
+        """Launch the sandbox, persist its output, release the container, clean up."""
         prepare_output_dir(spec.output_dir)
+        started = _run(spec.to_docker_args(), spec.limits.time_seconds)
+        if started.returncode != 0:
+            # The container never started (bad image, bad reference): nothing to persist.
+            return SandboxResult(exit_code=started.returncode, stdout="", stderr=started.stderr)
         try:
-            done = subprocess.run(
-                spec.to_docker_args(),
-                capture_output=True,
-                text=True,
-                timeout=spec.limits.time_seconds,
-                check=False,
+            # Block until the tool exits and the wrapper drops the ready marker into the
+            # live tmpfs — the wall-clock cap for the whole run is enforced here.
+            _run(
+                [
+                    "docker",
+                    "exec",
+                    spec.container_name,
+                    "sh",
+                    "-c",
+                    f"while [ ! -e {SANDBOX_OUTPUT_MOUNT}/{SANDBOX_READY_MARKER} ]; do sleep 0.05; done",
+                ],
+                spec.limits.time_seconds,
             )
-            result = SandboxResult(exit_code=done.returncode, stdout=done.stdout, stderr=done.stderr)
-        except subprocess.TimeoutExpired as exc:
-            stdout = exc.stdout or ""
-            if isinstance(stdout, bytes):  # defensive: the timeout path has used both
-                stdout = stdout.decode("utf-8", errors="replace")
-            result = SandboxResult(exit_code=137, stdout=stdout, stderr=str(exc.stderr or "timed out"), timed_out=True)
-        failure = _persist_output(spec)
-        if failure:
-            result = replace(result, stderr=f"{result.stderr}\n{failure}".strip())
-        subprocess.run(
-            ["docker", "rm", "--force", spec.container_name], capture_output=True, text=True, timeout=30, check=False
-        )
+            result = self._collect(spec)
+        except subprocess.TimeoutExpired:
+            result = SandboxResult(exit_code=137, stdout="", stderr="timed out", timed_out=True)
+        finally:
+            _run(["docker", "rm", "--force", spec.container_name], 30)
         return result
 
-
-def _persist_output(spec: SandboxSpec) -> str | None:
-    """Copy the output tmpfs out of the (exited or killed) container. Returns a note for
-    the result's stderr when the output could not be persisted, ``None`` otherwise."""
-    done = subprocess.run(
-        ["docker", "cp", f"{spec.container_name}:{SANDBOX_OUTPUT_MOUNT}/.", str(spec.output_dir)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if done.returncode == 0:
-        return None
-    return f"rex: failed to persist the sandbox output: {done.stderr.strip()}"
+    def _collect(self, spec: SandboxSpec) -> SandboxResult:
+        """Copy the output out of the RUNNING container, release it, read the result."""
+        persisted = _run(["docker", "cp", f"{spec.container_name}:{SANDBOX_OUTPUT_MOUNT}/.", str(spec.output_dir)], 120)
+        note = None
+        if persisted.returncode != 0:
+            note = f"rex: failed to persist the sandbox output: {persisted.stderr.strip()}"
+        # The ready marker is runtime metadata, never tool output.
+        (spec.output_dir / SANDBOX_READY_MARKER).unlink(missing_ok=True)
+        # Release the container: the wrapper exits with the tool's exit code.
+        fd, stop_path = tempfile.mkstemp(prefix="rex-stop-")
+        os.close(fd)
+        stop_file = Path(stop_path)
+        try:
+            released = _run(
+                ["docker", "cp", str(stop_file), f"{spec.container_name}:{SANDBOX_OUTPUT_MOUNT}/{SANDBOX_STOP_MARKER}"],
+                30,
+            )
+            if released.returncode != 0 and note is None:
+                note = f"rex: failed to release the sandbox container: {released.stderr.strip()}"
+        finally:
+            stop_file.unlink(missing_ok=True)
+        waited = _run(["docker", "wait", spec.container_name], 60)
+        try:
+            exit_code = int((waited.stdout or "").strip())
+        except ValueError:
+            exit_code = 137  # the wait itself failed: the container was killed, not exited
+        logs = _run(["docker", "logs", spec.container_name], 30)
+        stderr = logs.stderr
+        if note:
+            stderr = f"{stderr}\n{note}".strip()
+        return SandboxResult(exit_code=exit_code, stdout=logs.stdout, stderr=stderr)
 
 
 class FakeLauncher:

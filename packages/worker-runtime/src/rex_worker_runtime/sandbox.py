@@ -12,9 +12,11 @@ to do is written down here as data, so the same argv is built in CI and on PC 2:
 - the output directory (issues #257/#275) is a **tmpfs** — ``noexec``/``nosuid`` are
   kernel-enforced and it is owned by the pinned sandbox user. It is deliberately not a
   host bind: docker's ``-v`` mode syntax cannot carry ``noexec``/``nosuid``, so a bind
-  would be an exec-capable surface. The launcher persists the tmpfs to the host with
-  ``docker cp`` after the container exits; the container therefore runs ``--named``
-  instead of ``--rm``.
+  would be an exec-capable surface. A tmpfs dies with the container's mount namespace,
+  so the container runs DETACHED under a wrapper shell (SANDBOX_WRAPPER_SH) that drops a
+  ready marker into the live tmpfs and waits for a stop marker; the launcher copies the
+  output out of the RUNNING container, then releases it and reads the tool's exit code
+  and streams.
 - ``--cap-drop ALL`` and ``no-new-privileges`` — no capabilities, no way to gain any.
 - a fixed non-root user (65532) — the runtime user inside the image is irrelevant.
 - ``--pids-limit``, ``--memory``, ``--cpus`` and a wall-clock timeout — resource
@@ -37,6 +39,17 @@ SANDBOX_GID = 65532
 SANDBOX_INPUT_MOUNT = "/rex/input"  # the staged artifact, read-only
 SANDBOX_OUTPUT_MOUNT = "/rex/output"  # the per-run writable output tmpfs (issues #257/#275)
 CONTAINER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
+# The persistence protocol (issues #257/#275): the output lives in an in-container tmpfs,
+# which is destroyed when the container's mount namespace dies. The launcher therefore
+# runs the container DETACHED, wraps the tool argv in a shell that (a) runs the tool, (b)
+# drops a ready marker into the live tmpfs so the launcher can copy the output OUT of the
+# running container, and (c) waits for a stop marker (the launcher copies it IN) before
+# exiting with the tool's exit code. The markers are runtime metadata, never tool output.
+SANDBOX_READY_MARKER = ".rex-ready"  # dropped into the output tmpfs after the tool exits
+SANDBOX_STOP_MARKER = ".rex-stop"  # copied in by the launcher to release the container
+SANDBOX_WRAPPER_SH = f'"$@"; code=$?; : > {SANDBOX_OUTPUT_MOUNT}/{SANDBOX_READY_MARKER}; '
+SANDBOX_WRAPPER_SH += f"while [ ! -e {SANDBOX_OUTPUT_MOUNT}/{SANDBOX_STOP_MARKER} ]; do sleep 0.05; done; exit $code"
+SANDBOX_WRAPPER_ARG0 = "rex-sh"  # $0 for the wrapper shell; the tool argv follows as "$@"
 ALLOWED_ENV_KEYS = frozenset(
     {"REX_JOB_ID", "REX_PROJECT_ID", "REX_ARTIFACT_SHA256", "REX_SANDBOX_INPUT", "REX_SANDBOX_OUTPUT"}
 )
@@ -100,13 +113,16 @@ class SandboxSpec:
     def to_docker_args(self) -> list[str]:
         """The full ``docker run`` argv for this spec — hardened, immutable, testable.
 
-        No ``--rm``: the container must survive its own exit so the launcher can copy
-        the output tmpfs out (issues #257/#275); it is removed by name afterwards.
+        The container runs DETACHED (the launcher persists the output tmpfs out of the
+        RUNNING container — issues #257/#275) and NAMED (the launcher addresses it for
+        the copies and the cleanup), and the tool argv runs under the persistence
+        wrapper shell (see SANDBOX_WRAPPER_SH), as the pinned non-root user.
         """
         assert CONTAINER_NAME_RE.fullmatch(self.container_name), self.container_name
         args: list[str] = [
             "docker",
             "run",
+            "--detach",
             "--name",
             self.container_name,
             "--network",
@@ -136,13 +152,20 @@ class SandboxSpec:
             # and nosuid, owned by the pinned sandbox user, size-capped like /tmp. It is
             # not a host bind: docker's ``-v`` mode syntax cannot carry noexec/nosuid,
             # so a bind would be an exec-capable surface; the launcher persists this
-            # tmpfs to the host output dir with ``docker cp``.
+            # tmpfs to the host output dir with ``docker cp`` while the container runs.
             "--tmpfs",
             (
                 f"{SANDBOX_OUTPUT_MOUNT}:rw,noexec,nosuid,uid={SANDBOX_UID},gid={SANDBOX_GID},"
                 f"mode=750,size={self.limits.tmpfs_mb}m"
             ),
+            # The persistence wrapper: runs the tool as "$@", then holds the container
+            # open for the output copy and the stop marker.
+            "--entrypoint",
+            "/bin/sh",
             self.image,
+            "-c",
+            SANDBOX_WRAPPER_SH,
+            SANDBOX_WRAPPER_ARG0,
             *self.argv,
         ]
         return args

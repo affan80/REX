@@ -6,10 +6,13 @@ into the sandbox: any local user could tamper with another job's ``result.json``
 noexec/nosuid — docker's ``-v`` mode syntax rejects those flags (#257).
 
 The fix makes the host output directory owner-only (0o700) and the ONLY writer is the
-runtime itself: the sandbox writes its output into an in-container tmpfs, and
-``DockerLauncher`` persists it with ``docker cp`` after the container exits, then removes
-the container. The subprocess calls are faked here; the real-Docker round trip lives in
-``test_worker_sandbox.py`` and the pipeline tests.
+runtime itself: the sandbox writes its output into an in-container tmpfs, the container
+runs DETACHED under the persistence wrapper, and ``DockerLauncher`` copies the output
+out of the RUNNING container (``docker cp`` — a tmpfs dies with the container's mount
+namespace, so the copy must happen while it is up), releases the wrapper with a stop
+marker, reads the exit code and streams, and removes the container. The subprocess
+calls are faked here; the real-Docker round trip lives in ``test_worker_sandbox.py``
+and the pipeline tests.
 """
 
 from __future__ import annotations
@@ -21,7 +24,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from rex_worker_runtime.launcher import DockerLauncher, prepare_output_dir
-from rex_worker_runtime.sandbox import SANDBOX_OUTPUT_MOUNT, SandboxLimits, build_spec
+from rex_worker_runtime.sandbox import (
+    SANDBOX_OUTPUT_MOUNT,
+    SANDBOX_READY_MARKER,
+    SANDBOX_STOP_MARKER,
+    SandboxLimits,
+    build_spec,
+)
 
 
 def _spec(tmp_path: Path, output_dir: Path, job_id: str = "job-275"):
@@ -43,8 +52,10 @@ def _mode_bits(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
 
-def _ok_run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
-    return subprocess.CompletedProcess(argv, returncode=0, stdout="", stderr="")
+def _ok_run(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
+    """A docker call that succeeds; ``docker wait`` reports the wrapper's exit 0."""
+    stdout = "0" if "wait" in argv else ""
+    return subprocess.CompletedProcess(argv, returncode=0, stdout=stdout, stderr="")
 
 
 # --- the host-side directory ---------------------------------------------------
@@ -71,40 +82,48 @@ def test_prepare_output_dir_tightens_a_loose_directory(tmp_path: Path) -> None:
 def test_the_launcher_prepares_the_directory_before_running(tmp_path: Path) -> None:
     output_dir = tmp_path / "output"
     spec = _spec(tmp_path, output_dir)
-    with patch("rex_worker_runtime.launcher.subprocess.run", side_effect=_ok_run):
+    with patch("rex_worker_runtime.launcher._run", side_effect=_ok_run):
         result = DockerLauncher().run(spec)
     assert result.exit_code == 0
     assert output_dir.exists()
     assert _mode_bits(output_dir) & 0o077 == 0
 
 
-# --- the container lifecycle: run -> cp -> rm ----------------------------------
+# --- the container lifecycle: run detached -> wait -> cp out -> release -> logs -> rm ---
 
 
-def _argvs(run: object) -> list[list[str]]:
-    return [call[0][0] for call in run.call_args_list]  # type: ignore[attr-defined]
+def _argvs(mock: object) -> list[list[str]]:
+    """The docker argv of every recorded `_run` call, in order."""
+    return [call[0][0] for call in mock.call_args_list]  # type: ignore[attr-defined]
 
 
-def test_run_persists_the_output_then_removes_the_container(tmp_path: Path) -> None:
+def test_run_persists_the_output_from_the_running_container(tmp_path: Path) -> None:
     output_dir = tmp_path / "output"
     spec = _spec(tmp_path, output_dir)
-    with patch("rex_worker_runtime.launcher.subprocess.run", side_effect=_ok_run) as run:
+    with patch("rex_worker_runtime.launcher._run", side_effect=_ok_run) as calls:
         DockerLauncher().run(spec)
-    argvs = _argvs(run)
-    assert len(argvs) == 3, argvs
-    run_argv, cp_argv, rm_argv = argvs
-    # 1. the hardened run: named, never --rm (the container must survive to be copied out)
-    assert run_argv[0:2] == ["docker", "run"]
+    argvs = _argvs(calls)
+    kinds = [argv[1] for argv in argvs]
+    assert kinds == ["run", "exec", "cp", "cp", "wait", "logs", "rm"], kinds
+    # 1. the hardened detached run: named, never --rm (the output is copied while running)
+    run_argv = argvs[0]
+    assert run_argv[0:2] == ["docker", "run"] and "--detach" in run_argv
     assert "--rm" not in run_argv
     assert run_argv[run_argv.index("--name") + 1] == spec.container_name
     assert f"{spec.output_dir}:{SANDBOX_OUTPUT_MOUNT}" not in " ".join(run_argv), (
         "the host output dir must never be bind-mounted into the sandbox (issue #275)"
     )
-    # 2. the output is copied out of the container's tmpfs
-    assert cp_argv[:3] == ["docker", "cp", f"{spec.container_name}:{SANDBOX_OUTPUT_MOUNT}/."], cp_argv
-    assert cp_argv[3] == str(output_dir)
-    # 3. the container is removed
-    assert rm_argv[:4] == ["docker", "rm", "--force", spec.container_name], rm_argv
+    # 2. the wrapper wait, then the output copied out of the RUNNING container
+    assert argvs[1][1:3] == ["exec", spec.container_name], argvs[1]
+    assert argvs[2][:3] == ["docker", "cp", f"{spec.container_name}:{SANDBOX_OUTPUT_MOUNT}/."], argvs[2]
+    assert argvs[2][3] == str(output_dir)
+    # 3. the release: a stop marker copied IN, then the exit code and the streams
+    assert argvs[3][2].startswith("/tmp/"), argvs[3]  # the stop file is a launcher temp file
+    assert argvs[3][3] == f"{spec.container_name}:{SANDBOX_OUTPUT_MOUNT}/{SANDBOX_STOP_MARKER}"
+    assert argvs[4][1:3] == ["wait", spec.container_name]
+    assert argvs[5][1:3] == ["logs", spec.container_name]
+    # 4. the container is removed last, by name
+    assert argvs[6][:4] == ["docker", "rm", "--force", spec.container_name], argvs[6]
 
 
 def test_run_copies_even_when_the_tool_fails(tmp_path: Path) -> None:
@@ -112,15 +131,18 @@ def test_run_copies_even_when_the_tool_fails(tmp_path: Path) -> None:
     output_dir = tmp_path / "output"
     spec = _spec(tmp_path, output_dir)
 
-    def failed(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
-        code = 1 if argv[1] == "run" else 0
-        return subprocess.CompletedProcess(argv, returncode=code, stdout="", stderr="boom")
+    def failed(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
+        stdout = "1" if "wait" in argv else ""
+        stderr = "boom" if "logs" in argv else ""
+        return subprocess.CompletedProcess(argv, returncode=0, stdout=stdout, stderr=stderr)
 
-    with patch("rex_worker_runtime.launcher.subprocess.run", side_effect=failed) as run:
+    with patch("rex_worker_runtime.launcher._run", side_effect=failed) as calls:
         result = DockerLauncher().run(spec)
     assert result.exit_code == 1
     assert "boom" in result.stderr
-    assert len(_argvs(run)) == 3, "cp and rm still ran after a failed run"
+    assert [argv[1] for argv in _argvs(calls)] == ["run", "exec", "cp", "cp", "wait", "logs", "rm"], (
+        "cp and the release still ran after a failed run"
+    )
 
 
 def test_a_failed_copy_is_reported_not_swallowed(tmp_path: Path) -> None:
@@ -129,48 +151,80 @@ def test_a_failed_copy_is_reported_not_swallowed(tmp_path: Path) -> None:
     output_dir = tmp_path / "output"
     spec = _spec(tmp_path, output_dir)
 
-    def cp_fails(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
-        if argv[1] == "cp":
+    def cp_fails(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
+        if argv[1] == "cp" and argv[2].endswith("/."):
             return subprocess.CompletedProcess(argv, returncode=1, stdout="", stderr="No such container")
         return _ok_run(argv)
 
-    with patch("rex_worker_runtime.launcher.subprocess.run", side_effect=cp_fails):
+    with patch("rex_worker_runtime.launcher._run", side_effect=cp_fails):
         result = DockerLauncher().run(spec)
     assert result.exit_code == 0  # the tool itself succeeded
     assert "failed to persist the sandbox output" in result.stderr
     assert "No such container" in result.stderr
 
 
-def test_a_timeout_still_persists_and_cleans_up(tmp_path: Path) -> None:
-    """A wall-clock kill does not leak the container, and whatever the sandbox wrote
-    before the kill is still persisted (the old bind semantics kept partial output)."""
+def test_a_timeout_still_cleans_up_and_reports(tmp_path: Path) -> None:
+    """A wall-clock kill does not leak the container and reports ``timed_out``."""
     output_dir = tmp_path / "output"
     spec = _spec(tmp_path, output_dir)
 
-    def timeout_on_run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
-        if argv[1] == "run":
-            raise subprocess.TimeoutExpired(cmd=argv, timeout=spec.limits.time_seconds, output=b"partial")
+    def timeout_on_wait(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
+        if argv[1] == "exec":
+            raise subprocess.TimeoutExpired(cmd=argv, timeout=spec.limits.time_seconds)
         return _ok_run(argv)
 
-    with patch("rex_worker_runtime.launcher.subprocess.run", side_effect=timeout_on_run) as run:
+    with patch("rex_worker_runtime.launcher._run", side_effect=timeout_on_wait) as calls:
         result = DockerLauncher().run(spec)
     assert result.timed_out is True
     assert result.exit_code == 137
-    assert result.stdout == "partial"
-    argvs = _argvs(run)
-    assert any(argv[1] == "cp" for argv in argvs), "partial output is persisted too"
-    assert any(argv[1] == "rm" for argv in argvs), "no container is left behind"
+    kinds = [argv[1] for argv in _argvs(calls)]
+    assert kinds == ["run", "exec", "rm"], kinds  # no copy from a killed container
+    assert kinds[-1] == "rm", "no container is left behind"
+
+
+def test_a_failed_start_never_touches_the_container_lifecycle(tmp_path: Path) -> None:
+    """`docker run -d` failing (bad image) returns the CLI error; no cp, no rm."""
+    output_dir = tmp_path / "output"
+    spec = _spec(tmp_path, output_dir)
+
+    def failed_start(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(argv, returncode=125, stdout="", stderr="manifest unknown")
+
+    with patch("rex_worker_runtime.launcher._run", side_effect=failed_start) as calls:
+        result = DockerLauncher().run(spec)
+    assert result.exit_code == 125
+    assert "manifest unknown" in result.stderr
+    assert _argvs(calls) == [spec.to_docker_args()]
 
 
 def test_hostile_job_ids_make_safe_container_names(tmp_path: Path) -> None:
     output_dir = tmp_path / "output"
     spec = _spec(tmp_path, output_dir, job_id="../../pwned $(rm -rf)")
-    with patch("rex_worker_runtime.launcher.subprocess.run", side_effect=_ok_run) as run:
+    with patch("rex_worker_runtime.launcher._run", side_effect=_ok_run) as calls:
         DockerLauncher().run(spec)
-    run_argv = _argvs(run)[0]
+    run_argv = _argvs(calls)[0]
     name = run_argv[run_argv.index("--name") + 1]
     assert "/" not in name and "$" not in name and " " not in name, name
     assert name.startswith("rex-sbx-")
+
+
+def test_the_ready_marker_never_reaches_the_host_output(tmp_path: Path) -> None:
+    """The wrapper's metadata stays out of the tool output the runtime consumes."""
+    output_dir = tmp_path / "output"
+    spec = _spec(tmp_path, output_dir)
+
+    def cp_writes_marker(argv: list[str], _timeout: int = 0, **_kwargs: object) -> subprocess.CompletedProcess:
+        if argv[1] == "cp" and argv[2].endswith("/."):
+            (output_dir / SANDBOX_READY_MARKER).write_text("", encoding="utf-8")
+            (output_dir / "result.json").write_text("{}", encoding="utf-8")
+        return _ok_run(argv)
+
+    with patch("rex_worker_runtime.launcher._run", side_effect=cp_writes_marker):
+        result = DockerLauncher().run(spec)
+    assert result.exit_code == 0
+    assert (output_dir / "result.json").exists()
+    assert not (output_dir / SANDBOX_READY_MARKER).exists(), "the marker is deleted after the copy"
+    assert SANDBOX_STOP_MARKER not in {p.name for p in output_dir.iterdir()}
 
 
 def test_the_spec_keeps_the_pinned_sandbox_user(tmp_path: Path) -> None:
