@@ -106,6 +106,15 @@ def test_an_auditor_role_reads_the_whole_trail_read_only(database) -> None:  # n
         try:
             await owner.execute(f"CREATE ROLE {login} LOGIN PASSWORD '{password}' NOSUPERUSER NOBYPASSRLS")
             await owner.execute(f"GRANT rex_auditor TO {login}")
+            # The trail is seeded by the owner: the auditor is a SELECT-only reader
+            # (0008 grants rex_auditor SELECT alone), so the write path stays with
+            # the roles that own the audit contract.
+            for project in (PROJECT_A, PROJECT_B):
+                await owner.execute("SELECT set_config('rex.project_id', $1, false)", project)
+                await owner.execute(
+                    "INSERT INTO api.audit_log (actor, action, project_id, result) VALUES ('t', 't.check', $1::uuid, 'success')",
+                    project,
+                )
         finally:
             await owner.close()
         auditor = await asyncpg.connect(
@@ -116,17 +125,17 @@ def test_an_auditor_role_reads_the_whole_trail_read_only(database) -> None:  # n
             database=database["REX_POSTGRES_DB"],
         )
         try:
-            for project in (PROJECT_A, PROJECT_B):
-                await auditor.execute("SELECT set_config('rex.project_id', $1, false)", project)
-                await auditor.execute(
-                    "INSERT INTO api.audit_log (actor, action, project_id, result) VALUES ('t', 't.check', $1::uuid, 'success')",
-                    project,
-                )
-            await auditor.execute("SELECT set_config('rex.project_id', '', true)")
+            # Cross-project read without any project scope: the auditor_read policy.
             total = await auditor.fetchval(
                 "SELECT count(*) FROM api.audit_log WHERE project_id IN ($1::uuid, $2::uuid)", PROJECT_A, PROJECT_B
             )
             assert total == 2, "the auditor reads every project's trail"
+            # Read-only by grant: every write shape is refused.
+            with pytest.raises(asyncpg.PostgresError):
+                await auditor.execute(
+                    "INSERT INTO api.audit_log (actor, action, project_id, result) VALUES ('t', 't.check', $1::uuid, 'success')",
+                    PROJECT_A,
+                )
             with pytest.raises(asyncpg.PostgresError):
                 await auditor.execute("DELETE FROM api.audit_log")
         finally:
