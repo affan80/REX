@@ -132,6 +132,12 @@ _PEM = re.compile(
 )
 # Segment lengths are bounded and the match must start at a token boundary, so the scan stays linear.
 _JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,4096}\.[A-Za-z0-9_-]{4,4096}\.[A-Za-z0-9_-]{0,4096}")
+# PASETO v4 tokens (issue #249): a permit is a replayable credential until it expires,
+# so a leaked token must not survive scrubbing — before this, only JWTs were caught.
+# Shape: v4.public.<base64url payload>[.<base64url footer>] (the runner signs permits
+# with a kid footer). Bounded repetition keeps the scan linear; prose like "permits are
+# v4.public tokens" has no payload after the dot and is left alone.
+_PASETO = re.compile(r"\bv4\.(?:public|local)\.[A-Za-z0-9_-]{8,4096}(?:\.[A-Za-z0-9_-]{1,4096})?")
 _URL_USERINFO = re.compile(
     r"(?<![A-Za-z0-9+.-])(?P<scheme>[A-Za-z][A-Za-z0-9+.-]{0,31}://)(?P<user>[^\s/:@\"']+):(?P<password>[^\s/\"']+)@"
 )
@@ -190,6 +196,7 @@ def scrub_text(text: str) -> str:
     """Replace anything in ``text`` that looks like a credential."""
     text = _PEM.sub(REDACTED, text)
     text = _JWT.sub(REDACTED, text)
+    text = _PASETO.sub(REDACTED, text)
     text = _URL_USERINFO.sub(lambda m: f"{m['scheme']}{m['user']}:{REDACTED}@", text)
     text = _PREFIXED.sub(REDACTED, text)
     text = _SCHEME.sub(_scheme, text)

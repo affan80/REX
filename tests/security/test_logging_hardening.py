@@ -6,6 +6,7 @@ pipeline could be slowed down by hostile input. Secrets are generated at run tim
 
 from __future__ import annotations
 
+import base64
 import dataclasses
 import io
 import json
@@ -20,7 +21,7 @@ from typing import Any
 import pytest
 import structlog
 from pydantic import BaseModel
-from rex_shared_config import configure_logging, get_logger, scrub_text
+from rex_shared_config import REDACTED, configure_logging, get_logger, scrub_text
 
 ALNUM = string.ascii_letters + string.digits
 
@@ -163,6 +164,39 @@ def test_a_url_without_credentials_is_left_alone() -> None:
 def test_a_long_alphabetic_bearer_credential_is_hidden() -> None:
     value = "".join(secrets.choice(string.ascii_letters) for _ in range(32))
     assert value not in scrub_text(f"Authorization: Bearer {value}")
+
+
+def test_a_paseto_permit_token_is_redacted() -> None:
+    """Issue #249: PASETO v4 tokens are replayable credentials until they expire.
+
+    Only JWTs were scrubbed before; a leaked permit token (v4.public.<payload>.<footer>)
+    survived scrubbing and could be replayed within its lifetime.
+    """
+    payload = base64.urlsafe_b64encode(b'{"rex_iat": 1766500000}').decode().rstrip("=")
+    footer = base64.urlsafe_b64encode(b'{"kid": "k-1"}').decode().rstrip("=")
+    token = f"v4.public.{payload}.{footer}"
+    redacted = scrub_text(f"permit issued: {token}")
+    assert token not in redacted
+    assert "v4.public" not in redacted
+    assert REDACTED in redacted
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "v4.public." + "A" * 100,  # footerless
+        "v4.local." + "B" * 60,  # local (encrypted) form
+        "v4.public.not-a-real-token",  # the exploit-probe shape
+    ],
+    ids=["footerless", "local", "probe-shape"],
+)
+def test_paseto_shapes_are_redacted(token: str) -> None:
+    assert token not in scrub_text(f"token={token}")
+
+
+def test_prose_mentioning_the_paseto_prefix_is_kept() -> None:
+    """'v4.public' in prose (no payload after the dot) is not a credential."""
+    assert scrub_text("permits are v4.public tokens") == "permits are v4.public tokens"
 
 
 def test_prose_after_bearer_is_kept() -> None:
