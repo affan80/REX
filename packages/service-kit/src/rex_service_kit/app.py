@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
@@ -27,6 +29,33 @@ def _header(scope: Scope, name: bytes) -> str | None:
     for key, value in scope["headers"]:
         if key == name:
             return str(value.decode("latin-1"))
+    return None
+
+
+@dataclass(frozen=True)
+class RouteLimit:
+    """A per-route override for the body size and request timeout (issue #273).
+
+    ``pattern`` is a regular expression matched against the request path;
+    the first matching limit wins. Routes that match no limit keep the
+    global defaults. This is how the artifacts upload route gets its real
+    2 GB class and its 3600 s window while every other route keeps the
+    1 MiB / 30 s guardrails.
+    """
+
+    pattern: str
+    max_bytes: int
+    timeout_seconds: float | None = None
+
+    def matches(self, path: str) -> bool:
+        return re.search(self.pattern, path) is not None
+
+
+def _route_limit(path: str, route_limits: Sequence[RouteLimit]) -> RouteLimit | None:
+    """The first RouteLimit whose pattern matches the path (issue #273)."""
+    for limit in route_limits:
+        if limit.matches(path):
+            return limit
     return None
 
 
@@ -113,19 +142,27 @@ class SecurityHeadersMiddleware:
 
 
 class BodyLimitMiddleware:
-    """Rejects a body over the limit, by declared size and by bytes actually read (chunked uploads have no size)."""
+    """Rejects a body over the limit, by declared size and by bytes actually read (chunked uploads have no size).
 
-    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+    Per-route overrides come from ``route_limits`` (issue #273): a route whose
+    pattern matches (the artifacts upload route) gets its own cap instead of the
+    global 1 MiB default.
+    """
+
+    def __init__(self, app: ASGIApp, max_bytes: int, route_limits: Sequence[RouteLimit] = ()) -> None:
         self.app = app
         self.max_bytes = max_bytes
+        self.route_limits = tuple(route_limits)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        limit = _route_limit(scope.get("path", ""), self.route_limits)
+        max_bytes = limit.max_bytes if limit is not None else self.max_bytes
         too_large = ApiException(413, "payload_too_large", "The request body is too large.")
         declared = _header(scope, b"content-length")
-        if declared is not None and declared.isdigit() and int(declared) > self.max_bytes:
+        if declared is not None and declared.isdigit() and int(declared) > max_bytes:
             rid = request_id_of(scope.get("state"))
             await error_response(413, too_large.code, too_large.message, rid)(scope, receive, send)
             return
@@ -137,7 +174,7 @@ class BodyLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request" and not rejected:
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > max_bytes:
                     # FastAPI turns an exception raised while reading the body into a 400, so answer here, then
                     # tell the app the client has gone and drop whatever it tries to send afterwards.
                     rejected = True
@@ -154,16 +191,24 @@ class BodyLimitMiddleware:
 
 
 class TimeoutMiddleware:
-    """Ends a request that runs too long with a 504, unless the response has already started."""
+    """Ends a request that runs too long with a 504, unless the response has already started.
 
-    def __init__(self, app: ASGIApp, seconds: float) -> None:
+    Per-route overrides come from ``route_limits`` (issue #273): the artifacts
+    upload route carries its own long window (the 2 GB cap, not a watchdog, is
+    the limit there) while every other route keeps the global default.
+    """
+
+    def __init__(self, app: ASGIApp, seconds: float, route_limits: Sequence[RouteLimit] = ()) -> None:
         self.app = app
         self.seconds = seconds
+        self.route_limits = tuple(route_limits)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        limit = _route_limit(scope.get("path", ""), self.route_limits)
+        seconds = limit.timeout_seconds if limit is not None and limit.timeout_seconds else self.seconds
         started = False
 
         async def tracking(message: Message) -> None:
@@ -171,12 +216,12 @@ class TimeoutMiddleware:
             started = started or message["type"] == "http.response.start"
             await send(message)
 
-        limit = asyncio.timeout(self.seconds)
+        limiter = asyncio.timeout(seconds)
         try:
-            async with limit:
+            async with limiter:
                 await self.app(scope, receive, tracking)
         except TimeoutError:
-            if not limit.expired():
+            if not limiter.expired():
                 raise
             if not started:
                 rid = request_id_of(scope.get("state"))
@@ -195,6 +240,7 @@ def create_app(
     readiness_checks: Mapping[str, ReadinessCheck] | None = None,
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
     request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
+    route_limits: Sequence[RouteLimit] = (),
     hsts_max_age: int = 0,
     on_shutdown: Sequence[Callable[[], Awaitable[None]]] = (),
 ) -> FastAPI:
@@ -223,8 +269,8 @@ def create_app(
     install_error_handlers(app)
     # Last added is outermost: the request id exists before any limit can reject a request,
     # and the security headers wrap every response the inner layers produce (issue #256).
-    app.add_middleware(BodyLimitMiddleware, max_bytes=max_body_bytes)
-    app.add_middleware(TimeoutMiddleware, seconds=request_timeout)
+    app.add_middleware(BodyLimitMiddleware, max_bytes=max_body_bytes, route_limits=route_limits)
+    app.add_middleware(TimeoutMiddleware, seconds=request_timeout, route_limits=route_limits)
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(SecurityHeadersMiddleware, hsts_max_age=hsts_max_age)
 
