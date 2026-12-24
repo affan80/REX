@@ -3,27 +3,15 @@
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Content Security Policy (issue #91 acceptance criterion: CSP).
-  // Only allows scripts from the same origin; no inline scripts by default.
+  // Security headers (issue #91; CSP moved to src/middleware.ts in #305 —
+  // the per-request nonce must be minted in middleware for Next.js's inline
+  // bootstrap scripts, so the CSP cannot be a static header).
+  // Static headers here also cover /_next/static assets the middleware skips.
   async headers() {
     return [
       {
         source: "/(.*)",
         headers: [
-          {
-            key: "Content-Security-Policy",
-            value: [
-              "default-src 'self'",
-              "script-src 'self'",
-              "style-src 'self' 'unsafe-inline'",
-              "img-src 'self' data:",
-              "font-src 'self'",
-              "connect-src 'self'",
-              "frame-ancestors 'none'",
-              "base-uri 'self'",
-              "form-action 'self'",
-            ].join("; "),
-          },
           {
             key: "X-Frame-Options",
             value: "DENY",

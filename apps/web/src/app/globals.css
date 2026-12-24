@@ -1,0 +1,160 @@
+/*
+ * REX design tokens and theme foundation (issue #305).
+ *
+ * Dark-first: the `:root` block IS the dark theme — it is the default with or
+ * without JavaScript. The only override selector is `[data-theme="light"]`,
+ * set on <html> by the static init script in `src/app/layout.tsx` (before
+ * first paint) and by the theme toggle (`src/components/theme-toggle.tsx`).
+ *
+ * Rules for consumers:
+ * - Components use SEMANTIC tokens only (`var(--rex-color-...)`), never raw
+ *   hex values, so a component works unchanged in both themes.
+ * - Text may sit on any surface, so every text token keeps >= 4.5:1 contrast
+ *   against every surface in both themes (enforced by `test/tokens.test.ts`).
+ * - Focus indicators use the focus-ring tokens (>= 3:1 everywhere).
+ * - No glows, gradients or decorative shadows: shadows are not defined at all.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --rex-color-bg: #0b0d10;
+  --rex-color-surface-1: #11151a;
+  --rex-color-surface-2: #171d24;
+  --rex-color-surface-3: #202833;
+  --rex-color-border: #29323d;
+
+  /* Text: #8391a0 is the issue's #697586 lifted until it passes 4.5:1 on the
+     lightest surface (#202833 = 3.18:1 there); see docs/ui/design-tokens.md. */
+  --rex-color-text: #e8edf3;
+  --rex-color-text-secondary: #a0aab7;
+  --rex-color-text-muted: #8391a0;
+
+  /* Accents and status (the palette from issue #305) */
+  --rex-color-accent: #65c8d0;
+  --rex-color-ai: #9c8cf5;
+  --rex-color-success: #48b98a;
+  --rex-color-warning: #e6b45c;
+  --rex-color-danger: #e16c76;
+
+  /* Focus ring: accent on dark, meets >= 3:1 on every dark surface */
+  --rex-focus-ring-color: #65c8d0;
+  --rex-focus-ring-width: 2px;
+  --rex-focus-ring-offset: 2px;
+
+  /* Typography: system stacks. Geist is the intended face but the `geist`
+     package declares OFL-1.1, which is outside the repository's approved
+     licence allowlist; switch when the owner approves it (docs/ui/design-tokens.md). */
+  --rex-font-ui:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --rex-font-mono:
+    ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Type scale (issue #305: body 13-14, metadata 11-12, sections 16-18, pages 24-28) */
+  --rex-text-xs: 11px;
+  --rex-text-sm: 12px;
+  --rex-text-body: 14px;
+  --rex-text-section: 17px;
+  --rex-text-page: 26px;
+  --rex-leading-body: 1.5;
+  --rex-leading-tight: 1.3;
+
+  /* Spacing scale */
+  --rex-space-1: 4px;
+  --rex-space-2: 8px;
+  --rex-space-3: 12px;
+  --rex-space-4: 16px;
+  --rex-space-5: 24px;
+  --rex-space-6: 32px;
+  --rex-space-7: 48px;
+  --rex-space-8: 64px;
+
+  /* Radii */
+  --rex-radius-sm: 4px;
+  --rex-radius-md: 8px;
+  --rex-radius-lg: 12px;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Light surfaces, cool grey-blue to match the dark palette */
+  --rex-color-bg: #f7f9fb;
+  --rex-color-surface-1: #eef2f6;
+  --rex-color-surface-2: #e4eaf0;
+  --rex-color-surface-3: #d8e0e8;
+  --rex-color-border: #c4cfda;
+
+  /* Accented, darker text; every value passes 4.5:1 on every light surface */
+  --rex-color-text: #101620;
+  --rex-color-text-secondary: #3e4c5e;
+  --rex-color-text-muted: #576476;
+
+  --rex-color-accent: #0b6570;
+  --rex-color-ai: #5849bb;
+  --rex-color-success: #176b49;
+  --rex-color-warning: #85591a;
+  --rex-color-danger: #a83544;
+
+  /* Focus ring follows the accent; >= 5:1 on every light surface */
+  --rex-focus-ring-color: #0b6570;
+}
+
+/* Base layer: tokens applied to the document, minimal reset. */
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background-color: var(--rex-color-bg);
+}
+
+body {
+  margin: 0;
+  padding: 0 var(--rex-space-4);
+  background-color: var(--rex-color-bg);
+  color: var(--rex-color-text);
+  font-family: var(--rex-font-ui);
+  font-size: var(--rex-text-body);
+  line-height: var(--rex-leading-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  line-height: var(--rex-leading-tight);
+}
+
+h1 {
+  font-size: var(--rex-text-page);
+}
+
+h2 {
+  font-size: var(--rex-text-section);
+}
+
+h3 {
+  font-size: var(--rex-text-body);
+  font-weight: 600;
+}
+
+/* Technical values: hashes, ids, timestamps */
+code,
+pre,
+kbd {
+  font-family: var(--rex-font-mono);
+  font-size: var(--rex-text-sm);
+}
+
+a {
+  color: var(--rex-color-accent);
+}
+
+/* One visible focus style for the whole app: keyboard focus only. */
+:focus-visible {
+  outline: var(--rex-focus-ring-width) solid var(--rex-focus-ring-color);
+  outline-offset: var(--rex-focus-ring-offset);
+  border-radius: var(--rex-radius-sm);
+}
