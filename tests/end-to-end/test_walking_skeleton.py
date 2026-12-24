@@ -420,7 +420,8 @@ async def _full_slice(
             if result_path.exists():
                 print(f"sandbox {job_dir.name}: {result_path.read_text(encoding='utf-8')[:2000]}")
         from rex_worker_runtime.launcher import DockerLauncher as _Launcher
-        from rex_worker_runtime.sandbox import SandboxLimits as _Limits, build_spec as _build_spec
+        from rex_worker_runtime.sandbox import SandboxLimits as _Limits
+        from rex_worker_runtime.sandbox import build_spec as _build_spec
 
         probe_in = work_root / "probe-input"
         probe_out = work_root / "probe-output"
