@@ -12,7 +12,7 @@ from __future__ import annotations
 from uuid import UUID
 
 import pytest
-from rex_service_kit.budgets import InMemoryBudgetLedger, SqliteBudgetLedger
+from rex_shared_config.budgets import InMemoryBudgetLedger, SqliteBudgetLedger
 from rex_service_kit.gateway import EgressRequest, EgressRule, SecurityGateway
 from rex_service_kit.permits import generate_signing_key, public_key_to_verifier_key
 from rex_service_kit.target_scope import TargetScopeClaims, issue_target_scope
@@ -224,3 +224,48 @@ def test_sqlite_ledger_rejects_negative_delta(tmp_path) -> None:
     ledger = SqliteBudgetLedger(str(tmp_path / "neg.sqlite"))
     with pytest.raises(ValueError):
         ledger.try_charge("k", -1, 100)
+
+
+# --- refunds (reservation reconciliation primitive, used by #255) -------------
+
+
+def test_refund_releases_reserved_budget() -> None:
+    ledger = InMemoryBudgetLedger()
+    assert ledger.try_charge("k", 600, 1000).allowed is True
+    assert ledger.refund("k", 500) == 100
+    # The freed room is spendable again.
+    assert ledger.try_charge("k", 500, 1000).allowed is True
+    assert ledger.used("k") == 600
+
+
+def test_refund_floors_at_zero() -> None:
+    ledger = InMemoryBudgetLedger()
+    assert ledger.try_charge("k", 100, 1000).allowed is True
+    assert ledger.refund("k", 999) == 0
+    assert ledger.used("k") == 0
+
+
+def test_refund_unknown_key_is_a_noop() -> None:
+    ledger = InMemoryBudgetLedger()
+    assert ledger.refund("missing", 100) == 0
+    assert ledger.used("missing") == 0
+
+
+def test_refund_rejects_non_positive_delta() -> None:
+    ledger = InMemoryBudgetLedger()
+    with pytest.raises(ValueError):
+        ledger.refund("k", 0)
+
+
+def test_sqlite_refund_survives_restart_and_is_audited(tmp_path) -> None:
+    store = str(tmp_path / "refund.sqlite")
+    first = SqliteBudgetLedger(store)
+    assert first.try_charge("scope:x", 800, 1000).allowed is True
+    assert first.refund("scope:x", 600) == 200
+
+    # A restarted ledger sees the same reconciled total.
+    second = SqliteBudgetLedger(store)
+    assert second.used("scope:x") == 200
+    kinds = [event["kind"] for event in second.events()]
+    assert kinds == ["charge", "refund"]
+    assert second.events()[1]["delta"] == 600
