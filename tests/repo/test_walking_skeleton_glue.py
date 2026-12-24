@@ -403,13 +403,13 @@ class _StageLauncher:
         return SandboxResult(exit_code=0, stdout="ok", stderr="")
 
 
-def _runner(broker: InMemoryBroker, work_root: Path, signing_key, launcher=None) -> SkeletonRunner:
+def _runner(broker: InMemoryBroker, work_root: Path, signing_key, launcher=None, evidence_sink=None) -> SkeletonRunner:
     from rex_service_kit.permits import public_key_to_verifier_key
 
     pipelines = load_pipelines(
         REPO / "services" / "scheduler" / "pipelines",
         worker_kinds=frozenset({"analysis", "dynamic", "reverse-engineering", "validation"}),
-        known_tools=frozenset({"rex-identify", "rex-extract", "yara", "syft", "radare2", "frida"}),
+        known_tools=frozenset({"rex-identify", "rex-extract", "yara", "syft", "binwalk"}),
     )
     runtime = WorkerRuntime(
         launcher=launcher if launcher is not None else FakeLauncher(),
@@ -426,6 +426,7 @@ def _runner(broker: InMemoryBroker, work_root: Path, signing_key, launcher=None)
         EvidenceSigner.generate(),
         work_root=work_root,
         artifact_fetcher=lambda key: _FAKE_ARTIFACTS[key],
+        evidence_sink=evidence_sink,
         allow_dev=True,  # the glue tests use ephemeral dev keys (issue #266)
     )
 
@@ -472,6 +473,86 @@ def test_runner_runs_the_archive_pipeline_for_a_zip(tmp_path: Path) -> None:
     # identify + the archive pipeline's rex-extract stage.
     assert [row.tool_name for row in rows] == ["rex-identify", "rex-extract"]
     assert rows[0].permit_jti != rows[1].permit_jti  # each stage ran under its own permit
+
+
+class _CrashingStageLauncher(_StageLauncher):
+    """The identify job succeeds; every later job explodes (the #268 stage crash)."""
+
+    def run(self, spec) -> object:
+        if spec.argv[0] != "rex-identify":
+            raise RuntimeError("sandbox stage exploded")
+        return super().run(spec)
+
+
+def test_runner_construction_rejects_a_drifted_pipeline(tmp_path: Path) -> None:
+    """A pipeline stage with no sandbox argv must fail the scheduler at startup,
+    not crash the whole slice after earlier stages already spent permits (#268)."""
+    from rex_scheduler.pipelines import PipelineDefinition, PipelineStage, load_pipelines
+    from rex_service_kit.permits import public_key_to_verifier_key
+
+    drifted = load_pipelines(
+        REPO / "services" / "scheduler" / "pipelines",
+        worker_kinds=frozenset({"analysis", "dynamic", "reverse-engineering", "validation"}),
+        known_tools=frozenset({"rex-identify", "rex-extract", "yara", "syft", "binwalk"}),
+    ) + (
+        PipelineDefinition(
+            version=1,
+            name="drifted",
+            trigger="pe2",
+            stages=(PipelineStage(kind="reverse-engineering", tool="radare2", requires_format="pe2"),),
+        ),
+    )
+    signing_key = generate_signing_key()
+    with pytest.raises(Exception, match="radare2"):
+        SkeletonRunner(
+            WorkerRuntime(
+                launcher=FakeLauncher(),
+                verifier_keys=[public_key_to_verifier_key(signing_key)],
+                broker=InMemoryBroker(),
+                image="fake",
+                allow_dev=True,
+            ),
+            signing_key,
+            [public_key_to_verifier_key(signing_key)],
+            drifted,
+            EvidenceSigner.generate(),
+            work_root=tmp_path,
+            artifact_fetcher=lambda key: b"",
+            allow_dev=True,
+        )
+
+
+def test_a_stage_crash_keeps_the_earlier_stages_evidence(tmp_path: Path) -> None:
+    """Evidence is checkpointed per stage: a crash in stage N must not discard the
+    already-signed rows of stages 1..N-1 (#268 — identify evidence was lost)."""
+    signing_key = generate_signing_key()
+    broker = InMemoryBroker()
+    sink: list = []
+    runner = _runner(
+        broker,
+        tmp_path,
+        signing_key,
+        launcher=_CrashingStageLauncher("zip"),
+        evidence_sink=sink.append,
+    )
+    _FAKE_ARTIFACTS["projects/a/zip"] = ZIP
+    with pytest.raises(RuntimeError, match="exploded"):
+        _run(runner.handle_artifact_stored(_stored_message("projects/a/zip", hashlib.sha256(ZIP).hexdigest())))
+    assert [row.tool_name for row in sink] == ["rex-identify"], "the identify evidence survived the stage-2 crash"
+
+
+def test_shipped_pipeline_tools_are_installed_in_the_analysis_image() -> None:
+    """The pipeline-to-image contract (#268): binary.json dispatched radare2/frida that
+    the shipped image never installed. Every registry tool the shipped pipelines can
+    dispatch must be installed by workers/analysis/Dockerfile."""
+    from rex_scheduler.runner import SANDBOX_ARGV
+
+    dockerfile_lines = (REPO / "workers" / "analysis" / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    image_text = "\n".join(line for line in dockerfile_lines if line.strip() and not line.lstrip().startswith("#"))
+    for tool in SANDBOX_ARGV:
+        if tool.startswith("rex-"):
+            continue  # provided by the installed worker package (the ENTRYPOINT covers it)
+        assert tool in image_text, f"registry tool {tool!r} is not installed by the analysis image"
 
 
 def test_evidence_row_mirrors_the_signed_record(tmp_path: Path) -> None:

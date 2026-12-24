@@ -19,9 +19,12 @@ from rex_scheduler.pipelines import (
     pipeline_for,
     validate_definition,
 )
+from rex_scheduler.runner import SANDBOX_ARGV
 
 WORKER_KINDS = frozenset({"analysis", "dynamic", "reverse-engineering", "validation"})
-KNOWN_TOOLS = frozenset({"rex-identify", "rex-extract", "radare2", "frida", "gdb", "lldb", "yara"})
+# The registry the runner dispatches from (issue #268), plus tools that only the
+# generic validator tests use (gdb/lldb are not shipped in the analysis image).
+KNOWN_TOOLS = frozenset(SANDBOX_ARGV) | {"gdb", "lldb"}
 
 
 def valid_payload(**overrides: object) -> dict:

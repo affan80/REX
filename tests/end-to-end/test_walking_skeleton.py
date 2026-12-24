@@ -323,7 +323,7 @@ async def _full_slice(
 ) -> None:
     from rex_api.artifacts import EvidenceOut, verify_evidence_signature
     from rex_scheduler.pipelines import load_pipelines
-    from rex_scheduler.runner import SkeletonRunner
+    from rex_scheduler.runner import SANDBOX_ARGV, SkeletonRunner
     from rex_service_kit.evidence import EvidenceSigner
     from rex_service_kit.permits import generate_signing_key, public_key_to_verifier_key
     from rex_worker_runtime.launcher import DockerLauncher
@@ -352,7 +352,7 @@ async def _full_slice(
         load_pipelines(
             REPO / "services" / "scheduler" / "pipelines",
             worker_kinds=frozenset({"analysis", "dynamic", "reverse-engineering", "validation"}),
-            known_tools=frozenset({"rex-identify", "rex-extract", "yara", "syft", "radare2", "frida"}),
+            known_tools=frozenset(SANDBOX_ARGV),  # the runner's dispatch registry (issue #268)
         ),
         signer,
         work_root=work_root,
