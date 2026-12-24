@@ -4,17 +4,25 @@ The sandbox is the trust boundary for hostile samples (hard rules 5, 6). The doc
 argv builder is pure, so every escape-attempt guarantee is asserted here without Docker:
 if a future change drops a flag (``--network none``, ``--read-only`` ...), CI fails here
 before anything ships.
+
+Issues #257/#275 sharpen the output story: the writable output is a per-run local
+volume bound to the host output directory with kernel-enforced ``noexec``/``nosuid``
+(docker's ``-v`` mode syntax cannot carry those flags — the daemon rejects them), and
+the launcher transfers the host directory's ownership to the sandbox user (or runs the
+sandbox as the directory's owner) so the directory is never world-writable.
 """
 
 from __future__ import annotations
 
 import inspect
 import json
+import re
 from pathlib import Path
 
 import pytest
 from rex_worker_runtime.sandbox import (
     ALLOWED_ENV_KEYS,
+    OUTPUT_VOLUME_OPTIONS,
     SANDBOX_INPUT_MOUNT,
     SANDBOX_OUTPUT_MOUNT,
     SANDBOX_USER,
@@ -74,13 +82,57 @@ def test_tmpfs_is_noexec_and_nosuid() -> None:
         assert "size=" in mount, f"/tmp must be size-limited: {mount}"
 
 
-def test_input_is_read_only_and_output_is_separate() -> None:
+def test_the_input_is_the_only_direct_bind() -> None:
+    """The read-only artifact mount is the only direct ``-v`` bind. The writable output
+    rides on a NAMED volume (issues #257/#275): its kernel flags come from the volume's
+    bind options, because docker's ``-v`` mode syntax rejects noexec/nosuid on every
+    daemon — a host-path bind would be an exec-capable surface."""
     argv = make_spec().to_docker_args()
     binds = [argv[i + 1] for i, v in enumerate(argv) if v in {"-v", "--volume"}]
     assert f"{Path('/tmp/rex/input')}:{SANDBOX_INPUT_MOUNT}:ro" in binds, binds
-    output_bind = [b for b in binds if SANDBOX_OUTPUT_MOUNT in b]
-    assert output_bind, "the sandbox needs exactly one writable output mount"
-    assert ":rw" in output_bind[0], "only the output mount may be writable"
+    for bind in binds:
+        assert not bind.startswith(str(Path("/tmp/rex/output"))), (
+            "the host output dir must not be bind-mounted directly"
+        )
+
+
+def test_output_is_a_per_run_local_volume() -> None:
+    """Issues #257/#275: the writable output is the spec's per-run volume, mounted at
+    the output mount point, writable — the kernel flags come from the volume's bind
+    options, which the launcher applies at create time."""
+    spec = make_spec()
+    argv = spec.to_docker_args()
+    mounts = [argv[i + 1] for i, v in enumerate(argv) if v in {"-v", "--volume"}]
+    output = [m for m in mounts if m.startswith(f"{spec.output_volume}:")]
+    assert len(output) == 1, mounts
+    assert output[0] == f"{spec.output_volume}:{SANDBOX_OUTPUT_MOUNT}:rw"
+    assert OUTPUT_VOLUME_OPTIONS == ("type=none", "o=bind,noexec,nosuid")
+
+
+def test_container_and_volume_names_are_safe_and_unique() -> None:
+    """The container and volume names are generated per run, docker-valid, and derived
+    from the job id."""
+    docker_name = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
+    first = make_spec(job_id="job-1")
+    second = make_spec(job_id="job-1")
+    third = make_spec(job_id="../../etc/passwd with spaces")
+    for spec in (first, second, third):
+        assert docker_name.fullmatch(spec.container_name), spec.container_name
+        assert docker_name.fullmatch(spec.output_volume), spec.output_volume
+        assert spec.container_name.startswith("rex-sbx-"), spec.container_name
+        assert spec.output_volume.startswith("rex-out-"), spec.output_volume
+    assert first.container_name != second.container_name, "each run gets its own container"
+    assert first.output_volume != second.output_volume, "each run gets its own volume"
+    assert "/" not in third.container_name and " " not in third.container_name
+
+
+def test_the_spec_keeps_the_pinned_user_until_ownership_cannot_transfer() -> None:
+    """The spec's user is the pinned non-root nobody; only the launcher substitutes the
+    output directory's owner when the chown is impossible (issue #275)."""
+    spec = make_spec()
+    assert spec.user == SANDBOX_USER
+    argv = spec.to_docker_args()
+    assert argv[argv.index("--user") + 1] == SANDBOX_USER
 
 
 def test_env_is_allowlisted_only() -> None:

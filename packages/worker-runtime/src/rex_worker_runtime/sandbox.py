@@ -8,9 +8,19 @@ to do is written down here as data, so the same argv is built in CI and on PC 2:
   traffic, when an analysis needs it, goes through the PC 3 gateway (#56), never from
   the sandbox.
 - ``--read-only`` — the container root filesystem cannot change. Only ``/tmp`` (a
-  noexec, nosuid, size-limited tmpfs) and the per-run output mount are writable.
+  noexec, nosuid, size-limited tmpfs) and the per-run output volume are writable.
+- the per-run output volume (issues #257/#275) is a **local-driver volume bound to the
+  host output directory with ``o=bind,noexec,nosuid``**: the kernel mount flags are
+  enforced on the writable surface (docker's ``-v`` mode syntax cannot carry
+  ``noexec``/``nosuid`` — the daemon rejects them with ``invalid mode``), and the writes
+  persist on the host because the volume IS a bind of the host directory. The launcher
+  creates the volume before the run and removes it after; the container is ``--rm``'d
+  as before.
 - ``--cap-drop ALL`` and ``no-new-privileges`` — no capabilities, no way to gain any.
-- a fixed non-root user (65532) — the runtime user inside the image is irrelevant.
+- a fixed non-root user (65532) — the runtime user inside the image is irrelevant. When
+  the launcher cannot transfer the host output directory to that uid (issue #275), the
+  sandbox runs as the directory's owner instead: the directory mode is never loosened to
+  make a mis-provisioned host work.
 - ``--pids-limit``, ``--memory``, ``--cpus`` and a wall-clock timeout — resource
   exhaustion cannot outlive the permit or starve PC 2 (rule 5).
 - the environment is an allowlist built here, from job fields only: there is no way to
@@ -20,15 +30,37 @@ to do is written down here as data, so the same argv is built in CI and on PC 2:
 
 from __future__ import annotations
 
+import re
+import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
 SANDBOX_USER = "65532:65532"  # nobody: fixed non-root uid, independent of the image's own user
+SANDBOX_UID = 65532  # the host-side owner of per-run output directories (issue #275)
+SANDBOX_GID = 65532
 SANDBOX_INPUT_MOUNT = "/rex/input"  # the staged artifact, read-only
-SANDBOX_OUTPUT_MOUNT = "/rex/output"  # the per-run writable output directory
+SANDBOX_OUTPUT_MOUNT = "/rex/output"  # the per-run writable output volume (issues #257/#275)
+# The output volume (issues #257/#275): the local driver binds the host output directory
+# with kernel-enforced mount flags — the exec/suid deny the ``-v`` mode syntax cannot
+# carry. The launcher creates it per run and removes it afterwards; the data persists on
+# the host directory through the bind.
+OUTPUT_VOLUME_OPTIONS = ("type=none", "o=bind,noexec,nosuid")
+CONTAINER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
 ALLOWED_ENV_KEYS = frozenset(
     {"REX_JOB_ID", "REX_PROJECT_ID", "REX_ARTIFACT_SHA256", "REX_SANDBOX_INPUT", "REX_SANDBOX_OUTPUT"}
 )
+
+
+def _run_names(job_id: str) -> tuple[str, str]:
+    """Docker-valid, unique (container, volume) names for one run, derived from the job id.
+
+    Job ids are operator-supplied strings, so everything outside docker's name alphabet
+    becomes ``-`` and a random suffix keeps concurrent runs (and retries of one job)
+    collision-free.
+    """
+    base = re.sub(r"[^a-zA-Z0-9_.-]+", "-", job_id)[:40]
+    token = secrets.token_hex(4)
+    return f"rex-sbx-{base}-{token}", f"rex-out-{base}-{token}"
 
 
 @dataclass(frozen=True)
@@ -64,6 +96,19 @@ class SandboxSpec:
     project_id: str
     artifact_sha256: str
     env: tuple[tuple[str, str], ...] = field(default=())
+    # The uid:gid the container runs as. The default is the pinned non-root
+    # nobody (65532), independent of the image's own user; the launcher
+    # substitutes the output directory's owner when it cannot transfer
+    # ownership to the pinned uid (issue #275) — the directory mode is never
+    # loosened to make a mis-provisioned host work.
+    user: str = SANDBOX_USER
+    # The container runs --rm'd; the launcher addresses it only on the failure
+    # cleanup path, by name.
+    container_name: str = field(default_factory=lambda: _run_names("job")[0])
+    # The per-run output volume: created by the launcher from the host output
+    # directory with bind,noexec,nosuid, mounted at SANDBOX_OUTPUT_MOUNT, removed
+    # after the run (issues #257/#275).
+    output_volume: str = field(default_factory=lambda: _run_names("job")[1])
 
     def env_keys(self) -> frozenset[str]:
         return frozenset(key for key, _ in self.env)
@@ -73,6 +118,8 @@ class SandboxSpec:
 
     def to_docker_args(self) -> list[str]:
         """The full ``docker run`` argv for this spec — hardened, immutable, testable."""
+        assert CONTAINER_NAME_RE.fullmatch(self.container_name), self.container_name
+        assert CONTAINER_NAME_RE.fullmatch(self.output_volume), self.output_volume
         args: list[str] = [
             "docker",
             "run",
@@ -85,7 +132,7 @@ class SandboxSpec:
             "--security-opt",
             "no-new-privileges",
             "--user",
-            SANDBOX_USER,
+            self.user,
             "--pids-limit",
             str(self.limits.pids_limit),
             "--memory",
@@ -100,8 +147,13 @@ class SandboxSpec:
         args += [
             "-v",
             f"{self.input_dir}:{SANDBOX_INPUT_MOUNT}:ro",
+            # Issues #257/#275: the writable output is a per-run local volume bound to
+            # the host output directory with kernel-enforced noexec/nosuid (the launcher
+            # creates it before the run and removes it after). A plain bind would work
+            # for persistence but cannot carry the mount flags: docker's ``-v`` mode
+            # syntax rejects them on every daemon ('invalid mode: rw,noexec,nosuid').
             "-v",
-            f"{self.output_dir}:{SANDBOX_OUTPUT_MOUNT}:rw",
+            f"{self.output_volume}:{SANDBOX_OUTPUT_MOUNT}:rw",
             self.image,
             *self.argv,
         ]
@@ -132,6 +184,7 @@ def build_spec(
         ("REX_SANDBOX_OUTPUT", SANDBOX_OUTPUT_MOUNT),
     )
     assert {key for key, _ in env} == ALLOWED_ENV_KEYS  # the allowlist and the builder stay in step
+    container_name, output_volume = _run_names(job_id)
     return SandboxSpec(
         image=image,
         argv=tuple(argv),
@@ -142,4 +195,6 @@ def build_spec(
         project_id=project_id,
         artifact_sha256=artifact_sha256,
         env=env,
+        container_name=container_name,
+        output_volume=output_volume,
     )

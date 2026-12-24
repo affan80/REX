@@ -151,8 +151,9 @@ def test_identification_runs_inside_the_sandbox(tmp_path: Path) -> None:
     """With real Docker: the module executes inside a `--network none` sandbox against the
     read-only artifact mount, and the in-sandbox verdict equals the host verdict.
 
-    The module source is delivered through the per-run output mount by the test itself (it
-    is our own file, not the artifact); production images ship it baked in.
+    The module source is delivered through the per-run output volume by the test itself
+    (it is our own file, not the artifact); production images ship it baked in. runpy
+    reads and compiles — #257's noexec denies execve, not compilation.
     """
     import hashlib
 
@@ -172,7 +173,7 @@ def test_identification_runs_inside_the_sandbox(tmp_path: Path) -> None:
         "photo.jpg": identify_file(input_dir / "photo.jpg").format,
     }
 
-    shutil.copy(IDENTIFY_MODULE, output_dir / "identify.py")
+    shutil.copy(IDENTIFY_MODULE, output_dir / "identify.py")  # the per-run output volume is writable
     code = (
         "import runpy, sys; sys.argv = ['rex-identify', '/rex/input', '--output', '/rex/output']; "
         "runpy.run_path('/rex/output/identify.py', run_name='__main__')"

@@ -153,7 +153,7 @@ def test_extraction_runs_inside_the_sandbox(tmp_path: Path) -> None:
     make_path_traversal_zip(input_dir / "evil.zip")
     (input_dir / "safe.zip").parent.mkdir(exist_ok=True)
 
-    shutil.copy(EXTRACT_MODULE, output_dir / "extraction.py")
+    shutil.copy(EXTRACT_MODULE, output_dir / "extraction.py")  # the per-run output volume is writable
     spec = build_spec(
         image="python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e",
         argv=[
