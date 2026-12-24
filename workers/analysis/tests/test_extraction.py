@@ -228,3 +228,130 @@ def test_extraction_never_writes_outside_its_root(tmp_path: Path) -> None:
     extract_archive(archive, root, SMALL)
     escaped = [p for p in tmp_path.rglob("*") if p.is_file() and root not in p.parents and p != archive]
     assert escaped == [], f"files escaped the extraction root: {escaped}"
+
+
+# --- issue #258: rejections count against the cap; nested archives by content ---
+
+
+def make_symlink_only_zip(path: Path, *, entries: int = 150) -> Path:
+    """Every entry is a symlink: all rejected, none extracted (issue #258 probe)."""
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for i in range(entries):
+            info = zipfile.ZipInfo(f"link_{i:04}")
+            info.create_system = 3  # Unix
+            info.external_attr = (0o120000 << 16) | 0o777  # symlink
+            zf.writestr(info, "/etc/passwd")
+    return path
+
+
+def make_tar_in_zip(path: Path) -> Path:
+    """A tar archive nested INSIDE a zip (issue #258: it was never re-opened).
+
+    The inner tar is gzipped so the extracted member fits the small test's
+    4096-byte size budget (an uncompressed tar pads to 10240 bytes).
+    """
+    tar_buf = io.BytesIO()
+    with tarfile.open(fileobj=tar_buf, mode="w:gz") as tf:
+        data = b"tar-in-zip payload\n"
+        info = tarfile.TarInfo("inner/payload.txt")
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("inner.tar", tar_buf.getvalue())
+    return path
+
+
+def make_zip_in_tar(path: Path) -> Path:
+    """A zip archive nested INSIDE a tar (the reverse nesting direction)."""
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("inner/payload.txt", b"zip-in-tar payload\n")
+    with tarfile.open(path, "w") as tf:
+        blob = zip_buf.getvalue()
+        info = tarfile.TarInfo("inner.zip")
+        info.size = len(blob)
+        tf.addfile(info, io.BytesIO(blob))
+    return path
+
+
+def make_tar_in_tar_chain(path: Path, *, depth: int = 6) -> Path:
+    """A tar-in-tar chain deeper than the small cap of 3 (issue #258 depth probe)."""
+    innermost = b"deep tar\n"
+    blob = io.BytesIO()
+    with tarfile.open(fileobj=blob, mode="w:gz") as tf:
+        info = tarfile.TarInfo("innermost.txt")
+        info.size = len(innermost)
+        tf.addfile(info, io.BytesIO(innermost))
+    payload = blob.getvalue()
+    for _ in range(depth):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            info = tarfile.TarInfo("next.tar")
+            info.size = len(payload)
+            tf.addfile(info, io.BytesIO(payload))
+        payload = buf.getvalue()
+    path.write_bytes(payload)
+    return path
+
+
+def test_rejected_entries_count_toward_the_entry_cap(tmp_path: Path) -> None:
+    """A hostile archive of ONLY rejected members must hit the same count cap —
+    the verdict list used to grow with every rejected member (issue #258)."""
+    report = extract_archive(make_symlink_only_zip(tmp_path / "links.zip", entries=150), tmp_path / "work", SMALL)
+    assert report.truncated
+    assert any(v.verdict == "rejected:count" for v in report.verdicts)
+    assert len(report.verdicts) <= SMALL.count + 1, (
+        f"the verdict list must be bounded by the count cap, got {len(report.verdicts)}"
+    )
+
+
+def test_tar_rejections_count_toward_the_entry_cap(tmp_path: Path) -> None:
+    """The tar path counts rejections against the same cap."""
+    tar_path = tmp_path / "links.tar"
+    with tarfile.open(tar_path, "w") as tf:
+        for i in range(150):
+            link = tarfile.TarInfo(f"link_{i:04}")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "/etc/passwd"
+            tf.addfile(link)
+    report = extract_tar(tar_path, tmp_path / "work", SMALL)
+    assert report.truncated
+    assert any(v.verdict == "rejected:count" for v in report.verdicts)
+    assert len(report.verdicts) <= SMALL.count + 1
+
+
+def test_tar_inside_a_zip_is_reexpanded(tmp_path: Path) -> None:
+    """A tar inside a zip must be re-opened by content sniffing, not left opaque."""
+    report = extract_archive(make_tar_in_zip(tmp_path / "outer.zip"), tmp_path / "work", SMALL)
+    payloads = list((tmp_path / "work").rglob("payload.txt"))
+    assert len(payloads) == 1, report.verdicts
+    assert payloads[0].read_bytes() == b"tar-in-zip payload\n"
+    assert any(v.verdict == "extracted" and "payload.txt" in v.path for v in report.verdicts)
+
+
+def test_zip_inside_a_tar_is_reexpanded(tmp_path: Path) -> None:
+    """A zip inside a tar is re-expanded the same way."""
+    report = extract_tar(make_zip_in_tar(tmp_path / "outer.tar"), tmp_path / "work", SMALL)
+    payloads = list((tmp_path / "work").rglob("payload.txt"))
+    assert len(payloads) == 1, report.verdicts
+    assert payloads[0].read_bytes() == b"zip-in-tar payload\n"
+
+
+def test_nested_tar_depth_is_capped(tmp_path: Path) -> None:
+    """The depth cap applies to tar nesting too; deeper tars stay packed."""
+    report = (
+        extract_archive(make_tar_in_tar_chain(tmp_path / "deep.tar", depth=6), tmp_path / "work", SMALL)
+        if False
+        else extract_tar(make_tar_in_tar_chain(tmp_path / "deep.tar", depth=6), tmp_path / "work", SMALL)
+    )
+    rejected = [v for v in report.verdicts if v.verdict.startswith("rejected")]
+    assert any("depth" in v.verdict for v in rejected), report.verdicts
+    assert list((tmp_path / "work").rglob("innermost.txt")) == []
+
+
+def test_tree_extraction_reexpands_tar_in_zip(tmp_path: Path) -> None:
+    """extract_tree finds the nested tar inside a dropped zip by content, not name."""
+    (tmp_path / "input").mkdir()
+    make_tar_in_zip(tmp_path / "input" / "outer.zip")
+    report = extract_tree(tmp_path / "input", tmp_path / "work", SMALL)
+    assert list((tmp_path / "work").rglob("payload.txt")), report.verdicts
