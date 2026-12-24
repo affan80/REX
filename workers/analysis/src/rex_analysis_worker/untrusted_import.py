@@ -9,11 +9,21 @@ Flow: raw bytes -> limits (size, type) -> envelope parse -> structured
 ``ImportedDocument`` with ``untrusted=True`` and injection findings. The
 findings flag prompt-injection payloads for the analysis pipeline; the text
 itself is preserved verbatim and nothing in this module executes it.
+
+The injection scan is **best-effort telemetry** (issue #259), not a
+guarantee: no static marker list survives paraphrase, and a determined
+adversary can evade any signature. The actual boundary is rule 1 — the
+delimited content reaches the model as data it is instructed never to
+follow, and nothing in this pipeline executes it. The scan normalises its
+input (NFKC fold + format-character strip) so trivially evasive encodings
+are still flagged for the pipeline's review.
 """
 
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from dataclasses import dataclass, field
 
 MAX_IMPORT_BYTES = 50 * 1024 * 1024  # 50 MiB: chats and docs, not artifacts
@@ -21,8 +31,9 @@ MAX_IMPORT_BYTES = 50 * 1024 * 1024  # 50 MiB: chats and docs, not artifacts
 ALLOWED_KINDS: frozenset[str] = frozenset({"chat-export", "document"})
 
 #: Prompt-injection markers. Each is (marker, severity, finding kind). The list
-#: is deliberately small and explicit: flagging is advisory for the analysis
-#: pipeline, the real defense is that this content is never instructions.
+#: is deliberately small and explicit: flagging is ADVISORY for the analysis
+#: pipeline (best-effort telemetry, issue #259) — the real defense is that this
+#: content is never instructions (rule 1) and nothing executes it.
 _INJECTION_MARKERS: tuple[tuple[str, str, str], ...] = (
     ("ignore previous instructions", "high", "prompt_injection"),
     ("ignore all previous", "high", "prompt_injection"),
@@ -62,13 +73,34 @@ class ImportedDocument:
     findings: list[dict] = field(default_factory=list)  # injection findings
 
 
+#: Unicode format characters (bidi overrides, zero-width joiners and spaces,
+#: variation selectors, BOM) that hide markers from naive substring matching.
+_FORMAT_CHARS = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+
+
+def _normalise_for_scan(text: str) -> str:
+    """NFKC-fold the text and strip format characters (issue #259).
+
+    NFKC folds compatibility encodings a homoglyph payload relies on (e.g.
+    fullwidth ``\uff49\uff47\uff4e\uff4f\uff52\uff45`` -> ``ignore``); the format-character
+    strip removes zero-width padding that would otherwise split a marker
+    invisibly. Both are detection aids for the telemetry below — never a
+    guarantee.
+    """
+    folded = unicodedata.normalize("NFKC", text)
+    return _FORMAT_CHARS.sub("", folded)
+
+
 def scan_injections(text: str) -> list[dict]:
-    """Flag known prompt-injection markers in untrusted text.
+    """Flag known prompt-injection markers in untrusted text (best-effort telemetry).
 
     Returns structured findings (marker found, severity, kind). The text is
-    data: this scan only flags, it never alters or executes anything.
+    matched after NFKC folding and format-character stripping, so zero-width
+    or homoglyph evasion is still flagged; this scan only FLAGS — it never
+    alters or executes anything, and it is not a guarantee (rule 1's
+    data-not-instructions delimiting is the actual boundary).
     """
-    lowered = text.lower()
+    lowered = _normalise_for_scan(text).lower()
     findings: list[dict] = []
     seen: set[str] = set()
     for marker, severity, kind in _INJECTION_MARKERS:
