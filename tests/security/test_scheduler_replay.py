@@ -26,7 +26,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tests" / "repo"))
 
 from rex_scheduler.pipelines import load_pipelines  # noqa: E402
-from rex_scheduler.runner import SkeletonRunner  # noqa: E402
+from rex_scheduler.runner import SANDBOX_ARGV, SkeletonRunner  # noqa: E402
 from rex_worker_runtime.worker import WorkerRuntime  # noqa: E402
 from test_walking_skeleton_glue import (  # noqa: E402 - reuse the walking-skeleton fakes
     _FAKE_ARTIFACTS,
@@ -43,7 +43,7 @@ def _runner(work_root: Path, launcher) -> SkeletonRunner:
     pipelines = load_pipelines(
         REPO / "services" / "scheduler" / "pipelines",
         worker_kinds=frozenset({"analysis", "dynamic", "reverse-engineering", "validation"}),
-        known_tools=frozenset({"rex-identify", "rex-extract", "yara", "syft", "radare2", "frida"}),
+        known_tools=frozenset(SANDBOX_ARGV),  # the runner's dispatch registry (issue #268)
     )
     return SkeletonRunner(
         WorkerRuntime(

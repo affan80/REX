@@ -4,7 +4,6 @@
   "trigger": "pe",
   "stages": [
     {"kind": "analysis", "tool": "rex-identify"},
-    {"kind": "reverse-engineering", "tool": "radare2", "requires_format": "pe"},
-    {"kind": "dynamic", "tool": "frida"}
+    {"kind": "analysis", "tool": "binwalk", "requires_format": "pe"}
   ]
 }

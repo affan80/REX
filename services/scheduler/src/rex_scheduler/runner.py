@@ -33,11 +33,47 @@ from rex_service_kit.telemetry import endpoint_from_env, span
 from rex_tool_adapters import ToolVersion
 from rex_worker_runtime.worker import ToolResult, WorkerJob, WorkerRuntime
 
-from rex_scheduler.pipelines import ANY_FORMAT, PipelineDefinition, pipeline_for
+from rex_scheduler.pipelines import (
+    ANY_FORMAT,
+    PipelineDefinition,
+    PipelineError,
+    pipeline_for,
+)
 from rex_scheduler.scheduler import PERMIT_LIFETIME_SECONDS
 
 ARTIFACT_STORED_EVENT = "rex.artifact.stored.v1"
 EVIDENCE_RECORDED_EVENT = "rex.evidence.recorded.v1"
+
+# The sandbox argv registry (issue #268): the single source of truth mapping a
+# pipeline stage's tool to the command the sandbox runs. A pipeline stage whose
+# tool is missing here fails `validate_pipelines` — the scheduler refuses to
+# start on that drift, instead of crashing the whole slice mid-flight after
+# earlier stages already spent permits. The pipeline-to-image half of the
+# contract is pinned by a repo test: every registry tool is installed by
+# workers/analysis/Dockerfile (the input mount is /rex/input, rule 5).
+SANDBOX_ARGV: dict[str, list[str]] = {
+    "rex-identify": ["rex-identify", "/rex/input"],
+    "rex-extract": ["rex-extract", "/rex/input"],
+    "yara": ["yara", "-r", "-w", "/rex/input/rules.yar", "/rex/input"],
+    "syft": ["syft", "scan", "dir:/rex/input", "--output", "json"],
+    "binwalk": ["binwalk", "/rex/input/sample.bin"],
+}
+
+
+def validate_pipelines(pipelines: tuple[PipelineDefinition, ...]) -> None:
+    """Fail fast when a pipeline dispatches a tool the runner cannot launch (#268).
+
+    Names every unmapped tool, so one drift report lists the whole gap between the
+    pipeline definitions and the runner's dispatch table.
+    """
+    unmapped: dict[str, list[str]] = {}
+    for definition in pipelines:
+        for stage in definition.stages:
+            if stage.tool not in SANDBOX_ARGV:
+                unmapped.setdefault(stage.tool, []).append(definition.name)
+    if unmapped:
+        detail = ", ".join(f"{tool!r} (pipeline {', '.join(names)})" for tool, names in sorted(unmapped.items()))
+        raise PipelineError(f"no sandbox argv for tool(s): {detail} — fix the pipeline or extend SANDBOX_ARGV")
 
 
 @dataclass(frozen=True)
@@ -93,8 +129,13 @@ class SkeletonRunner:
         rules: bytes = b"",
         otel_endpoint: str | None = None,
         evidence_dsn: str = "",
+        evidence_sink=None,
         allow_dev: bool = False,
     ) -> None:
+        # Issue #268: the drift between the pipeline definitions and the dispatch
+        # table must abort startup, not the slice — a stage the runner cannot
+        # launch otherwise surfaces only when an artifact finally triggers it.
+        validate_pipelines(pipelines)
         self._runtime = runtime
         self._signing_key = signing_key
         self._verifier_keys = verifier_keys
@@ -105,6 +146,9 @@ class SkeletonRunner:
         self.rules = rules
         self._otel = otel_endpoint if otel_endpoint is not None else endpoint_from_env()
         self._evidence_dsn = evidence_dsn
+        # Issue #268: evidence is checkpointed the moment it is signed. `evidence_sink`
+        # (tests/alternative sinks) replaces the default database writer.
+        self._evidence_sink = evidence_sink
         # Issue #266: the runner re-verifies each permit before launching a job; the
         # default is the production path. Dev key wiring (tests) opts in explicitly.
         self._allow_dev = allow_dev
@@ -117,10 +161,12 @@ class SkeletonRunner:
     # --- broker handler --------------------------------------------------------------------------------
 
     async def handle_artifact_stored(self, message: Message) -> list[EvidenceRow]:
-        """Run the whole slice for one uploaded artifact, then persist evidence.
+        """Run the whole slice for one uploaded artifact, checkpointing evidence per stage.
 
-        Returns the evidence rows (the broker callback path ignores the return; the
-        walking-skeleton glue tests and the worker path consume it directly). A repeated
+        Each row is persisted the moment it is signed (issue #268): a crash in a later
+        stage no longer discards the earlier stages' signed results. Returns the evidence
+        rows (the broker callback path ignores the return; the walking-skeleton glue
+        tests and the worker path consume it directly). A repeated
         (project_id, artifact_sha256) is a replay: skipped, returning no rows.
         """
         envelope = EventEnvelope.model_validate_json(message.payload)
@@ -150,9 +196,19 @@ class SkeletonRunner:
         ) as analyze_span:
             rows = await self._run_slice(project_id, sha256, artifact_bytes, trace_id, parent_id)
             analyze_span["attributes"]["rex.evidence.count"] = len(rows)
-        if self._evidence_dsn and rows:
-            await asyncio.to_thread(self.persist_evidence, rows, self._evidence_dsn)
         return rows
+
+    async def _checkpoint(self, row: EvidenceRow) -> None:
+        """Persist one evidence row immediately after signing (issue #268).
+
+        The default sink is the evidence database (each row in its own transaction,
+        carrying its permit-issue audit record); an injected sink replaces it wholesale.
+        """
+        if self._evidence_sink is not None:
+            self._evidence_sink(row)
+            return
+        if self._evidence_dsn:
+            await asyncio.to_thread(self.persist_evidence, [row], self._evidence_dsn)
 
     # --- the slice -------------------------------------------------------------------------------------
 
@@ -180,6 +236,7 @@ class SkeletonRunner:
             identify_span["attributes"]["rex.identified.format"] = identified
 
         rows: list[EvidenceRow] = [self._sign_evidence(project_id, sha256, outcome, trace_id, parent_id)]
+        await self._checkpoint(rows[0])
         for definition in self._pipelines:
             if definition.trigger != identified:
                 continue
@@ -205,7 +262,11 @@ class SkeletonRunner:
                         artifact_bytes=artifact_bytes,
                     )
                     tool_span["attributes"]["rex.job.exit_code"] = outcome.result.exit_code
-                    rows.append(self._sign_evidence(project_id, sha256, outcome, trace_id, parent_id))
+                    row = self._sign_evidence(project_id, sha256, outcome, trace_id, parent_id)
+                    rows.append(row)
+                    # Checkpoint before the next stage can fail (#268): what is signed
+                    # is already durable.
+                    await self._checkpoint(row)
         return rows
 
     # --- one sandbox job -------------------------------------------------------------------------------
@@ -347,15 +408,15 @@ def group_evidence_rows(rows: list[EvidenceRow]) -> dict[str, list[EvidenceRow]]
 
 
 def _stage_argv(tool: str) -> list[str]:
-    """The sandbox argv for one pipeline stage (the input mount is /rex/input, rule 5)."""
-    if tool == "yara":
-        # The rules file is staged next to the artifact by the runner.
-        return ["yara", "-r", "-w", "/rex/input/rules.yar", "/rex/input"]
-    if tool == "syft":
-        return ["syft", "scan", "dir:/rex/input", "--output", "json"]
-    if tool == "rex-extract":
-        return ["rex-extract", "/rex/input"]
-    raise ValueError(f"no sandbox argv for tool {tool!r}")
+    """The sandbox argv for one pipeline stage (the input mount is /rex/input, rule 5).
+
+    Every mapping lives in ``SANDBOX_ARGV`` — the registry ``validate_pipelines``
+    checks pipelines against at load time (issue #268).
+    """
+    argv = SANDBOX_ARGV.get(tool)
+    if argv is None:
+        raise ValueError(f"no sandbox argv for tool {tool!r}")
+    return list(argv)
 
 
 __all__ = [
@@ -363,6 +424,8 @@ __all__ = [
     "EVIDENCE_RECORDED_EVENT",
     "EvidenceRow",
     "JobOutcome",
+    "SANDBOX_ARGV",
     "SkeletonRunner",
     "group_evidence_rows",
+    "validate_pipelines",
 ]
