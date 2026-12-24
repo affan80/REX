@@ -22,7 +22,7 @@ from rex_api.settings import ApiSettings
 # The version of the public API document (docs/api/openapi.json), not of this package: SemVer, major = the /v1 path.
 # Breaking changes need a new major and additive ones a new minor (scripts/check_api_breaking.py).
 API_TITLE = "REX API"
-API_VERSION = "1.1.0"  # 1.1.0: additive — artifacts upload and evidence list (#77)
+API_VERSION = "1.2.0"  # 1.2.0: additive — the artifacts/evidence routes enter the published contract (#269)
 
 
 def create_api(

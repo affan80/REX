@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 )
 
 // Client is the REX API client. It is generated from the OpenAPI document.
@@ -25,40 +26,121 @@ func New(baseURL, token string) *Client {
 	}
 }
 
-// do sends a request and returns the response body.
-func (c *Client) do(method, path string, body io.Reader) ([]byte, error) {
-	url := c.BaseURL + path
-	req, err := http.NewRequest(method, url, body)
+// request is one generated API call: method + path plus the optional body,
+// content type, fixed content length and extra headers the contract declares.
+type request struct {
+	method        string
+	path          string
+	body          io.Reader
+	contentType   string
+	contentLength int64 // -1: leave unset (streaming bodies pass the real size)
+	headers       map[string]string
+}
+
+// do sends one request and returns the response body.
+func (c *Client) do(r request) ([]byte, error) {
+	url := c.BaseURL + r.path
+	req, err := http.NewRequest(r.method, url, r.body)
 	if err != nil {
 		return nil, fmt.Errorf("cannot create request: %w", err)
 	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
-	if body != nil {
+	if r.body != nil {
 		// JSON in, JSON out: without the content type the API answers 422
 		// invalid_request to every POST (the authz conformance suite found it).
-		req.Header.Set("Content-Type", "application/json")
+		contentType := r.contentType
+		if contentType == "" {
+			contentType = "application/json"
+		}
+		req.Header.Set("Content-Type", contentType)
+	}
+	if r.contentLength >= 0 {
+		req.ContentLength = r.contentLength
+	}
+	for key, value := range r.headers {
+		req.Header.Set(key, value)
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
 	defer resp.Body.Close()
-	return io.ReadAll(resp.Body)
+	payload, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read response: %w", err)
+	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		// Non-2xx is an error for every CLI command: the body (the API's code/message
+		// envelope or the JSONResponse detail) is attached verbatim.
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, payload)
+	}
+	return payload, nil
 }
 
-// ListNotes lists notes for a project (generated from the OpenAPI path /v1/projects/{project_id}/notes).
-func (c *Client) ListNotes(projectID string) ([]byte, error) {
-	return c.do("GET", fmt.Sprintf("/v1/projects/%s/notes", projectID), nil)
+// UploadArtifact Upload an artifact (streamed, 2 GB cap, SHA-256 on the stream) (generated from the OpenAPI path /v1/projects/{project_id}/artifacts).
+func (c *Client) UploadArtifact(projectID string, body io.Reader, contentLength int64, artifactID string, filename string) ([]byte, error) {
+	return c.do(request{
+		method:        "POST",
+		path:          fmt.Sprintf("/v1/projects/%s/artifacts", projectID),
+		body:          body,
+		contentType:   "application/octet-stream",
+		contentLength: contentLength,
+		headers: map[string]string{
+			"x-rex-artifact-id": artifactID,
+			"x-rex-filename":    filename,
+		},
+	})
 }
 
-// CreateNote creates a note for a project (generated from the OpenAPI path /v1/projects/{project_id}/notes).
+// ListArtifactEvidence The project's signed evidence records, oldest last (generated from the OpenAPI path /v1/projects/{project_id}/evidence).
+func (c *Client) ListArtifactEvidence(projectID string) ([]byte, error) {
+	return c.do(request{
+		method:        "GET",
+		path:          fmt.Sprintf("/v1/projects/%s/evidence", projectID),
+		body:          nil,
+		contentLength: -1,
+	})
+}
+
+// ListNote List notes, oldest first (generated from the OpenAPI path /v1/projects/{project_id}/notes).
+func (c *Client) ListNote(projectID string, limit string, cursor string) ([]byte, error) {
+	path := fmt.Sprintf("/v1/projects/%s/notes", projectID)
+	query := url.Values{}
+	if limit != "" {
+		query.Add("limit", limit)
+	}
+	if cursor != "" {
+		query.Add("cursor", cursor)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.do(request{
+		method:        "GET",
+		path:          path,
+		body:          nil,
+		contentLength: -1,
+	})
+}
+
+// CreateNote Create a note (generated from the OpenAPI path /v1/projects/{project_id}/notes).
 func (c *Client) CreateNote(projectID string, body io.Reader) ([]byte, error) {
-	return c.do("POST", fmt.Sprintf("/v1/projects/%s/notes", projectID), body)
+	return c.do(request{
+		method:        "POST",
+		path:          fmt.Sprintf("/v1/projects/%s/notes", projectID),
+		body:          body,
+		contentLength: -1,
+	})
 }
 
-// GetNote reads a note (generated from the OpenAPI path /v1/projects/{project_id}/notes/{note_id}).
-func (c *Client) GetNote(projectID, noteID string) ([]byte, error) {
-	return c.do("GET", fmt.Sprintf("/v1/projects/%s/notes/%s", projectID, noteID), nil)
+// ReadNote Read one note (generated from the OpenAPI path /v1/projects/{project_id}/notes/{note_id}).
+func (c *Client) ReadNote(projectID string, noteID string) ([]byte, error) {
+	return c.do(request{
+		method:        "GET",
+		path:          fmt.Sprintf("/v1/projects/%s/notes/%s", projectID, noteID),
+		body:          nil,
+		contentLength: -1,
+	})
 }

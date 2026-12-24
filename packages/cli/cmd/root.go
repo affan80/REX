@@ -1,5 +1,7 @@
 // Package cmd implements the REX CLI commands (ADR-0006, issue #89).
-// Commands: upload, status, findings, reports.
+// Commands: upload, evidence. Every command drives a route the API actually
+// publishes (issue #269): requests go through the generated client, which is
+// regenerated from docs/api/openapi.json and checked for staleness in CI.
 // Tokens never appear on the command line; they come from the environment or a 0600 file.
 package cmd
 
@@ -14,7 +16,7 @@ import (
 var rootCmd = &cobra.Command{
 	Use:     "rex",
 	Short:   "REX: AI-assisted reverse-engineering and security-research platform",
-	Long:    "rex uploads artifacts, follows their status, reads findings and fetches reports.",
+	Long:    "rex uploads artifacts into a project and reads a project's signed evidence.",
 	Version: "1.0.0", // CLI major (1) matches API major (1); checked by version_test.go
 }
 

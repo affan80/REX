@@ -157,6 +157,7 @@ guards:
     uv run python scripts/gen_openapi.py --check
     uv run python scripts/check_api_breaking.py
     python3 scripts/gen_ts_sdk.py --check
+    uv run python scripts/gen_go_client.py --check
     uv run python scripts/check_workflows.py
     uv run python scripts/check_dependabot.py
     uv run python scripts/check_licenses.py
@@ -169,6 +170,12 @@ openapi:
 # Regenerate the TypeScript SDK's types and methods from docs/api/openapi.json (after `just openapi`).
 sdk:
     python3 scripts/gen_ts_sdk.py
+
+# Regenerate the Go CLI's API client from docs/api/openapi.json (after `just openapi`).
+# The CLI's every request is generated from the contract, so CLI-API drift is a stale-file
+# diff, not a 404 discovered by a user (issue #269).
+gen-go-client:
+    uv run python scripts/gen_go_client.py
 
 # Create or complete .env with random local credentials for the dev stack (never printed, never committed).
 dev-env:

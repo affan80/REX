@@ -1,27 +1,36 @@
 // Package upload implements streaming artifact upload with SHA-256 on the stream
 // (ADR-0006 condition 7). The artifact is never parsed; bytes are tee'd through a
 // SHA-256 hasher and sent to the API in constant memory.
+//
+// The request goes through the generated client to the route the contract publishes:
+// POST /v1/projects/{project_id}/artifacts with the x-rex-artifact-id and
+// x-rex-filename headers (issue #269 — the old PUT /v1/artifacts never existed).
 package upload
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
+
+	"github.com/affan80/rex/packages/cli/internal/client"
 )
 
-// Result is the outcome of an upload: the SHA-256 hash and any error.
+// Result is the outcome of an upload: the local streaming SHA-256, the byte count,
+// and the SHA-256 the API computed on its side of the same stream.
 type Result struct {
-	SHA256 string
-	Size   int64
+	SHA256       string
+	Size         int64
+	ServerSHA256 string
 }
 
-// Stream uploads a file to the API, computing SHA-256 on the stream in bounded memory.
-// The file is never fully loaded into memory; it is read in chunks and tee'd through
-// the hasher. CGO_ENABLED=0 and the standard library's crypto/sha256 are used (condition 5).
-func Stream(url, token, filePath string) (*Result, error) {
+// Stream uploads a file to the API's published artifact route, computing SHA-256 on
+// the stream in bounded memory. The file is never fully loaded into memory; it is
+// read in chunks and tee'd through the hasher. CGO_ENABLED=0 and the standard
+// library's crypto/sha256 are used (condition 5).
+func Stream(apiClient *client.Client, projectID, artifactID, filename, filePath string) (*Result, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("cannot open file: %w", err)
@@ -38,27 +47,26 @@ func Stream(url, token, filePath string) (*Result, error) {
 	hasher := sha256.New()
 	teeReader := io.TeeReader(file, hasher)
 
-	req, err := http.NewRequest("PUT", url, teeReader)
+	body, err := apiClient.UploadArtifact(projectID, teeReader, info.Size(), artifactID, filename)
 	if err != nil {
-		return nil, fmt.Errorf("cannot create request: %w", err)
+		return nil, fmt.Errorf("upload rejected: %w", err)
 	}
-	req.Header.Set("Content-Type", "application/octet-stream")
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.ContentLength = info.Size()
 
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("upload failed: %w", err)
+	var uploaded struct {
+		ArtifactID string `json:"artifact_id"`
+		ProjectID  string `json:"project_id"`
+		SHA256     string `json:"sha256"`
+		Size       int64  `json:"size"`
+		StorageKey string `json:"storage_key"`
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return nil, fmt.Errorf("upload rejected: HTTP %d", resp.StatusCode)
+	if err := json.Unmarshal(body, &uploaded); err != nil {
+		return nil, fmt.Errorf("cannot parse the upload response: %w", err)
 	}
 
 	return &Result{
-		SHA256: hex.EncodeToString(hasher.Sum(nil)),
-		Size:   info.Size(),
+		SHA256:       hex.EncodeToString(hasher.Sum(nil)),
+		Size:         info.Size(),
+		ServerSHA256: uploaded.SHA256,
 	}, nil
 }
 
