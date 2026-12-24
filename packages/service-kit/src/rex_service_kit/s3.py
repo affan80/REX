@@ -34,6 +34,24 @@ class S3Error(Exception):
     """Raised when the S3 endpoint refuses or fails a request."""
 
 
+def _object_path(bucket: str, key: str) -> str:
+    """``/<bucket>/<key>`` with every path segment URI-encoded (issue #300).
+
+    An S3 object key travels inside the request path, and the server percent-decodes
+    it on arrival. Sending the key raw meant the validator's view of the key and the
+    object store's decoded view could differ — a space crashed the HTTP client
+    (InvalidURL -> an unhandled 500 through the API), non-ASCII broke the signature
+    with a raw codec error, and a literal ``%2f`` arrived as a path separator the key
+    validator never approved. SigV4 also requires the canonical URI to be the
+    URI-encoded path, so encoding here fixes both the wire form and the signature in
+    one place: ``urllib.parse.quote`` with ``safe='/'`` keeps the segment separator
+    and everything RFC 3986 calls unreserved, and escapes every other byte as UTF-8
+    percent-triplets — the encoded path round-trips byte-exact through any
+    S3-compatible server.
+    """
+    return f"/{urllib.parse.quote(bucket, safe='')}/{urllib.parse.quote(key, safe='/')}"
+
+
 def _hmac(key: bytes, value: str) -> bytes:
     return hmac.new(key, value.encode(), hashlib.sha256).digest()
 
@@ -98,12 +116,17 @@ class S3Storage:
             **(headers or {}),
         }
         authorization = self._authorization(method, path, signed_headers, payload_hash)
-        request = urllib.request.Request(
-            f"{self._endpoint}{path}",
-            data=data,
-            method=method,
-            headers={**signed_headers, "Authorization": authorization},
-        )
+        try:
+            request = urllib.request.Request(
+                f"{self._endpoint}{path}",
+                data=data,
+                method=method,
+                headers={**signed_headers, "Authorization": authorization},
+            )
+        except ValueError as exc:
+            # a URL construction failure (control characters, non-ASCII) must surface as
+            # S3Error — the API routes map it to 502/413/422 — never as an unhandled 500 (#300)
+            raise S3Error(f"s3 request could not be built: {exc}") from exc
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:
                 return response.status, response.read()
@@ -135,7 +158,7 @@ class S3Storage:
         """
 
         async def put() -> tuple[int, bytes]:
-            return await asyncio.to_thread(self._request, "PUT", f"/{bucket}/{key}", data)
+            return await asyncio.to_thread(self._request, "PUT", _object_path(bucket, key), data)
 
         status, body = await put()
         if status == 404:
@@ -156,13 +179,13 @@ class S3Storage:
             raise S3Error(f"create bucket {bucket}: status {status}: {body[:200]!r}")
 
     async def get_object(self, bucket: str, key: str) -> bytes:
-        status, body = await asyncio.to_thread(self._request, "GET", f"/{bucket}/{key}")
+        status, body = await asyncio.to_thread(self._request, "GET", _object_path(bucket, key))
         if status != 200:
             raise S3Error(f"get {bucket}/{key}: status {status}")
         return body
 
     async def object_exists(self, bucket: str, key: str) -> bool:
-        status, _ = await asyncio.to_thread(self._request, "HEAD", f"/{bucket}/{key}")
+        status, _ = await asyncio.to_thread(self._request, "HEAD", _object_path(bucket, key))
         return status == 200
 
     async def presign_get(self, bucket: str, key: str, expires_in: int) -> str:
@@ -179,10 +202,11 @@ class S3Storage:
             "X-Amz-SignedHeaders": "host",
         }
         canonical_query = "&".join(f"{k}={urllib.parse.quote(v, safe='')}" for k, v in query.items())
-        canonical = f"GET\n/{bucket}/{key}\n{canonical_query}\nhost:{self._host}\n\nhost\nUNSIGNED-PAYLOAD"
+        encoded = _object_path(bucket, key)
+        canonical = f"GET\n{encoded}\n{canonical_query}\nhost:{self._host}\n\nhost\nUNSIGNED-PAYLOAD"
         to_sign = f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{hashlib.sha256(canonical.encode()).hexdigest()}"
         signature = _signature(self._secret, date, to_sign)
-        return f"{self._endpoint}/{bucket}/{key}?{canonical_query}&X-Amz-Signature={signature}"
+        return f"{self._endpoint}{encoded}?{canonical_query}&X-Amz-Signature={signature}"
 
     # --- StreamingStorage protocol (issue #50) --------------------------------------------------------
 
@@ -223,7 +247,7 @@ class S3Storage:
                 return await asyncio.to_thread(
                     self._request,
                     "PUT",
-                    f"/{self._bucket}/{key}",
+                    _object_path(self._bucket, key),
                     spool,  # the file object: the HTTP layer streams it off disk
                     headers,
                 )
