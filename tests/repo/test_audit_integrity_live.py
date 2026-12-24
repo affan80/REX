@@ -177,7 +177,7 @@ def test_the_runner_writes_evidence_and_audit_under_least_privilege(database) ->
                             "VALUES ($1, 'permit.issue', $2::uuid, 'success', $3::jsonb)",
                             "rex-analysis",
                             row.project_id,
-                            '{"permit_jti": "%s"}' % row.permit_jti,
+                            f'{{"permit_jti": "{row.permit_jti}"}}',
                         )
             assert (
                 await connection.fetchval("SELECT count(*) FROM api.evidence WHERE project_id = $1::uuid", PROJECT_A)
