@@ -151,3 +151,26 @@ Conventional Commits; the repository guards run on every PR.
    contract (§3) is the mapping source once the gaps in §3.1 are fixed.
 9. **Dependencies:** pnpm supply-chain settings apply to anything the UI adds (`minimumReleaseAge` 1440 min,
    licence check per rule 14) ([`pnpm-workspace.yaml`](../../pnpm-workspace.yaml)).
+
+## 8. Overview screen: real health/readiness consumption (#308)
+
+Implemented in [`apps/web/src/lib/api-health.ts`](../../apps/web/src/lib/api-health.ts),
+[`apps/web/src/app/api/health/route.ts`](../../apps/web/src/app/api/health/route.ts) and
+[`apps/web/src/components/health/service-health.tsx`](../../apps/web/src/components/health/service-health.tsx).
+
+1. **Routes consumed:** `GET /healthz` and `GET /readyz` only (§3 rows above). Both are verified in
+   service-kit, and both are **absent from OpenAPI v1.2.0**, so the generated SDK has no methods for
+   them — this is the reported contract-vs-implementation mismatch required by issue #308.
+2. **Why a server-side observer:** the API declares no CORS, and the web CSP is `connect-src 'self'`
+   ([`apps/web/src/middleware.ts`](../../apps/web/src/middleware.ts)), so the browser cannot call the
+   API directly. The same-origin route handler `GET /api/health` observes both endpoints server-side
+   (3 s timeout, `redirect: "error"`, `no-store`) and returns only classified states — never bodies,
+   request ids or error text.
+3. **States:** `ready` (exact documented bodies `{"status":"ok"}` / `{"status":"ready"}`),
+   `not-ready` (503 with flat `ApiError` `code:"not_ready"`), `unreachable` (transport failure with a
+   bounded reason), `unknown` (any other answer, including malformed bodies — never upgraded to a
+   claim), `unconfigured` (no `REX_API_BASE_URL` on the deployment).
+4. **Honesty rules kept:** no activity section (no activity API exists), capability cards for
+   projects/artifacts/evidence/findings/workers/AI gateway/project metrics render the shared planned
+   state with the specific missing capability named; observation timestamps are recorded by the
+   observing process because the API returns none.

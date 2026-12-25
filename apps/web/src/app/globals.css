@@ -712,3 +712,116 @@ a {
 .state__skeleton span:nth-child(3) {
   width: 45%;
 }
+
+/* ------------------------------------------------------------------ */
+/* Overview: service health and capability grid (issue #308)           */
+/* ------------------------------------------------------------------ */
+
+.page__introduction {
+  margin: 0 0 var(--rex-space-5);
+  max-width: 70ch;
+  color: var(--rex-color-text-secondary);
+}
+
+.page__section {
+  margin: 0 0 var(--rex-space-6);
+}
+
+.page__section h2 {
+  margin: 0 0 var(--rex-space-3);
+  font-size: var(--rex-text-section);
+}
+
+.capability-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--rex-space-3);
+}
+
+.capability-grid .state {
+  max-width: none;
+}
+
+.health {
+  max-width: 560px;
+}
+
+.health__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rex-space-3);
+}
+
+.health__row {
+  padding: var(--rex-space-3) var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border: 1px solid var(--rex-color-border);
+  border-left-width: 3px;
+  border-radius: var(--rex-radius-md);
+}
+
+.health__row--ready {
+  border-left-color: var(--rex-color-success);
+}
+
+.health__row--not-ready {
+  border-left-color: var(--rex-color-warning);
+}
+
+.health__row--unreachable,
+.health__row--unknown {
+  border-left-color: var(--rex-color-danger);
+}
+
+.health__row--unconfigured {
+  border-left-style: dashed;
+}
+
+.health__row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--rex-space-3);
+}
+
+.health__name {
+  font-size: var(--rex-text-section);
+}
+
+.health__state {
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text-secondary);
+}
+
+.health__row--ready .health__state {
+  color: var(--rex-color-success);
+}
+
+.health__row--not-ready .health__state {
+  color: var(--rex-color-warning);
+}
+
+.health__row--unreachable .health__state,
+.health__row--unknown .health__state {
+  color: var(--rex-color-danger);
+}
+
+.health__endpoint,
+.health__explanation,
+.health__observed {
+  margin: var(--rex-space-1) 0 0;
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text-secondary);
+}
+
+.health__observed {
+  color: var(--rex-color-text-muted);
+  font-family: var(--rex-font-mono);
+}
+
+.health__actions {
+  margin: var(--rex-space-3) 0 0;
+}

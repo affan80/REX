@@ -18,31 +18,37 @@ type StateMessageProps = {
   failure?: FailureInput;
   /** Empty-state wording for data screens: present but no rows, or absent capability. */
   empty?: { title: string; body: string };
+  /**
+   * Optional title override for the planned state: a card names the
+   * capability it describes (issue #308) instead of repeating "Not
+   * available yet". The body stays the fixed planned copy.
+   */
+  title?: string;
   /** Retry affordance (client components pass a callback; server pages omit it). */
   children?: React.ReactNode;
 };
 
-export function StateMessage({ kind, failure, empty, children }: StateMessageProps) {
-  let title: string;
+export function StateMessage({ kind, failure, empty, title, children }: StateMessageProps) {
+  let heading: string;
   let body: string;
   let variant: "loading" | "empty" | "planned" | "failure";
 
   if (empty) {
-    title = empty.title;
+    heading = empty.title;
     body = empty.body;
     variant = "empty";
   } else if (kind === "not-implemented") {
-    title = FAILURE_COPY["not-implemented"].title;
+    heading = title ?? FAILURE_COPY["not-implemented"].title;
     body = FAILURE_COPY["not-implemented"].body;
     variant = "planned";
   } else if (kind === "loading") {
-    title = "Loading";
+    heading = "Loading";
     body = "Fetching the data.";
     variant = "loading";
   } else {
     const failureKind = kind ?? classifyFailure(failure ?? {}).kind;
     const copy = FAILURE_COPY[failureKind];
-    title = copy.title;
+    heading = copy.title;
     body = copy.body;
     variant = "failure";
   }
@@ -54,7 +60,7 @@ export function StateMessage({ kind, failure, empty, children }: StateMessagePro
       aria-live={variant === "loading" ? "polite" : undefined}
       aria-atomic={variant === "loading" ? "true" : undefined}
     >
-      <h3 className="state__title">{title}</h3>
+      <h3 className="state__title">{heading}</h3>
       <p className="state__body">{body}</p>
       {children}
     </div>
