@@ -5,8 +5,9 @@ Evidence is the proof behind every finding. AI output is advisory; evidence is p
 Evidence records are:
 - Signed with Ed25519 (rule 11: vetted crypto, no custom schemes)
 - Append-only: once written, an evidence record cannot be modified or deleted
-- Linked to a permit (issue #55): the evidence service checks the jti against PostgreSQL
-  before signing any result; a replayed permit is rejected (B3-3)
+- Linked to a permit (issue #55): a permit's jti can produce at most one evidence row;
+  the durable guarantee is the UNIQUE index on `api.evidence.permit_jti` (migration 0007)
+  enforced at persistence, and a replayed permit is rejected (B3-3)
 - Project-scoped (rule 10)
 
 The signing key is on PC 1 only (rule 11). Dev keys are ephemeral and labelled dev-only.

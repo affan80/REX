@@ -12,7 +12,9 @@ Checks every Markdown file tracked by git under --root:
   ADR-TITLE         an ADR has no `# Title` heading (the index needs it)
   THREAT-MODEL      docs/security/threat-model.md exists and has a "Rule-to-test matrix"
   THREAT-RULE       every hard rule 1-14 has a matrix row naming a planned
-                    `tests/security/<file>.py::<test>` (issue #40)
+                    `<tests tree>/<file>.py::<test>` under tests/ or a package
+                    test tree (issue #40; widened by #339 when tests moved to
+                    their real trees)
   LINK-BROKEN       relative links and images point at tracked files (exact case)
   DOCS-ENCODING     Markdown files are UTF-8
   DOCS-EMPTY        there is at least one tracked Markdown file
@@ -46,7 +48,7 @@ INDEX = f"{ADR_DIR}/README.md"
 TEMPLATE = f"{ADR_DIR}/0000-template.md"
 THREAT_MODEL = "docs/security/threat-model.md"
 HARD_RULES = range(1, 15)
-PLANNED_TEST = re.compile(r"`tests/security/[\w./-]+\.py::[\w.\[\]-]+`")
+PLANNED_TEST = re.compile(r"`(?:tests|packages/[\w.-]+/tests)/[\w./-]+\.py::[\w.\[\]-]+`")
 MD_SUFFIXES = {".md", ".markdown"}
 ADR_NAME = re.compile(r"^(\d{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$")
 STATUS = re.compile(r"^(proposed|rejected|accepted|deprecated|superseded by ADR-(\d{4}))$")
@@ -202,7 +204,7 @@ def check_threat_model(texts: dict[str, str], report: Report) -> None:
             report(THREAT_MODEL, "THREAT-RULE", f"rule {rule} has no row in the matrix")
         elif planned[rule] == 0:
             report(
-                THREAT_MODEL, "THREAT-RULE", f"rule {rule} names no planned test as `tests/security/<file>.py::<test>`"
+                THREAT_MODEL, "THREAT-RULE", f"rule {rule} names no planned test as `<tests tree>/<file>.py::<test>`"
             )
 
 

@@ -46,7 +46,7 @@ One issue, one branch, one pull request. If an issue turns out to be two concern
 
 ## 3. Architecture decisions
 
-Some choices are deliberately open: identity provider, broker, sandbox technology, policy engine and the others listed in `CLAUDE.md`. **Don't invent values for them.**
+The technology choices (identity provider, broker, sandbox, policy engine, permits, VPN role and the rest) are decided and recorded as accepted ADRs in `docs/adr/README.md`; the decision register tracks ratification state. Don't invent values that contradict an ADR.
 - Write an ADR in `docs/adr/` with the options and trade-offs (`status: proposed`).
 - Link it to its `adr` issue.
 - Let the owner decide in that ADR's pull request: the status becomes `accepted` or `rejected` before it merges.

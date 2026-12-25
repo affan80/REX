@@ -10,7 +10,7 @@
 |---|---|
 | Version | The path carries the major (`/v1/...`). `info.version` is the API's SemVer (`API_VERSION` in `services/api/src/rex_api/app.py`), not the package version. See [versioning](../architecture/versioning.md). |
 | Errors | Every non-2xx response is the contracts [`ApiError`](../../packages/contracts/schemas/common/api-error.schema.json): `code` (stable, machine-readable), `message`, and the `request_id` to quote when asking for help. The kit rewrites FastAPI's default error schemas, so the document and the service agree. Bodies never echo input, stack traces or paths. |
-| Always possible | `403` (deny by default), `500` and `504` (request time limit) are documented on every operation; `413` (1 MiB body limit) on every operation with a body; `422` where input is validated. |
+| Always possible | `403` (deny by default), `500` and `504` (request time limit) are documented on every operation; `413` where a body limit applies (default 1 MiB per operation; the artifact upload route allows 2 GiB and streams to disk); `422` where input is validated. |
 | Request id | Send `X-Request-ID` (a UUID) or the server makes one; it is returned in the `X-Request-ID` header and in error bodies. |
 | Pagination | Keyset. A list takes `limit` (1 to 100, default 50) and `cursor` (opaque, at most 512 characters) and returns `{"items": [...], "next_cursor": "..." or null}`. Pass `next_cursor` back as `cursor`; `null` means the last page. Cursors are not stable across API majors and must not be built by clients. A bad cursor is `400 invalid_cursor`. |
 | Unknown fields | Requests are closed: unknown fields are rejected with `422`. Clients must ignore unknown fields in responses. |

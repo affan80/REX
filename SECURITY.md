@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-REX is in active development (Phase 0: Foundation). Only the latest `dev` and `main` branches receive security fixes. There are no tagged releases yet; the first release is tracked in [#31](https://github.com/affan80/REX/issues/31).
+REX is in active development. Only the latest `dev` and `main` branches receive security fixes. The current release is `v1.0.0`; protected releases are published from SemVer tags through the release workflow tracked in [#31](https://github.com/affan80/REX/issues/31).
 
 | Version | Supported |
 |---|---|
