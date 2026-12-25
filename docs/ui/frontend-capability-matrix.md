@@ -219,3 +219,17 @@ value; the persistence limitation is stated in the receipt ("only from the uploa
 artifact read endpoint — refreshing loses it"); the stored bytes are labelled untrusted; the storage
 key is structurally unreachable from the receipt (`test/upload-safety.test.ts`). No GET artifact
 endpoint was invented and none exists in OpenAPI v1.2.0.
+
+### 9.2 Evidence explorer (#312)
+
+[`apps/web/src/components/evidence/evidence-explorer.tsx`](../../apps/web/src/components/evidence/evidence-explorer.tsx),
+[`apps/web/src/lib/evidence.ts`](../../apps/web/src/lib/evidence.ts) and the GET relay
+[`apps/web/src/app/api/projects/[projectId]/evidence/route.ts`](../../apps/web/src/app/api/projects/[projectId]/evidence/route.ts)
+consume `GET /v1/projects/{project_id}/evidence` (§3 row): plain array, no pagination, server
+ordering `signed_at, evidence_id` (oldest last) preserved with no client-side sort. All nine
+contract fields are displayed (list: ID/tool/artifact hash/result hash/signed timestamp; inspector:
+all of them via the #313 integrity panel). Signature presence renders through #313's
+`SignatureStatus {state: "present"}` plus "Verification unavailable" — no verifier exists (§4), so
+no verified badge can render (structural test forbids it). The explorer is read-only (structural
+test forbids mutation verbs); relay credentials use `REX_API_TOKEN` (the general relay credential;
+`REX_API_UPLOAD_TOKEN` from #310 remains accepted).

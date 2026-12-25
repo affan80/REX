@@ -72,7 +72,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Evidence",
         path: "/evidence",
         status: "planned",
-        reason: "The evidence API exists; the explorer screen is not built yet.",
+        reason: "The evidence explorer exists per project (/projects/{id}/evidence); navigation waits for authoritative project identity (issue #309).",
       },
       {
         monogram: "FD",
