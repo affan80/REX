@@ -5,7 +5,7 @@
 // account menu: authentication is not wired yet (#307), so no account control
 // may pretend to exist.
 
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { Breadcrumbs } from "@/components/shell/breadcrumbs";
 
@@ -17,6 +17,8 @@ type TopbarProps = {
   onInspectorToggle: () => void;
   /** Right-hand controls; the shell passes the theme toggle here. */
   actions?: ReactNode;
+  /** Ref to the drawer trigger, so Escape can return focus to it (#316). */
+  drawerTriggerRef?: RefObject<HTMLButtonElement | null>;
 };
 
 export function Topbar({
@@ -26,6 +28,7 @@ export function Topbar({
   inspectorOpen,
   onInspectorToggle,
   actions,
+  drawerTriggerRef,
 }: TopbarProps) {
   return (
     <header className="shell__topbar">
@@ -45,6 +48,7 @@ export function Topbar({
           onClick={onDrawerOpen}
           aria-label="Open navigation"
           aria-expanded={drawerOpen}
+          ref={drawerTriggerRef}
         >
           <span aria-hidden="true">{"\u2261"}</span>
         </button>
