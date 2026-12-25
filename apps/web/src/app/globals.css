@@ -1007,3 +1007,104 @@ a {
   border: 1px solid var(--rex-color-border);
   border-radius: var(--rex-radius-md);
 }
+
+/* ------------------------------------------------------------------ */
+/* Artifact upload (issue #310)                                        */
+/* ------------------------------------------------------------------ */
+
+.upload {
+  max-width: 560px;
+}
+
+.upload__dropzone {
+  padding: var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border: 1px dashed var(--rex-color-border);
+  border-radius: var(--rex-radius-md);
+}
+
+.upload__dropzone:focus-within {
+  outline: var(--rex-focus-ring-width) solid var(--rex-focus-ring-color);
+  outline-offset: var(--rex-focus-ring-offset);
+}
+
+.upload__label {
+  display: block;
+  margin: 0 0 var(--rex-space-2);
+  color: var(--rex-color-text);
+}
+
+.upload__input {
+  display: block;
+  margin: 0 0 var(--rex-space-2);
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text);
+}
+
+.upload__input:focus-visible {
+  outline: var(--rex-focus-ring-width) solid var(--rex-focus-ring-color);
+  outline-offset: var(--rex-focus-ring-offset);
+}
+
+.upload__hint {
+  margin: var(--rex-space-1) 0 0;
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text-secondary);
+}
+
+.upload__guidance {
+  margin: var(--rex-space-2) 0 0;
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-warning);
+}
+
+.upload__ready,
+.upload__streaming,
+.upload__failure,
+.upload__result {
+  margin: var(--rex-space-3) 0 0;
+  padding: var(--rex-space-3) var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-md);
+}
+
+.upload__file {
+  margin: 0;
+  color: var(--rex-color-text);
+  overflow-wrap: anywhere;
+}
+
+.upload__stored-label {
+  margin: 0;
+  color: var(--rex-color-success);
+}
+
+.upload__failure-label {
+  margin: 0;
+  color: var(--rex-color-danger);
+}
+
+.upload__meta {
+  margin: var(--rex-space-3) 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rex-space-2);
+}
+
+.upload__meta-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.upload__meta-row dt {
+  font-size: var(--rex-text-xs);
+  color: var(--rex-color-text-muted);
+}
+
+.upload__meta-row dd {
+  margin: 0;
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text);
+}

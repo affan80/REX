@@ -404,3 +404,108 @@ test("the health panel retries without a full page reload", async ({ page }) => 
   const marker = await page.evaluate(() => (window as unknown as { e2eMarker?: boolean }).e2eMarker);
   expect(marker).toBe(true); // same document: the retry never reloaded the page
 });
+
+// Artifact upload (issue #310). The screen lives at /projects/{projectId}/upload;
+// the workspace layout (not the middleware path list) protects it, so an
+// unauthenticated visit rides the full fake-IdP flow and lands back there.
+// The browser-visible relay request (/api/projects/*/artifacts) is driven
+// with page.route fixtures for the client states; the relay itself streams
+// to the API server-side (no mock upload endpoint exists in the app).
+
+const E2E_PROJECT_ID = "7e57d004-2b97-0e25-a59e-00ddb1234567";
+
+test("the artifact upload screen is protected and reached after sign-in", async ({ page }) => {
+  await page.goto(`/projects/${E2E_PROJECT_ID}/upload`);
+  await expect(page.getByRole("heading", { name: "Artifact upload", level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible(); // flow completed
+
+  // The intake labels the stored bytes as untrusted content, not a verdict.
+  await expect(page.getByText("Untrusted content")).toBeVisible();
+  await expect(page.getByText(/has not been reviewed or vetted/)).toBeVisible();
+
+  const input = page.locator("#artifact-file");
+  await expect(input).toBeVisible();
+  await expect(page.getByText(/Maximum 2.0 GiB/)).toBeVisible();
+});
+
+test("a successful upload shows identity fields and never the storage key", async ({ page }) => {
+  // The fixture deliberately includes the internal storage_key, emulating the
+  // API's raw 201 body — the relay must strip it, so it must never render.
+  await page.route("**/api/projects/*/artifacts*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        artifact_id: "0f0e0d0c-0b0a-49f8-8765-432109876543",
+        project_id: E2E_PROJECT_ID,
+        sha256: "ab".repeat(32),
+        size: 5,
+        request_id: "11111111-2222-4333-8444-555566667777",
+        storage_key: "projects/7e57/artifacts/internal-should-never-render",
+      }),
+    }),
+  );
+  await page.goto(`/projects/${E2E_PROJECT_ID}/upload`);
+  await page.locator("#artifact-file").setInputFiles({
+    name: "benign-fixture.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("benign fixture bytes"), // 20 bytes, benign
+  });
+  await page.getByRole("button", { name: "Store in project" }).click();
+
+  await expect(page.getByText("Stored successfully")).toBeVisible();
+  await expect(page.getByText(/has not been analysed/)).toBeVisible();
+  await expect(page.getByText("ab".repeat(32)).first()).toBeVisible();
+  await expect(page.getByText(/5 bytes/)).toBeVisible();
+  await expect(page.getByText(/internal-should-never-render/)).toHaveCount(0);
+  await expect(page.getByText("storage_key")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Copy SHA-256" })).toBeVisible();
+});
+
+test("oversize and forbidden uploads render their honest states", async ({ page }) => {
+  await page.goto(`/projects/${E2E_PROJECT_ID}/upload`);
+
+  // Client-side guidance refuses before any byte moves (task 2).
+  await page.locator("#artifact-file").setInputFiles({
+    name: "too-large.bin",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.alloc(0), // empty file: guidance refuses on size
+  });
+  await expect(page.getByText("Select a non-empty file.")).toBeVisible();
+
+  // Server-refused oversize (413) renders its fixed state.
+  await page.route("**/api/projects/*/artifacts*", (route) =>
+    route.fulfill({
+      status: 413,
+      contentType: "application/json",
+      body: JSON.stringify({ status: 413, code: "oversize", request_id: "1" }),
+    }),
+  );
+  await page.locator("#artifact-file").setInputFiles({
+    name: "benign.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("benign"),
+  });
+  await page.getByRole("button", { name: "Store in project" }).click();
+  await expect(page.getByText("Too large")).toBeVisible();
+  await expect(page.getByText(/Nothing was stored/)).toBeVisible();
+
+  // A project the account cannot write (403) is a first-class state.
+  await page.unroute("**/api/projects/*/artifacts*");
+  await page.route("**/api/projects/*/artifacts*", (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: JSON.stringify({ status: 403, code: "forbidden", request_id: "1" }),
+    }),
+  );
+  await page.getByRole("button", { name: "Start a new upload" }).click();
+  await page.locator("#artifact-file").setInputFiles({
+    name: "benign.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("benign"),
+  });
+  await page.getByRole("button", { name: "Store in project" }).click();
+  await expect(page.getByText("Not allowed", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Check with the project owner/)).toBeVisible();
+});
