@@ -1192,3 +1192,36 @@ a {
   white-space: nowrap;
   border: 0;
 }
+
+/* Respect the reduced-motion preference (issue #316): the drawer's slide is
+   decorative; nothing in the workspace depends on it. */
+@media (prefers-reduced-motion: reduce) {
+  .shell__sidebar {
+    transition: none;
+  }
+}
+
+/* Topbar shrink rules (issue #316): the breadcrumb trail gives up space on
+   narrow screens (ellipsised, full text stays in the accessibility tree) so
+   the fixed-width actions never push the page wider than the viewport. */
+.shell__topbar .shell__breadcrumbs {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.shell__breadcrumbs li {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.shell__breadcrumbs a,
+.shell__breadcrumbs span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shell__topbar-actions {
+  flex-shrink: 0;
+}

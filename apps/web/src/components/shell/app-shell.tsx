@@ -34,14 +34,18 @@ export function AppShell({ children, actions, inspectorAvailable = false, inspec
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const drawerTriggerRef = useRef<HTMLButtonElement>(null);
   const drawerNavRef = useRef<HTMLElement>(null);
+  const returnFocusToTrigger = useRef(false);
 
-  // Escape closes the drawer and hands focus back to the trigger.
+  // Escape closes the drawer; focus returns to the trigger afterwards.
   useEffect(() => {
     if (!drawerOpen) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        // The trigger button is not mounted while the drawer is open (the
+        // topbar renders the close control instead), so the ref is null
+        // here. Flag it and focus after the state flip remounts it.
+        returnFocusToTrigger.current = true;
         setDrawerOpen(false);
-        drawerTriggerRef.current?.focus();
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -51,6 +55,15 @@ export function AppShell({ children, actions, inspectorAvailable = false, inspec
   // Move focus into the drawer when it opens (mount effect of the nav).
   useEffect(() => {
     if (drawerOpen) drawerNavRef.current?.focus();
+  }, [drawerOpen]);
+
+  // Focus return: effects run after the commit, so the remounted trigger's
+  // ref is live by now (issue #316: focus is never lost behind the drawer).
+  useEffect(() => {
+    if (!drawerOpen && returnFocusToTrigger.current) {
+      returnFocusToTrigger.current = false;
+      drawerTriggerRef.current?.focus();
+    }
   }, [drawerOpen]);
 
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
@@ -87,6 +100,7 @@ export function AppShell({ children, actions, inspectorAvailable = false, inspec
         inspectorOpen={inspectorOpen}
         onInspectorToggle={() => setInspectorOpen((value) => !value)}
         actions={actions}
+        drawerTriggerRef={drawerTriggerRef}
       />
 
       <main className="shell__main" id="shell-main" tabIndex={-1}>

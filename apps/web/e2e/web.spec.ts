@@ -4,6 +4,8 @@
 // flow runs against a key generated at test time — no Keycloak needed.
 import { expect, test } from "@playwright/test";
 
+import { E2E_PROJECT_ID } from "./fixtures";
+
 import {
   fakeIdpCaptured,
   setFakeIdpMode,
@@ -411,8 +413,6 @@ test("the health panel retries without a full page reload", async ({ page }) => 
 // The browser-visible relay request (/api/projects/*/artifacts) is driven
 // with page.route fixtures for the client states; the relay itself streams
 // to the API server-side (no mock upload endpoint exists in the app).
-
-const E2E_PROJECT_ID = "7e57d004-2b97-0e25-a59e-00ddb1234567";
 
 test("the artifact upload screen is protected and reached after sign-in", async ({ page }) => {
   await page.goto(`/projects/${E2E_PROJECT_ID}/upload`);
