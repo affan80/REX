@@ -272,3 +272,135 @@ test("unknown addresses render the not-found page", async ({ page }) => {
   const body = await page.locator("body").innerText();
   expect(body).not.toMatch(/error|exception|stack|at /i);
 });
+
+// Overview health/readiness (issue #308). The client states are driven two
+// ways: unmocked against the real /api/health handler (which honestly reports
+// an unconfigured API origin in this E2E deployment), and via page.route on
+// the browser-visible /api/health request — that hop passes through the
+// browser, so a routed fixture is a client-state fixture, not a faked
+// backend. Server-side classification itself is covered by unit tests.
+
+type HealthPayload = {
+  baseUrlConfigured: boolean;
+  liveness: { kind: string; observedAt: string; reason?: string };
+  readiness: { kind: string; observedAt: string; reason?: string };
+};
+
+function payload(
+  liveness: { kind: string; reason?: string },
+  readiness: { kind: string; reason?: string },
+): HealthPayload {
+  const observedAt = new Date().toISOString();
+  return {
+    baseUrlConfigured: true,
+    liveness: { ...liveness, observedAt },
+    readiness: { ...readiness, observedAt },
+  };
+}
+
+const READY = { kind: "ready" };
+
+test("the overview reports an unconfigured API origin honestly", async ({ page }) => {
+  // No REX_API_BASE_URL is set in the E2E deployment, so the real handler
+  // answers "unconfigured": the overview must not invent a healthy state.
+  await page.goto("/overview");
+  await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+
+  const health = page.locator(".health");
+  await expect(health).toBeVisible();
+  await expect(health.getByText("API process", { exact: true })).toBeVisible();
+  await expect(health.getByText("Dependencies", { exact: true })).toBeVisible();
+  await expect(health.getByText("Not configured", { exact: true })).toHaveCount(2);
+  await expect(health.getByText(/cannot be observed/)).toHaveCount(2);
+
+  // Capability cards name the missing capability without implying an error.
+  for (const capability of ["Projects", "Artifacts", "Evidence", "Findings", "Workers", "AI gateway", "Project metrics"]) {
+    await expect(page.getByRole("heading", { name: capability, level: 3, exact: true })).toBeVisible();
+  }
+  // No activity section: no activity API exists, so none is rendered.
+  await expect(page.getByRole("heading", { name: /activity/i })).toHaveCount(0);
+});
+
+test("the overview shows ready health when both endpoints answer", async ({ page }) => {
+  await page.route("**/api/health", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload(READY, READY)) }),
+  );
+  await page.goto("/overview");
+  const health = page.locator(".health");
+  await expect(health.getByText("Ready", { exact: true })).toHaveCount(2);
+  await expect(health.getByText(/Observed at/)).toHaveCount(2);
+  // The panel announces asynchronous updates politely.
+  await expect(health).toHaveAttribute("aria-live", "polite");
+});
+
+test("the overview distinguishes process health from dependency readiness", async ({ page }) => {
+  await page.route("**/api/health", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(payload(READY, { kind: "not-ready" })),
+    }),
+  );
+  await page.goto("/overview");
+  const health = page.locator(".health");
+  await expect(health.getByText("Ready", { exact: true })).toHaveCount(1);
+  await expect(health.getByText("Not ready", { exact: true })).toHaveCount(1);
+  await expect(health.getByText(/dependency check is failing/)).toBeVisible();
+});
+
+test("an unreachable API is reported without claiming a state", async ({ page }) => {
+  await page.route("**/api/health", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(payload({ kind: "unreachable", reason: "fetch failed" }, { kind: "unreachable", reason: "timed out" })),
+    }),
+  );
+  await page.goto("/overview");
+  const health = page.locator(".health");
+  await expect(health.getByText("Unreachable", { exact: true })).toHaveCount(2);
+  await expect(health.getByText(/fetch failed/)).toBeVisible();
+  await expect(health.getByText(/timed out/)).toBeVisible();
+  // Nothing on the panel claims the API is healthy.
+  await expect(health.getByText("Ready", { exact: true })).toHaveCount(0);
+});
+
+test("a malformed API answer is shown as unknown, never healthy", async ({ page }) => {
+  await page.route("**/api/health", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(payload({ kind: "unknown" }, { kind: "unknown" })),
+    }),
+  );
+  await page.goto("/overview");
+  const health = page.locator(".health");
+  await expect(health.getByText("Unknown", { exact: true })).toHaveCount(2);
+  await expect(health.getByText(/no status is claimed/)).toHaveCount(2);
+});
+
+test("the health panel retries without a full page reload", async ({ page }) => {
+  let ready = true;
+  await page.route("**/api/health", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(ready ? payload(READY, READY) : payload(READY, { kind: "not-ready" })),
+    }),
+  );
+  await page.goto("/overview");
+  const health = page.locator(".health");
+  await expect(health.getByText("Ready", { exact: true })).toHaveCount(2);
+
+  // Mark the window: a full reload would wipe it.
+  await page.evaluate(() => {
+    (window as unknown as { e2eMarker: boolean }).e2eMarker = true;
+  });
+
+  ready = false;
+  await health.getByRole("button", { name: "Check again" }).click();
+  await expect(health.getByText("Not ready", { exact: true })).toHaveCount(1);
+  await expect(health.getByText("Ready", { exact: true })).toHaveCount(1);
+  const marker = await page.evaluate(() => (window as unknown as { e2eMarker?: boolean }).e2eMarker);
+  expect(marker).toBe(true); // same document: the retry never reloaded the page
+});
