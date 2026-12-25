@@ -207,3 +207,15 @@ and [`apps/web/src/app/(workspace)/projects/[projectId]/upload/page.tsx`](../../
 6. **Middleware:** `/projects/*` joined the middleware's presence-check list so deep links survive
    the login flow (returnTo was already validated same-origin); the (workspace) layout remains the
    authoritative session check.
+
+### 9.1 Upload receipt (#311)
+
+[`apps/web/src/components/artifacts/upload-receipt.tsx`](../../apps/web/src/components/artifacts/upload-receipt.tsx)
+renders the authoritative metadata from the upload response only: server-confirmed rows (artifact ID,
+project ID, SHA-256, size, correlation ID — monospace with copy controls) and client-supplied rows
+(filename, reported type) visually separated and labelled "client-supplied … not confirmed by the
+API". Missing fields render an explicit "Not returned by the API" placeholder instead of a fabricated
+value; the persistence limitation is stated in the receipt ("only from the upload response; no
+artifact read endpoint — refreshing loses it"); the stored bytes are labelled untrusted; the storage
+key is structurally unreachable from the receipt (`test/upload-safety.test.ts`). No GET artifact
+endpoint was invented and none exists in OpenAPI v1.2.0.

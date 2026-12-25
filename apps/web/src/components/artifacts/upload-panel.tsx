@@ -9,10 +9,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { CopyIdentifier } from "@/components/security/copy-identifier";
 import {
   MAX_UPLOAD_BYTES,
-  STORED_COPY,
   type BrowserUploadResult,
   classifyUploadOutcome,
   formatBytes,
@@ -20,12 +18,13 @@ import {
   uploadOutcomeView,
   type UploadOutcome,
 } from "@/lib/artifact-upload";
+import { UploadReceipt } from "@/components/artifacts/upload-receipt";
 
 type Phase =
   | { kind: "idle" }
   | { kind: "ready"; file: File }
   | { kind: "streaming"; file: File }
-  | { kind: "stored"; result: BrowserUploadResult; name: string }
+  | { kind: "stored"; result: BrowserUploadResult; name: string; mimeType?: string }
   | { kind: "failed"; outcome: Exclude<UploadOutcome, "stored"> };
 
 function uuid(): string {
@@ -64,7 +63,7 @@ export function UploadPanel({ projectId }: { projectId: string }) {
           | null;
 
         if (response.ok && body && "sha256" in body) {
-          setPhase({ kind: "stored", result: body, name: file.name });
+          setPhase({ kind: "stored", result: body, name: file.name, mimeType: file.type || undefined });
           return;
         }
         const status = typeof body?.status === "number" ? body.status : response.status;
@@ -172,38 +171,10 @@ export function UploadPanel({ projectId }: { projectId: string }) {
 
       {phase.kind === "stored" ? (
         <div className="upload__result">
-          <p className="upload__stored-label">{STORED_COPY.label}</p>
-          <p className="upload__hint">{STORED_COPY.detail}</p>
-          <dl className="upload__meta">
-            <div className="upload__meta-row">
-              <dt>Artifact ID</dt>
-              <dd>
-                <CopyIdentifier label="Artifact ID" value={phase.result.artifact_id} />
-              </dd>
-            </div>
-            <div className="upload__meta-row">
-              <dt>SHA-256</dt>
-              <dd>
-                <CopyIdentifier label="SHA-256" value={phase.result.sha256} />
-              </dd>
-            </div>
-            <div className="upload__meta-row">
-              <dt>Size</dt>
-              <dd>
-                {phase.result.size} bytes ({formatBytes(phase.result.size)})
-              </dd>
-            </div>
-            <div className="upload__meta-row">
-              <dt>File</dt>
-              <dd>{phase.name}</dd>
-            </div>
-            <div className="upload__meta-row">
-              <dt>Correlation ID</dt>
-              <dd>
-                <CopyIdentifier label="Correlation ID" value={phase.result.request_id} />
-              </dd>
-            </div>
-          </dl>
+          <UploadReceipt
+            result={phase.result}
+            clientSupplied={{ filename: phase.name, mimeType: phase.mimeType }}
+          />
           <button type="button" className="state__retry" onClick={() => setPhase({ kind: "idle" })}>
             Upload another artifact
           </button>
