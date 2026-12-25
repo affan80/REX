@@ -21,8 +21,20 @@ const WORKSPACE_PATHS = NAV_GROUPS.flatMap((group) =>
   group.items.filter((item) => item.status === "live").map((item) => item.path),
 );
 
+/**
+ * Project-scoped routes (issue #310): /projects/{id}/upload is deep-linkable
+ * and behind the same session boundary, but it is not in the navigation
+ * registry (it needs a project identity the API does not expose yet), so the
+ * registry alone cannot protect it. The middleware layer only checks cookie
+ * presence so the login flow preserves the deep link; the (workspace) layout
+ * stays the authoritative session check.
+ */
+const EXTRA_WORKSPACE_PREFIXES = ["/projects"];
+
 function isWorkspacePath(pathname: string): boolean {
-  return WORKSPACE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+  const inRegistry = WORKSPACE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+  const inProjectScope = EXTRA_WORKSPACE_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+  return inRegistry || inProjectScope;
 }
 
 export function middleware(request: NextRequest) {

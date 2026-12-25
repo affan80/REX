@@ -51,7 +51,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Artifacts",
         path: "/artifacts",
         status: "planned",
-        reason: "Artifact screens wait for the streamed upload UI (the API exists; the screen does not).",
+        reason: "Artifact screens exist per project (/projects/{id}/upload); navigation waits for authoritative project identity (issue #309).",
       },
       {
         monogram: "AN",

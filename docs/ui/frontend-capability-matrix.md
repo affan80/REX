@@ -174,3 +174,36 @@ Implemented in [`apps/web/src/lib/api-health.ts`](../../apps/web/src/lib/api-hea
    projects/artifacts/evidence/findings/workers/AI gateway/project metrics render the shared planned
    state with the specific missing capability named; observation timestamps are recorded by the
    observing process because the API returns none.
+
+## 9. Artifact intake screen (#310)
+
+Implemented in [`apps/web/src/lib/artifact-upload.ts`](../../apps/web/src/lib/artifact-upload.ts),
+[`apps/web/src/app/api/projects/[projectId]/artifacts/route.ts`](../../apps/web/src/app/api/projects/[projectId]/artifacts/route.ts),
+[`apps/web/src/components/artifacts/upload-panel.tsx`](../../apps/web/src/components/artifacts/upload-panel.tsx)
+and [`apps/web/src/app/(workspace)/projects/[projectId]/upload/page.tsx`](../../apps/web/src/app/(workspace)/projects/[projectId]/upload/page.tsx).
+
+1. **Route consumed:** `POST /v1/projects/{project_id}/artifacts` (§3 row), byte-for-byte per the
+   verified implementation: streamed `application/octet-stream`, required `x-rex-artifact-id`
+   (400 without it), `x-rex-filename` sanitized for header safety, 429 budget, 413 over 2 GiB
+   (`MAX_UPLOAD_BYTES`), 409 duplicate ID, 401/403 from the authorizer, 201
+   `{artifact_id, project_id, sha256, size, storage_key}`.
+2. **SDK adapter rationale (per the issue's handoff):** the generated client JSON-encodes every
+   body ([`packages/typescript-sdk/src/client.ts`](../../packages/typescript-sdk/src/client.ts)),
+   so it cannot express the streamed octet-stream contract. The smallest adapter is the same-origin
+   relay handler above, which streams `request.body` straight through (`duplex: "half"`, no
+   buffering, no shorter timeout than the API's own 3600 s window). No mock upload endpoint exists.
+3. **Credentials:** `REX_API_BASE_URL` and `REX_API_UPLOAD_TOKEN` are read server-side only; the
+   browser holds neither. Until the backend identity work lands (#341/#342), deployments without a
+   configured credential will see the API's own 401/403 rendered as first-class states — that is the
+   platform's real authorization posture, not a frontend simulation.
+4. **Project identity:** the screen is scoped by the URL (`/projects/{projectId}/upload`); the value
+   is an untrusted locator and every authorization decision stays with the API. No project selector,
+   no fabricated records (#309 documents the missing project-identity contract).
+5. **Result hygiene:** the relay strips `storage_key` from the API's 201 before the browser sees the
+   response (structural test enforces it) and forwards the safe correlation id; the result is
+   labelled "Stored successfully — has not been analysed"; no preview/execution surface exists
+   (structural test: no object URLs, no img/iframe/embed/object/svg, no dynamic href, no download
+   affordance); progress is indeterminate because the transport cannot measure wire progress.
+6. **Middleware:** `/projects/*` joined the middleware's presence-check list so deep links survive
+   the login flow (returnTo was already validated same-origin); the (workspace) layout remains the
+   authoritative session check.
