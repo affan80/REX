@@ -139,49 +139,49 @@ Status labels used here:
 | API contract | OpenAPI 3.1 document generated from the reference FastAPI service, with API versioning and breaking-change checks |
 | TypeScript SDK | Generated API methods/types and a hand-written fetch client with HTTPS defaults, redirect refusal, timeouts, request IDs and cursor pagination |
 | Shared configuration | Typed REX_* settings, structured logging and secret-pattern redaction for logs |
-| Local development dependencies | Docker Compose stack for PostgreSQL with pgvector, Valkey, Versity S3 Gateway, NATS JetStream and OpenTelemetry Collector |
+| Local development dependencies | Docker Compose stack for PostgreSQL with pgvector, Valkey, Versity S3 Gateway, NATS JetStream, OpenTelemetry Collector, Prometheus, Grafana and Loki |
 | Repository automation | CI, Python and TypeScript quality gates, repository guards, secret scanning, dependency scanning, dependency review, SBOM generation and OpenSSF Scorecard workflow |
 | Developer tooling | Pinned-tool bootstrap, service/package scaffolder, contract/OpenAPI/SDK generators, migration checks and policy scripts |
 | Documentation and governance | Architecture diagrams, ADRs, threat model, engineering standards, contribution rules, security policy and issue/PR templates |
 
-The reference API currently demonstrates a notes resource, not artifact ingestion or a complete investigation API. Its project-scoped database example uses PostgreSQL row-level security. The default DenyAll authorizer means project routes return a forbidden response until a real authorizer is explicitly supplied.
+The reference API currently exposes notes, streamed artifact upload and signed-evidence listing; it is not yet a complete investigation API. Its project-scoped database example uses PostgreSQL row-level security. The default DenyAll authorizer means project routes return a forbidden response until a real authorizer is explicitly supplied.
 
 The TypeScript SDK currently targets the existing API contract. It is not a full client for the future REX platform.
 
 ### Scaffolded or not yet implemented
 
-The following repository locations are placeholders or planned boundaries, not working services:
+The repository is past its placeholder stage: most areas contain working, tested code and the remaining gaps are product capabilities, not missing foundations. Per-area status:
 
 | Area | Repository path | Current state |
 |---|---|---|
-| Web application | apps/web | Placeholder; no Next.js application yet |
-| AI gateway | services/ai-gateway | Placeholder |
-| Scheduler | services/scheduler | Placeholder |
-| Integration service | services/integration-service | Placeholder |
-| Analysis workers | workers/analysis | Placeholder |
-| Dynamic workers | workers/dynamic | Placeholder |
-| Reverse-engineering workers | workers/reverse-engineering | Placeholder |
-| Validation workers | workers/validation | Placeholder |
-| Python SDK | packages/python-sdk | Placeholder |
-| CLI | packages/cli | Placeholder |
-| Plugin SDK | packages/plugin-sdk | Placeholder |
-| Tool adapters | packages/tool-adapters | Placeholder |
-| K3s and three-PC deployment | infrastructure/k3s, infrastructure/pc1-control-plane, infrastructure/pc2-workers, infrastructure/pc3-security-gateway | Placeholder |
+| Web application | apps/web | Implemented: Next.js Intelligence Workstation with OIDC login (PKCE), dark/light theme, streamed artifact upload and a read-only evidence explorer; Playwright + axe coverage |
+| AI gateway | services/ai-gateway | Partial: classification, redaction, delimiting and per-project budgets are implemented and tested; no real provider connector yet |
+| Scheduler | services/scheduler | Partial: versioned pipelines, permit issuance, dispatch and the analysis runner are implemented; no production daemon loop |
+| Integration service | services/integration-service | Partial: PC3-gated outbound dispatch with deny-before-send errors; config persistence and transports are still dev-grade |
+| Analysis workers | workers/analysis | Implemented: sandboxed identify, archive extraction with ADR-0017 limits and yara/syft tool parsing |
+| Dynamic workers | workers/dynamic | Planned: tracked by the P5 roadmap (#367) |
+| Reverse-engineering workers | workers/reverse-engineering | Planned: tracked by the P5 roadmap (#364) |
+| Validation workers | workers/validation | Partial: scope parsing, gateway-gated runs and signed outcomes are implemented; no container image yet |
+| Python SDK | packages/python-sdk | Partial: contract-conformant client covering the notes surface; artifacts/evidence methods are outstanding (#387) |
+| CLI | packages/cli | Partial: Go CLI with streamed upload, evidence listing, redaction and contract pinning |
+| Plugin SDK | packages/plugin-sdk | Partial: manifest validation, license policy and permit-bound run authorization; no plugin loader yet |
+| Tool adapters | packages/tool-adapters | Scaffold only: versioned adapter contract with 15 declared tool stubs (#361) |
+| K3s and three-PC deployment | infrastructure/k3s, infrastructure/pc1-control-plane, infrastructure/pc2-workers, infrastructure/pc3-security-gateway | Implemented manifests, network policies and install scripts guarded by tests; an actual lab deployment is still outstanding (#389) |
 
 ### Major product capabilities still outstanding
 
-- End-to-end artifact upload, content identification, quarantine and object-storage integration.
-- Safe archive extraction and a worker runtime with a selected sandbox technology.
-- Job scheduling, worker authentication, execution-permit enforcement and controlled network egress.
-- Signed, append-only evidence records and the evidence lifecycle.
-- Versioned analysis-tool adapters and real analysis pipelines.
-- AI gateway, provider integration, AI Council, project memory and search.
-- Evidence-linked findings, report generation and investigation views.
-- OIDC login, production authorization and service-to-service identity.
-- Web interface, CLI, Python SDK, plugin system and external integrations.
-- Three-PC K3s deployment, monitoring, backup/restore and release process.
+- Artifact library metadata, quarantine lifecycle states and the artifact list/download API.
+- The remaining worker kinds (dynamic, reverse-engineering) and their analysis pipelines.
+- Durable job state, worker registration and health, and the PC 3 egress transport.
+- Evidence export, retention controls and the provenance viewer.
+- Versioned analysis-tool adapters with real tool execution (#361).
+- Real AI provider connectors, AI Council wiring, project memory execution and search.
+- Evidence-linked findings workflow, report generation and investigation views.
+- API-side identity federation (Keycloak), production authorization wiring and service mTLS.
+- Web screens beyond upload/evidence, plugin loading, and external integrations.
+- An actual three-PC K3s deployment, k3s-level alerting and verified backup/restore drills.
 
-**Do not use the current repository as a production malware-analysis environment.** The sandbox, worker isolation, evidence-signing workflow and network gateway are architectural requirements, not currently delivered operational protections.
+**Do not use the current repository as a production malware-analysis environment.** The sandbox, permit enforcement, evidence signing and PC 3 gateway controls are implemented and regression-tested in this repository, but they are not yet deployed as the operational three-machine lab described in [docs/architecture/overview.md](docs/architecture/overview.md); production identity, key management and the deployment itself are tracked by the P1/P3/P11 roadmap epics (#326, #328, #336).
 
 ---
 
@@ -413,7 +413,7 @@ just migrate
 just migrate status
 ~~~
 
-The migration runner applies migrations by bounded context. The current checked-in application migration is the reference API's notes table and its project row-level-security policy. See [database/README.md](database/README.md).
+The migration runner applies migrations by bounded context. The checked-in API context carries nine migrations: notes, append-only audit, project memory, evidence, findings, least-privilege grants, single-use permit enforcement, audit integrity and index maintenance. See [database/README.md](database/README.md).
 
 ### 5. Run the checks
 
@@ -477,8 +477,10 @@ Current routes:
 | POST /v1/projects/{project_id}/notes | Create a project-scoped note |
 | GET /v1/projects/{project_id}/notes | List notes using cursor pagination |
 | GET /v1/projects/{project_id}/notes/{note_id} | Read a note |
+| POST /v1/projects/{project_id}/artifacts | Stream an artifact upload (2 GiB cap) |
+| GET /v1/projects/{project_id}/evidence | List signed evidence records |
 
-This is intentionally a small reference API. It does not yet expose artifact upload, analysis jobs, evidence, findings, AI Council or report endpoints.
+This is intentionally a small API surface. It does not yet expose analysis jobs, findings, AI Council or report endpoints.
 
 The contracts package uses JSON Schema 2020-12 as its source of truth. Generated Python and TypeScript types are committed and checked; do not edit generated files manually.
 
@@ -577,9 +579,7 @@ Useful tracking links:
 
 ### Architecture decisions
 
-Important choices are recorded in [Architecture Decision Records](docs/adr/README.md). Some technology choices have been made, while security- and lab-dependent decisions remain open or require owner ratification.
-
-Examples of unresolved decisions include the identity provider, sandbox technology, PC 3 VPN role, archive-extraction defaults, external-target authorization proof, lab K3s topology, backup destination, recovery objectives and commercial/open-source split. Do not infer a decision from an architecture diagram; check the corresponding ADR and decision register.
+Important choices are recorded in [Architecture Decision Records](docs/adr/README.md). The security- and lab-dependent decisions are accepted ADRs: identity provider Keycloak (ADR-0013, accepted), sandbox hardened Docker (ADR-0016, accepted), PC 3 VPN role (ADR-0018, accepted), external-target authorization proof (ADR-0019, accepted), lab K3s topology (ADR-0020, accepted), backup destination (ADR-0021, accepted), recovery objectives (ADR-0022, accepted) and the commercial/open-source split (ADR-0023, accepted). The one decision recorded under the owner's standing instruction — AI data classification and redaction (ADR-0012) — remains explicitly marked *ratification pending* in the [decision register](docs/architecture/decision-register.md). Do not infer a decision from an architecture diagram; check the corresponding ADR and decision register.
 
 ---
 

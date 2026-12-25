@@ -18,7 +18,7 @@ flowchart TB
     idp["<b>Identity provider</b><br/>[Keycloak, OIDC provider]<br/>ADR-0013"]
     ai["<b>AI model providers</b><br/>[External systems]<br/>Official APIs only"]
     feeds["<b>Vulnerability and rule feeds</b><br/>[External systems]<br/>e.g. vulnerability databases"]
-    targets["<b>Authorized external targets</b><br/>[External systems]<br/>Only with verified authorization, ADR #13"]
+    targets["<b>Authorized external targets</b><br/>[External systems]<br/>Only with verified authorization, ADR-0019"]
 
     researcher -- "Uses (web, CLI, SDK)" --> rex
     owner -- "Administers, approves" --> rex
@@ -57,7 +57,7 @@ flowchart LR
     end
 
     subgraph PC2["PC 2 — Workers (untrusted execution)"]
-        sandbox["<b>Sandbox</b><br/>[ADR #6: gVisor / Firecracker / VM]"]
+        sandbox["<b>Sandbox</b><br/>[ADR-0016: hardened Docker; gVisor/Firecracker as documented hardening paths]"]
         wa["<b>Analysis workers</b><br/>workers/analysis<br/>YARA, Syft, Grype, Semgrep,<br/>Trivy, Binwalk, TShark, Zeek"]
         wre["<b>Reverse-engineering workers</b><br/>workers/reverse-engineering<br/>radare2, Ghidra, JADX, Apktool"]
         wdyn["<b>Dynamic workers</b><br/>workers/dynamic<br/>Frida, GDB, LLDB"]
@@ -65,7 +65,7 @@ flowchart LR
     end
 
     subgraph PC3["PC 3 — Security gateway"]
-        gw["<b>Network gateway</b><br/>infrastructure/pc3-security-gateway<br/>Destinations, protocols, budgets.<br/>Never trusts worker values. VPN role: ADR #9"]
+        gw["<b>Network gateway</b><br/>infrastructure/pc3-security-gateway<br/>Destinations, protocols, budgets.<br/>Never trusts worker values. VPN role: ADR-0018"]
     end
 
     ext["External feeds, AI providers,<br/>authorized targets"]
@@ -128,20 +128,20 @@ The detailed threat model, with a rule-to-test matrix, is in [`docs/security/thr
 | Control-plane services | `services/{api,scheduler,ai-gateway,integration-service}` |
 | Workers | `workers/{analysis,dynamic,reverse-engineering,validation}` |
 | Shared contracts and SDKs | `packages/{contracts,python-sdk,typescript-sdk,cli,plugin-sdk,tool-adapters,shared-config}` |
-| Infrastructure | `infrastructure/{compose,k3s,pc1-control-plane,pc2-workers,pc3-security-gateway,monitoring,backup-recovery}` |
+| Infrastructure | `infrastructure/{compose,k3s,pc1-control-plane,pc2-workers,pc3-security-gateway,backup-recovery}` |
 | Decisions | [`docs/adr/`](../adr/README.md) |
 
 Service boundaries: no service imports another service's private code; shared types live only in `packages/contracts`.
 
-## Open decisions shown on these diagrams
+## Decisions shown on these diagrams
 
 | Element | Decision issue | Status |
 |---|---|---|
 | Identity provider | #3 | decided: Keycloak (ADR-0013) |
-| Sandbox technology | #6 | open |
+| Sandbox technology | #6 | decided in [ADR-0016](../adr/0016-sandbox-technology.md): hardened Docker (no network, read-only rootfs, dropped capabilities, non-root UID, resource limits); gVisor/Firecracker remain documented hardening paths |
 | mTLS between services | #47 | decided in [ADR-0014](../adr/0014-service-mtls-pki.md): cert-manager + trust-manager for K3s, ephemeral OpenSSL CA for local tests |
 | Audit log and secrets management | #58 | decided in [ADR-0015](../adr/0015-secrets-management.md): K8s Secrets + sealed-secrets, append-only PostgreSQL audit table |
 | Execution-permit signing and revocation | #8 | decided in [ADR-0010](../adr/0010-execution-permits.md): PASETO v4.public over Ed25519, single-use `jti` and key-epoch revocation |
-| PC 3 VPN role | #9 | open |
-| AI data classification and redaction | #12 | decided in [ADR-0012](../adr/0012-ai-data-classification-redaction.md): REX four-level scheme (`public`/`internal`/`confidential`/`restricted`), first-party redaction on PC 1, fail closed, Presidio as the named upgrade once it supports Python 3.15 |
-| External-target authorization proof | #13 | open |
+| PC 3 VPN role | #9 | decided in [ADR-0018](../adr/0018-pc3-vpn-role.md): host-level WireGuard on PC 3, VPN reachable only toward authorized target VLANs |
+| AI data classification and redaction | #12 | decided in [ADR-0012](../adr/0012-ai-data-classification-redaction.md): REX four-level scheme (`public`/`internal`/`confidential`/`restricted`), first-party redaction on PC 1, fail closed, Presidio as the named upgrade once it supports Python 3.15; ratification pending per the decision register |
+| External-target authorization proof | #13 | decided in [ADR-0019](../adr/0019-external-target-authorization-proof.md): signed TargetScope proof verified at the PC 3 gateway before any outbound traffic |

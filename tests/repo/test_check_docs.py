@@ -373,12 +373,18 @@ def test_rule_without_a_matrix_row_is_rejected(tmp_path: Path, skipped: tuple[in
 
 @pytest.mark.parametrize(
     "test_ref",
-    ["", "TBD", "`tests/unit/test_x.py::test_y`", "`tests/security/test_x.py`", "tests/security/test_x.py::test_y"],
+    ["", "TBD", "`docs/test_x.py::test_y`", "`tests/security/test_x.py`", "tests/security/test_x.py::test_y"],
 )
 def test_rule_without_a_planned_security_test_is_rejected(tmp_path: Path, test_ref: str) -> None:
     result = run_with_threat_model(tmp_path, threat_model(test_ref=test_ref))
     assert result.returncode == 1
     assert "THREAT-RULE" in codes(result)
+
+
+def test_a_planned_test_in_a_package_test_tree_is_accepted(tmp_path: Path) -> None:
+    text = threat_model(test_ref="`packages/worker-runtime/tests/test_x.py::test_case`")
+    result = run_with_threat_model(tmp_path, text)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_threat_model_without_a_matrix_table_is_rejected(tmp_path: Path) -> None:
