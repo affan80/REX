@@ -1108,3 +1108,14 @@ a {
   font-size: var(--rex-text-sm);
   color: var(--rex-color-text);
 }
+
+.receipt__client {
+  padding-top: var(--rex-space-2);
+  border-top: 1px dashed var(--rex-color-border);
+}
+
+.receipt__persistence {
+  margin-top: var(--rex-space-3);
+  padding-top: var(--rex-space-2);
+  border-top: 1px dashed var(--rex-color-border);
+}

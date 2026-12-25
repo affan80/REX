@@ -9,6 +9,7 @@ import { strictEqual } from "node:assert";
 
 const UPLOAD_SOURCES = [
   join(import.meta.dirname, "../src/components/artifacts/upload-panel.tsx"),
+  join(import.meta.dirname, "../src/components/artifacts/upload-receipt.tsx"),
   join(import.meta.dirname, "../src/lib/artifact-upload.ts"),
   join(import.meta.dirname, "../src/app/api/projects/[projectId]/artifacts/route.ts"),
 ];
@@ -41,11 +42,13 @@ describe("upload safety (issue #310)", () => {
 
   it("never exposes the storage key to the browser", () => {
     const panel = readFileSync(UPLOAD_SOURCES[0], "utf8");
-    const lib = readFileSync(UPLOAD_SOURCES[1], "utf8");
-    // The browser result type has no storage_key field, and the panel never
-    // references it.
+    const receipt = readFileSync(UPLOAD_SOURCES[1], "utf8");
+    const lib = readFileSync(UPLOAD_SOURCES[2], "utf8");
+    // The lib knows the field exists (to strip it); the panel and the receipt
+    // never reference it.
     strictEqual(lib.includes("storage_key"), true, "the lib must know the field exists (to strip it)");
     strictEqual(/storage_key/.test(panel), false, "the panel must never touch the storage key");
+    strictEqual(/storage_key/.test(receipt), false, "the receipt must never touch the storage key");
   });
 
   it("keeps the upload view styled with theme tokens only", () => {

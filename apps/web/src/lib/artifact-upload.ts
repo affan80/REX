@@ -181,3 +181,62 @@ export function formatBytes(bytes: number): string {
   }
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${unit}`;
 }
+
+// ---------------------------------------------------------------------
+// Upload receipt (issue #311): the authoritative metadata from the 201
+// response, clearly separated from client-supplied naming. The receipt
+// exists only inside the upload response — there is no artifact read
+// endpoint — so the copy must say so instead of implying persistence.
+// ---------------------------------------------------------------------
+
+export type ReceiptClientSupplied = {
+  filename?: string;
+  mimeType?: string;
+};
+
+export type ReceiptRow = {
+  section: "server" | "client";
+  label: string;
+  /** The value when the API returned it; absent rows render a "not returned" placeholder. */
+  value?: string;
+  mono?: boolean;
+  copyable?: boolean;
+};
+
+export const RECEIPT_NOT_RETURNED = "Not returned by the API";
+
+/** Rows for the receipt: server-confirmed first, client-supplied labelled as such. */
+export function receiptRows(
+  result: Partial<BrowserUploadResult>,
+  clientSupplied: ReceiptClientSupplied = {},
+): ReceiptRow[] {
+  const rows: ReceiptRow[] = [];
+  const serverRow = (label: string, value: string | number | undefined, mono = false): void => {
+    if (value === undefined || value === null || value === "") {
+      rows.push({ section: "server", label, value: RECEIPT_NOT_RETURNED });
+      return;
+    }
+    rows.push({ section: "server", label, value: String(value), mono, copyable: mono });
+  };
+  serverRow("Artifact ID", result.artifact_id, true);
+  serverRow("Project ID", result.project_id, true);
+  serverRow("SHA-256", result.sha256, true);
+  serverRow("Size", result.size !== undefined ? `${result.size} bytes` : undefined, true);
+  serverRow("Correlation ID", result.request_id, true);
+  // storage_key is internal by contract and is never rendered, even if a
+  // caller passes a loose object: the builder reads only known fields.
+  if (clientSupplied.filename) {
+    rows.push({ section: "client", label: "Filename (client-supplied)", value: clientSupplied.filename });
+  }
+  if (clientSupplied.mimeType) {
+    rows.push({ section: "client", label: "Reported type (client-supplied)", value: clientSupplied.mimeType });
+  }
+  return rows;
+}
+
+export const RECEIPT_COPY = {
+  untrusted: "The stored bytes are untrusted content: they are hashed and stored exactly as received, never parsed or previewed here.",
+  persistence:
+    "This receipt comes only from the upload response; there is no artifact read endpoint, so refreshing or leaving this page loses it. Keep the SHA-256 or artifact ID if you need the identity later.",
+  clientNote: "Client-supplied values are typed by the browser and are not confirmed by the API.",
+};

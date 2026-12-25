@@ -457,9 +457,15 @@ test("a successful upload shows identity fields and never the storage key", asyn
   await expect(page.getByText(/has not been analysed/)).toBeVisible();
   await expect(page.getByText("ab".repeat(32)).first()).toBeVisible();
   await expect(page.getByText(/5 bytes/)).toBeVisible();
+  await expect(page.locator(".upload__meta").getByText(E2E_PROJECT_ID)).toBeVisible(); // from the response
+  await expect(page.getByText(/Filename \(client-supplied\)/)).toBeVisible();
+  await expect(page.getByText("benign-fixture.txt")).toBeVisible();
+  await expect(page.getByText(/only from the upload response/)).toBeVisible();
+  await expect(page.getByText(/no artifact read endpoint/)).toBeVisible();
   await expect(page.getByText(/internal-should-never-render/)).toHaveCount(0);
   await expect(page.getByText("storage_key")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Copy SHA-256" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy Project ID" })).toBeVisible();
 });
 
 test("oversize and forbidden uploads render their honest states", async ({ page }) => {
