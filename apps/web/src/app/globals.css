@@ -825,3 +825,185 @@ a {
 .health__actions {
   margin: var(--rex-space-3) 0 0;
 }
+
+/* ------------------------------------------------------------------ */
+/* Shared security components (issue #313)                             */
+/* ------------------------------------------------------------------ */
+
+.sec {
+  margin: 0;
+}
+
+.sec--notice {
+  max-width: 560px;
+  padding: var(--rex-space-3) var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border: 1px solid var(--rex-color-border);
+  border-left: 3px solid var(--rex-color-warning);
+  border-radius: var(--rex-radius-md);
+}
+
+.sec--signature,
+.sec--review {
+  max-width: 560px;
+  padding: var(--rex-space-3) var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-md);
+}
+
+.sec--signature-verified,
+.sec--review-approved {
+  border-left: 3px solid var(--rex-color-success);
+}
+
+.sec--signature-present,
+.sec--review-reviewed {
+  border-left: 3px solid var(--rex-color-accent);
+}
+
+.sec--signature-unsigned,
+.sec--review-changes-requested {
+  border-left: 3px solid var(--rex-color-warning);
+}
+
+.sec--authorization {
+  max-width: 560px;
+  padding: var(--rex-space-3) var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border: 1px solid var(--rex-color-border);
+  border-left: 3px solid var(--rex-color-danger);
+  border-radius: var(--rex-radius-md);
+}
+
+.sec--inline {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--rex-space-2);
+  flex-wrap: wrap;
+}
+
+.sec-badge {
+  display: inline-block;
+  padding: 2px var(--rex-space-2);
+  font-size: var(--rex-text-xs);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-sm);
+  color: var(--rex-color-text);
+  background-color: var(--rex-color-surface-2);
+}
+
+.sec-badge--notice {
+  color: var(--rex-color-warning);
+  border-color: var(--rex-color-warning);
+}
+
+.sec-badge--ai {
+  color: var(--rex-color-ai);
+  border-color: var(--rex-color-ai);
+}
+
+.sec-badge--redacted {
+  color: var(--rex-color-text-secondary);
+}
+
+.sec-badge--authorization {
+  color: var(--rex-color-danger);
+  border-color: var(--rex-color-danger);
+}
+
+.sec-badge--signature,
+.sec-badge--review {
+  color: var(--rex-color-text);
+}
+
+.sec__title {
+  margin: 0 0 var(--rex-space-2);
+  font-size: var(--rex-text-section);
+}
+
+.sec__detail {
+  margin: var(--rex-space-2) 0 0;
+  color: var(--rex-color-text-secondary);
+}
+
+.sec__subject {
+  margin: var(--rex-space-1) 0 0;
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text-muted);
+  font-family: var(--rex-font-mono);
+}
+
+.sec__list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rex-space-2);
+}
+
+.sec__row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sec__label {
+  font-size: var(--rex-text-xs);
+  color: var(--rex-color-text-muted);
+}
+
+.sec__value {
+  margin: 0;
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text);
+  overflow-wrap: anywhere;
+}
+
+.sec__mono {
+  font-family: var(--rex-font-mono);
+  overflow-wrap: anywhere;
+}
+
+.sec__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rex-space-2);
+  flex-wrap: wrap;
+}
+
+.sec__copy--inline {
+  gap: var(--rex-space-1);
+}
+
+.sec__copy-button {
+  padding: 1px var(--rex-space-2);
+  font-size: var(--rex-text-xs);
+  color: var(--rex-color-text);
+  background-color: var(--rex-color-surface-2);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-sm);
+  cursor: pointer;
+}
+
+.sec__copy-button:hover {
+  background-color: var(--rex-color-surface-3);
+}
+
+.sec__copy-button:focus-visible {
+  outline: var(--rex-focus-ring-width) solid var(--rex-focus-ring-color);
+  outline-offset: var(--rex-focus-ring-offset);
+}
+
+.sec__copy-status {
+  font-size: var(--rex-text-xs);
+  color: var(--rex-color-text-secondary);
+  min-height: 1em;
+}
+
+.sec--provenance {
+  max-width: 560px;
+  padding: var(--rex-space-3) var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-md);
+}
