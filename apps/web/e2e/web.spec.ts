@@ -515,3 +515,92 @@ test("oversize and forbidden uploads render their honest states", async ({ page 
   await expect(page.getByText("Not allowed", { exact: true })).toBeVisible();
   await expect(page.getByText(/Check with the project owner/)).toBeVisible();
 });
+
+// Evidence explorer (issue #312). The screen lives at /projects/{projectId}/evidence
+// behind the same session boundary; the browser-visible relay request is driven
+// with page.route fixtures for the client states. The relay is a plain GET
+// pass-through — no mutation surface exists anywhere (structural tests).
+
+const EVIDENCE_FIXTURE = [
+  {
+    evidence_id: "aaaaaaaa-0000-4000-8000-000000000002",
+    project_id: E2E_PROJECT_ID,
+    permit_jti: "bbbbbbbb-0000-4000-8000-000000000002",
+    artifact_sha256: "11".repeat(32),
+    tool_name: "benign-analyser-b",
+    result_hash: "22".repeat(32),
+    signed_at: 1766636400,
+    signature: "ab".repeat(64),
+    signer_kid: "evidence-key-1",
+  },
+  {
+    evidence_id: "aaaaaaaa-0000-4000-8000-000000000001",
+    project_id: E2E_PROJECT_ID,
+    permit_jti: "bbbbbbbb-0000-4000-8000-000000000001",
+    artifact_sha256: "33".repeat(32),
+    tool_name: "benign-analyser-a",
+    result_hash: "44".repeat(32),
+    signed_at: 1766630000,
+    signature: "cd".repeat(64),
+    signer_kid: "evidence-key-1",
+  },
+];
+
+test("the evidence explorer is protected and lists records in server order", async ({ page }) => {
+  await page.route("**/api/projects/*/evidence*", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(EVIDENCE_FIXTURE) }),
+  );
+  await page.goto(`/projects/${E2E_PROJECT_ID}/evidence`);
+  await expect(page.getByRole("heading", { name: "Evidence", level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible(); // flow completed
+
+  const table = page.getByRole("table");
+  await expect(table).toBeVisible();
+  await expect(page.locator("caption")).toContainText("oldest last");
+
+  // Server ordering preserved: record -002 (signed later) is listed first.
+  const rows = table.locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("benign-analyser-b");
+  await expect(rows.nth(1)).toContainText("benign-analyser-a");
+  await expect(rows.nth(0)).toContainText("11".repeat(32));
+
+  // Copy controls for ids and hashes.
+  await expect(page.getByRole("button", { name: "Copy Evidence ID" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy Artifact SHA-256" }).first()).toBeVisible();
+
+  // The inspector shows all provenance metadata, presence — and the honest
+  // verification statement, never a verified badge.
+  await page.getByRole("button", { name: "Inspect", exact: true }).first().click();
+  await expect(page.getByText("Evidence integrity")).toBeVisible();
+  await expect(page.getByText("Permit JTI")).toBeVisible();
+  await expect(page.getByText("Signer key ID")).toBeVisible();
+  await expect(page.getByText("Signature present")).toBeVisible();
+  await expect(page.getByText(/Verification unavailable/)).toBeVisible();
+  await expect(page.getByText("Signature verified")).toHaveCount(0);
+});
+
+test("the evidence explorer shows empty and failure states honestly", async ({ page }) => {
+  await page.route("**/api/projects/*/evidence*", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) }),
+  );
+  await page.goto(`/projects/${E2E_PROJECT_ID}/evidence`);
+  await expect(page.getByText("No evidence yet")).toBeVisible();
+  await expect(page.getByText(/when analysis jobs produce signed results/)).toBeVisible();
+
+  // Forbidden is a first-class state, not an error page.
+  await page.unroute("**/api/projects/*/evidence*");
+  await page.route("**/api/projects/*/evidence*", (route) =>
+    route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ status: 403, code: "forbidden", request_id: "1" }) }),
+  );
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(page.getByText("Not allowed")).toBeVisible();
+
+  // Server failures render the shared failure state with a retry.
+  await page.unroute("**/api/projects/*/evidence*");
+  await page.route("**/api/projects/*/evidence*", (route) =>
+    route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ status: 500, code: "internal", request_id: "1" }) }),
+  );
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(page.getByText("Something failed on our side")).toBeVisible();
+});

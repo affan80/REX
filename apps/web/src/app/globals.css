@@ -1119,3 +1119,76 @@ a {
   padding-top: var(--rex-space-2);
   border-top: 1px dashed var(--rex-color-border);
 }
+
+/* ------------------------------------------------------------------ */
+/* Evidence explorer (issue #312)                                      */
+/* ------------------------------------------------------------------ */
+
+.evidence {
+  max-width: 960px;
+}
+
+.evidence__table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 var(--rex-space-3);
+  font-size: var(--rex-text-sm);
+}
+
+.evidence__caption {
+  text-align: left;
+  padding: 0 0 var(--rex-space-2);
+  color: var(--rex-color-text-muted);
+  font-size: var(--rex-text-xs);
+}
+
+.evidence__table th {
+  text-align: left;
+  padding: var(--rex-space-2);
+  border-bottom: 1px solid var(--rex-color-border);
+  color: var(--rex-color-text-secondary);
+  font-weight: 500;
+}
+
+.evidence__table td {
+  padding: var(--rex-space-2);
+  border-bottom: 1px solid var(--rex-color-border);
+  color: var(--rex-color-text);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.evidence__row--selected td {
+  background-color: var(--rex-color-surface-2);
+}
+
+.evidence__inspector {
+  margin: var(--rex-space-4) 0 0;
+  padding: var(--rex-space-3) var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-md);
+}
+
+.evidence__inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rex-space-3);
+}
+
+.evidence__signature {
+  margin: var(--rex-space-3) 0 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

@@ -66,7 +66,10 @@ export async function POST(
     accept: "application/json",
     "x-request-id": requestId,
   };
-  const token = process.env.REX_API_UPLOAD_TOKEN;
+  // The deployment's API credential, server-side only. REX_API_TOKEN is the
+  // general relay credential (issue #312); REX_API_UPLOAD_TOKEN (issue #310)
+  // remains accepted so existing deployments keep working.
+  const token = process.env.REX_API_TOKEN ?? process.env.REX_API_UPLOAD_TOKEN;
   if (token) headers.authorization = `Bearer ${token}`;
 
   let upstream: Response;
