@@ -7,7 +7,9 @@ Runs with the machine's own `python3` (3.10 or newer), before anything else is i
             put the binary in .tools/gitleaks/<version>/ (git-ignored). Refuses anything that does not match.
   scan      scan the git history of the checked-out commit (all of it, or `--log-opts base..head` for the
             commits of one change); other branches are not scanned
-  dir       scan the working tree, committed or not
+  dir       scan the working tree, committed or not; findings that live only in files git ignores
+            (untracked and ignored — local build artifacts that can never enter a commit or the
+            history) are printed and suppressed, everything else fails the scan
   staged    scan staged changes: the pre-commit hook
 
 Findings are redacted in the output. The configuration is `.gitleaks.toml`: the default rules and, on
@@ -27,6 +29,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+import json
 import os
 import platform as platform_module
 import subprocess
@@ -131,13 +134,85 @@ def install(
     return binary
 
 
-def scan_command(binary: Path, config: Path, mode: str, root: Path, log_opts: str) -> list[str]:
+def scan_command(
+    binary: Path, config: Path, mode: str, root: Path, log_opts: str, report: Path | None = None
+) -> list[str]:
     common = ["--no-banner", "--redact", "--verbose", "--config", str(config)]
+    if report is not None:
+        common += ["--report-format", "json", "--report-path", str(report)]
     if mode == "scan":
         return [str(binary), "git", *common, "--log-opts", log_opts or "HEAD", str(root)]
     if mode == "staged":
         return [str(binary), "git", "--staged", "--pre-commit", *common, str(root)]
     return [str(binary), "dir", *common, "--max-target-megabytes", "5", str(root)]
+
+
+def git_ignored_files(root: Path) -> set[str] | None:
+    """The untracked files git ignores, relative to `root` — the local artifacts a commit can never
+    carry. None when git cannot answer, which suppresses nothing (fail closed)."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "--others", "--ignored", "--exclude-standard", "-z"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {entry for entry in result.stdout.split("\0") if entry}
+
+
+def finding_relative_path(root: Path, finding: dict[str, object]) -> str | None:
+    """The finding's file relative to the scan root, or None when it does not sit under it."""
+    file = finding.get("File")
+    if not isinstance(file, str) or not file:
+        return None
+    try:
+        return Path(file).resolve().relative_to(root).as_posix()
+    except ValueError:
+        return None
+
+
+def run_dir(binary: Path, config: Path, root: Path) -> int:
+    """The working-tree scan. gitleaks still scans everything (the configuration keeps no allowlist);
+    afterwards the wrapper classifies the findings with git's own ignored-file truth: a finding in an
+    untracked git-ignored file is printed and suppressed, because that file cannot enter a commit or
+    the repository's history. Tracked files and untracked-not-ignored files (what the next commit
+    could carry) keep failing the scan. Git misbehaving suppresses nothing."""
+    with tempfile.TemporaryDirectory(prefix=".gitleaks-report.") as tmp:
+        report = Path(tmp) / "report.json"
+        completed = subprocess.run(scan_command(binary, config, "dir", root, "", report=report), cwd=root, check=False)
+        if completed.returncode != 1:
+            return completed.returncode
+        findings: list[object] = []
+        if report.is_file():
+            try:
+                loaded = json.loads(report.read_text(encoding="utf-8"))
+                if isinstance(loaded, list):
+                    findings = loaded
+            except (OSError, json.JSONDecodeError):
+                findings = []  # unclassifiable report: nothing is suppressed (fail closed)
+    ignored = git_ignored_files(root)
+    suppressed: list[str] = []
+    remaining = 0
+    for finding in findings:
+        if not isinstance(finding, dict):
+            remaining += 1
+            continue
+        rel = finding_relative_path(root, finding)
+        if ignored is not None and rel is not None and rel in ignored:
+            suppressed.append(rel)
+        else:
+            remaining += 1
+    if suppressed:
+        print(
+            f"gitleaks: {len(suppressed)} finding(s) suppressed in git-ignored paths (untracked build artifacts; "
+            "these files cannot enter the repository):"
+        )
+        for rel in suppressed:
+            print(f"  {rel}")
+    return 1 if remaining else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -155,6 +230,8 @@ def main(argv: list[str] | None = None) -> int:
         config = root / ".gitleaks.toml"
         if not config.is_file():
             raise InstallError(f"GL-CONFIG: {config} is missing")
+        if args.command == "dir":
+            return run_dir(binary, config, root)
         return subprocess.run(
             scan_command(binary, config, args.command, root, args.log_opts), cwd=root, check=False
         ).returncode
