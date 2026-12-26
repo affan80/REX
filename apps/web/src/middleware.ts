@@ -22,20 +22,16 @@ const WORKSPACE_PATHS = NAV_GROUPS.flatMap((group) =>
 );
 
 /**
- * Project-scoped routes (issues #310 and #309): /projects/{id}/upload and
- * /projects/{id}/notes are deep-linkable and behind the same session
- * boundary, but they are not in the navigation registry (the projects
- * directory screen is a planned follow-up), so the registry alone cannot
- * protect them. The middleware layer only checks cookie presence so the
- * login flow preserves the deep link; the (workspace) layout stays the
- * authoritative session check.
+ * Project-scoped routes (issues #310 and #309): /projects/{id}/upload,
+ * /projects/{id}/notes and the directory itself (#419) are deep-linkable and
+ * behind the same session boundary. Since the Projects nav item went live
+ * (#419), the registry's prefix rule covers every /projects/* path, so the
+ * registry alone protects them. The middleware layer only checks cookie
+ * presence so the login flow preserves the deep link; the (workspace) layout
+ * stays the authoritative session check.
  */
-const EXTRA_WORKSPACE_PREFIXES = ["/projects"];
-
 function isWorkspacePath(pathname: string): boolean {
-  const inRegistry = WORKSPACE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
-  const inProjectScope = EXTRA_WORKSPACE_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
-  return inRegistry || inProjectScope;
+  return WORKSPACE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
 export function middleware(request: NextRequest) {

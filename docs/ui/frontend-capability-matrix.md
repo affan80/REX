@@ -88,7 +88,7 @@ backend contract lands (searched: `services/api/src/rex_api/` routes and
 
 | Capability | Status |
 |---|---|
-| Project CRUD / project list for the signed-in user | **No route** (projects exist only as a path parameter; RLS scopes every query to one project) |
+| Project CRUD / project list for the signed-in user | **Shipped after this audit** (#415, #416): `GET/POST /v1/projects`, read/update/archive, memberships with policy-backed roles — the directory screen consumes the list (§9.4) |
 | Artifact list / detail / download / delete | **No route** (only the upload 201 receipt) |
 | Job lifecycle (submit, status, queue depth) | **No route** (jobs flow over NATS; the scheduler publishes, workers consume) |
 | Findings (list, detail, review workflow) | **No route** |
@@ -263,3 +263,23 @@ an invalid body is refused without a network call, and `409 project_archived` re
 and read-only" (the note the API added in #345 that the published contract does not yet declare —
 see §3.1). Note text renders as text only: no HTML injection surface exists (structural guard) and
 a hostile note body renders inert in the browser (E2E).
+
+### 9.4 Projects directory (#419)
+
+[`apps/web/src/lib/projects.ts`](../../apps/web/src/lib/projects.ts),
+[`apps/web/src/app/api/projects/route.ts`](../../apps/web/src/app/api/projects/route.ts),
+[`apps/web/src/components/projects/projects-directory.tsx`](../../apps/web/src/components/projects/projects-directory.tsx)
+and [`apps/web/src/app/(workspace)/projects/page.tsx`](../../apps/web/src/app/(workspace)/projects/page.tsx)
+consume `GET /v1/projects` (the authoritative caller-scoped directory shipped in #415, API v1.5.0):
+keyset pages, oldest first (`created_at, id` — server order preserved, no client-side sort or filter),
+`next_cursor` chaining only, never fabricated. The relay keeps the credential server-side (`REX_API_TOKEN`,
+`REX_API_UPLOAD_TOKEN` accepted), forwards `limit` (1–100) and `cursor` (≤ 512) only when well-formed, and
+reduces every upstream error to `{status, code, request_id}`. States: loading, empty, 401/403/422/network/
+server through #315, plus the dev-wildcard `400 wildcard_not_enumerable` as its own classified state — the
+dev wildcard identity may open any project but cannot enumerate the directory, so a generic "invalid request"
+copy would be dishonest. Each listed project links to its existing per-project screens
+(`/projects/{id}/upload|evidence|notes`) and renders name/description/state exactly as returned; archived
+projects (state `archived`) render read-only. The sidebar Projects item is live (the #306 shell guard pins
+the route to disk) and the middleware's extra `/projects` prefix was retired — the registry's prefix rule now
+covers every `/projects/*` path. Project create/edit/archive UI and membership management remain out of scope
+until their UX intent is settled.
