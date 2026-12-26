@@ -26,11 +26,35 @@ type Result struct {
 	ServerSHA256 string
 }
 
+// headerSafe reports whether s can travel in a request header value: printable
+// ASCII only. Control characters (CR, LF, tab, other C0/C1, DEL) are refused
+// here instead of failing late at the transport with an opaque
+// "invalid header field value" — caller input never reaches the header parser
+// (issue #428). Non-ASCII names travel fine and are the API's metadata anyway
+// (the filename is ignored for type detection, service-kit ingestion.py).
+func headerSafe(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 // Stream uploads a file to the API's published artifact route, computing SHA-256 on
 // the stream in bounded memory. The file is never fully loaded into memory; it is
 // read in chunks and tee'd through the hasher. CGO_ENABLED=0 and the standard
 // library's crypto/sha256 are used (condition 5).
 func Stream(apiClient *client.Client, projectID, artifactID, filename, filePath string) (*Result, error) {
+	if !headerSafe(artifactID) {
+		return nil, fmt.Errorf("invalid artifact id: control characters are not allowed (header-safe value required)")
+	}
+	if !headerSafe(filename) {
+		return nil, fmt.Errorf("invalid filename: control characters are not allowed (header-safe value required)")
+	}
 	file, err := os.Open(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("cannot open file: %w", err)

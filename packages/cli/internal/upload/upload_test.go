@@ -149,3 +149,63 @@ func TestStreamSurfacesAPIErrors(t *testing.T) {
 		t.Errorf("error should carry the status and the API's body: %v", err)
 	}
 }
+
+func TestStreamRefusesControlCharactersInFilename(t *testing.T) {
+	// Issue #428: the identity headers carry caller input. The transports
+	// would refuse a control character late with an opaque error; the CLI
+	// refuses before any bytes move, names the offending field, and makes
+	// no HTTP request on the refusal.
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer server.Close()
+
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "evil.bin")
+	if err := os.WriteFile(path, []byte("hello rex"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	apiClient := client.New(server.URL, "secret-token")
+	for _, hostile := range []string{"evil\r\nX-Injected: 1.bin", "tab\tname.bin", "del\x7f.bin", "bell\abell.bin"} {
+		_, err := Stream(apiClient, "11111111-1111-4111-8111-111111111111", "probe", hostile, path)
+		if err == nil {
+			t.Fatalf("Stream accepted the hostile filename %q", hostile)
+		}
+		if !strings.Contains(err.Error(), "filename") {
+			t.Errorf("error must name the offending field for %q: %v", hostile, err)
+		}
+	}
+	if requests != 0 {
+		t.Errorf("no HTTP request may happen on refusal, got %d", requests)
+	}
+}
+
+func TestStreamRefusesControlCharactersInArtifactID(t *testing.T) {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer server.Close()
+
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "sample.bin")
+	if err := os.WriteFile(path, []byte("hello rex"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	apiClient := client.New(server.URL, "secret-token")
+	_, err := Stream(apiClient, "11111111-1111-4111-8111-111111111111", "probe\nsecond", "sample.bin", path)
+	if err == nil {
+		t.Fatal("Stream accepted an artifact id with a newline")
+	}
+	if !strings.Contains(err.Error(), "artifact id") {
+		t.Errorf("error must name the offending field: %v", err)
+	}
+	if requests != 0 {
+		t.Errorf("no HTTP request may happen on refusal, got %d", requests)
+	}
+}
