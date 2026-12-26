@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import asyncpg
 import httpx
@@ -23,6 +23,9 @@ from rex_api.settings import ApiSettings
 
 PROJECT_A = UUID("00000000-0000-4000-8000-00000000000a")
 SUBJECT_X = "subject-x-of-project-a"
+# Fixed ids: a parametrized test id containing a fresh uuid4() differs per xdist
+# worker and breaks collection ("different tests were collected").
+INVITATION_X = UUID("00000000-0000-4000-8000-000000000110")
 
 
 def _settings() -> ApiSettings:
@@ -50,8 +53,8 @@ def _run_against_deny_all(case) -> None:
         ("PATCH", f"/v1/projects/{PROJECT_A}/members/{SUBJECT_X}", {"role": "analyst"}),
         ("DELETE", f"/v1/projects/{PROJECT_A}/members/{SUBJECT_X}", None),
         ("POST", f"/v1/projects/{PROJECT_A}/invitations", {"subject": SUBJECT_X, "role": "viewer"}),
-        ("POST", f"/v1/projects/{PROJECT_A}/invitations/{uuid4()}/accept", None),
-        ("DELETE", f"/v1/projects/{PROJECT_A}/invitations/{uuid4()}", None),
+        ("POST", f"/v1/projects/{PROJECT_A}/invitations/{INVITATION_X}/accept", None),
+        ("DELETE", f"/v1/projects/{PROJECT_A}/invitations/{INVITATION_X}", None),
         ("POST", f"/v1/projects/{PROJECT_A}/transfer-ownership", {"subject": SUBJECT_X}),
     ],
 )
