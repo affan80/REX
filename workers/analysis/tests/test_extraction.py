@@ -339,11 +339,7 @@ def test_zip_inside_a_tar_is_reexpanded(tmp_path: Path) -> None:
 
 def test_nested_tar_depth_is_capped(tmp_path: Path) -> None:
     """The depth cap applies to tar nesting too; deeper tars stay packed."""
-    report = (
-        extract_archive(make_tar_in_tar_chain(tmp_path / "deep.tar", depth=6), tmp_path / "work", SMALL)
-        if False
-        else extract_tar(make_tar_in_tar_chain(tmp_path / "deep.tar", depth=6), tmp_path / "work", SMALL)
-    )
+    report = extract_tar(make_tar_in_tar_chain(tmp_path / "deep.tar", depth=6), tmp_path / "work", SMALL)
     rejected = [v for v in report.verdicts if v.verdict.startswith("rejected")]
     assert any("depth" in v.verdict for v in rejected), report.verdicts
     assert list((tmp_path / "work").rglob("innermost.txt")) == []
