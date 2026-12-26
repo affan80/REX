@@ -524,27 +524,6 @@ a {
   font-size: var(--rex-text-page);
 }
 
-.page__card {
-  padding: var(--rex-space-4);
-  background-color: var(--rex-color-surface-1);
-  border: 1px solid var(--rex-color-border);
-  border-radius: var(--rex-radius-md);
-}
-
-.page__card-title {
-  margin: 0 0 var(--rex-space-2);
-  font-size: var(--rex-text-section);
-}
-
-.page__card p {
-  margin: 0 0 var(--rex-space-2);
-}
-
-.page__card-note {
-  font-size: var(--rex-text-sm);
-  color: var(--rex-color-text-muted);
-}
-
 /* Landing page theme toggle slot -------------------------------------- */
 
 .landing-theme-toggle {
