@@ -604,3 +604,144 @@ test("the evidence explorer shows empty and failure states honestly", async ({ p
   await page.getByRole("button", { name: "Check again" }).click();
   await expect(page.getByText("Something failed on our side")).toBeVisible();
 });
+
+// Research notes (issue #309). The screen lives at /projects/{projectId}/notes
+// behind the same session boundary; the relays (list GET, create POST) are the
+// only network surface. Fixtures drive the client states at the browser
+// boundary — the app's real relay logic stays unmocked.
+
+const NOTES_FIXTURE = {
+  items: [
+    {
+      id: "aaaaaaaa-0000-4000-8000-000000000001",
+      project_id: E2E_PROJECT_ID,
+      body: "first observation",
+      created_at: "2026-12-01T10:00:00Z",
+    },
+    {
+      id: "aaaaaaaa-0000-4000-8000-000000000002",
+      project_id: E2E_PROJECT_ID,
+      body: "second observation",
+      created_at: "2026-12-02T10:00:00Z",
+    },
+  ],
+  next_cursor: null,
+};
+
+const HOSTILE_NOTE = '<img src=x onerror=window.pwnedCanary=1><script>window.pwnedCanary=1</script>';
+
+test("notes list in server order and a created note renders as text, never HTML", async ({ page }) => {
+  const requestedUrls: string[] = [];
+  let createdBody: unknown = null;
+  page.on("request", (request) => {
+    if (request.url().includes("/api/projects/")) requestedUrls.push(request.url());
+  });
+  await page.route("**/api/projects/*/notes*", (route) => {
+    if (route.request().method() === "POST") {
+      createdBody = route.request().postDataJSON();
+      // The relay's JSON body is the contract's NoteIn; the 201 echoes a Note.
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "aaaaaaaa-0000-4000-8000-000000000003",
+          project_id: E2E_PROJECT_ID,
+          body: (createdBody as { body: string }).body,
+          created_at: "2026-12-03T10:00:00Z",
+        }),
+      });
+    }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(NOTES_FIXTURE) });
+  });
+
+  await page.goto(`/projects/${E2E_PROJECT_ID}/notes`);
+  await expect(page.getByRole("heading", { name: "Notes", level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible(); // flow completed
+
+  // Server order preserved: oldest first, exactly as returned.
+  const list = page.getByRole("list", { name: /oldest first/ });
+  const items = list.locator(".notes__item");
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText("first observation");
+  await expect(items.nth(1)).toContainText("second observation");
+
+  // A hostile note body is validated to the contract, sent verbatim as JSON —
+  // and rendered as text: no element is created, nothing executes.
+  await page.locator("#note-body").fill(HOSTILE_NOTE);
+  await page.getByRole("button", { name: "Add note", exact: true }).click();
+  await expect(page.getByText("Note added.")).toBeVisible();
+  expect(createdBody).toEqual({ body: HOSTILE_NOTE });
+  await expect(items).toHaveCount(3);
+  await expect(items.nth(2)).toContainText(HOSTILE_NOTE, { useInnerText: true });
+  await expect(list.locator("img")).toHaveCount(0);
+  await expect(list.locator("script")).toHaveCount(0);
+  const pwned = await page.evaluate(() => (window as { pwnedCanary?: boolean }).pwnedCanary ?? false);
+  expect(pwned).toBe(false);
+
+  // Scenario 13 analog: every relay request addressed the on-screen project.
+  expect(requestedUrls.length).toBeGreaterThan(0);
+  for (const url of requestedUrls) {
+    expect(url).toContain(`/api/projects/${E2E_PROJECT_ID}/notes`);
+  }
+});
+
+test("notes empty, forbidden, invalid and archived states render honestly", async ({ page }) => {
+  // Empty: the API answered with an empty page; the composer stays available.
+  await page.route("**/api/projects/*/notes*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ items: [], next_cursor: null }),
+    }),
+  );
+  await page.goto(`/projects/${E2E_PROJECT_ID}/notes`);
+  await expect(page.getByText("No notes yet")).toBeVisible();
+  await expect(page.getByText(/the first one you add appears here/)).toBeVisible();
+  await expect(page.locator("#note-body")).toBeVisible();
+
+  // Forbidden is a first-class state, not an error page.
+  await page.unroute("**/api/projects/*/notes*");
+  await page.route("**/api/projects/*/notes*", (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: JSON.stringify({ status: 403, code: "forbidden", request_id: "1" }),
+    }),
+  );
+  await page.reload();
+  await expect(page.getByText("Not allowed")).toBeVisible();
+
+  // The composer refuses a contract-invalid body without a network call.
+  await page.unroute("**/api/projects/*/notes*");
+  await page.route("**/api/projects/*/notes*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(NOTES_FIXTURE),
+    }),
+  );
+  await page.reload();
+  const postRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/notes") && request.method() === "POST") postRequests.push(request.url());
+  });
+  await page.getByRole("button", { name: "Add note", exact: true }).click();
+  await expect(page.getByText(/A note cannot be empty/)).toBeVisible();
+  expect(postRequests.length).toBe(0);
+
+  // An archived project refuses the write with 409: the composer says so.
+  await page.route("**/api/projects/*/notes*", (route) => {
+    if (route.request().method() === "POST") {
+      return route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ status: 409, code: "project_archived", request_id: "1" }),
+      });
+    }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(NOTES_FIXTURE) });
+  });
+  await page.locator("#note-body").fill("should not land");
+  await page.getByRole("button", { name: "Add note", exact: true }).click();
+  await expect(page.getByText(/archived and read-only/)).toBeVisible();
+  await expect(page.getByText("Note added.")).toHaveCount(0);
+});

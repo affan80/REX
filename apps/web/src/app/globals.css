@@ -1225,3 +1225,94 @@ a {
 .shell__topbar-actions {
   flex-shrink: 0;
 }
+
+/* ------------------------------------------------------------------ */
+/* Research notes (issue #309)                                         */
+/* ------------------------------------------------------------------ */
+
+.notes {
+  max-width: 960px;
+}
+
+.notes__list {
+  margin: 0 0 var(--rex-space-4);
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rex-space-2);
+}
+
+.notes__item {
+  padding: var(--rex-space-3) var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-md);
+}
+
+.notes__body {
+  margin: 0;
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notes__time {
+  margin: var(--rex-space-1) 0 0;
+  font-size: var(--rex-text-xs);
+  color: var(--rex-color-text-muted);
+}
+
+.notes__more {
+  margin: 0 0 var(--rex-space-4);
+}
+
+.notes__composer {
+  padding: var(--rex-space-4);
+  background-color: var(--rex-color-surface-1);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--rex-space-2);
+}
+
+.notes__label {
+  color: var(--rex-color-text);
+}
+
+.notes__textarea {
+  resize: vertical;
+  min-height: 4rem;
+  padding: var(--rex-space-2);
+  font-size: var(--rex-text-sm);
+  font-family: inherit;
+  color: var(--rex-color-text);
+  background-color: var(--rex-color-surface-2);
+  border: 1px solid var(--rex-color-border);
+  border-radius: var(--rex-radius-sm);
+}
+
+.notes__textarea:focus-visible {
+  outline: var(--rex-focus-ring-width) solid var(--rex-focus-ring-color);
+  outline-offset: var(--rex-focus-ring-offset);
+}
+
+.notes__hint {
+  margin: 0;
+  font-size: var(--rex-text-xs);
+  color: var(--rex-color-text-secondary);
+}
+
+.notes__warning {
+  margin: 0;
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-danger);
+}
+
+.notes__notice {
+  margin: 0;
+  font-size: var(--rex-text-sm);
+  color: var(--rex-color-success);
+}

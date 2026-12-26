@@ -22,12 +22,13 @@ const WORKSPACE_PATHS = NAV_GROUPS.flatMap((group) =>
 );
 
 /**
- * Project-scoped routes (issue #310): /projects/{id}/upload is deep-linkable
- * and behind the same session boundary, but it is not in the navigation
- * registry (it needs a project identity the API does not expose yet), so the
- * registry alone cannot protect it. The middleware layer only checks cookie
- * presence so the login flow preserves the deep link; the (workspace) layout
- * stays the authoritative session check.
+ * Project-scoped routes (issues #310 and #309): /projects/{id}/upload and
+ * /projects/{id}/notes are deep-linkable and behind the same session
+ * boundary, but they are not in the navigation registry (the projects
+ * directory screen is a planned follow-up), so the registry alone cannot
+ * protect them. The middleware layer only checks cookie presence so the
+ * login flow preserves the deep link; the (workspace) layout stays the
+ * authoritative session check.
  */
 const EXTRA_WORKSPACE_PREFIXES = ["/projects"];
 

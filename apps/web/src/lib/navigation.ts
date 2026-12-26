@@ -39,7 +39,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Projects",
         path: "/projects",
         status: "planned",
-        reason: "No project API exists yet — projects appear once project identity and CRUD land.",
+        reason: "The projects API exists (issue #345); the directory screen that would list accessible projects is a planned follow-up — per-project routes stay reachable by URL.",
       },
     ],
   },
@@ -51,7 +51,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Artifacts",
         path: "/artifacts",
         status: "planned",
-        reason: "Artifact screens exist per project (/projects/{id}/upload); navigation waits for authoritative project identity (issue #309).",
+        reason: "Artifact screens exist per project (/projects/{id}/upload); the projects directory screen is a planned follow-up — per-project routes stay reachable by URL.",
       },
       {
         monogram: "AN",
@@ -72,7 +72,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Evidence",
         path: "/evidence",
         status: "planned",
-        reason: "The evidence explorer exists per project (/projects/{id}/evidence); navigation waits for authoritative project identity (issue #309).",
+        reason: "The evidence explorer exists per project (/projects/{id}/evidence); the projects directory screen is a planned follow-up — per-project routes stay reachable by URL.",
       },
       {
         monogram: "FD",
