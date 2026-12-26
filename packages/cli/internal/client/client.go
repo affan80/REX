@@ -79,6 +79,67 @@ func (c *Client) do(r request) ([]byte, error) {
 	return payload, nil
 }
 
+// ListProjectProjects List the projects this identity can access, oldest first (generated from the OpenAPI path /v1/projects).
+func (c *Client) ListProjectProjects(limit string, cursor string) ([]byte, error) {
+	path := "/v1/projects"
+	query := url.Values{}
+	if limit != "" {
+		query.Add("limit", limit)
+	}
+	if cursor != "" {
+		query.Add("cursor", cursor)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.do(request{
+		method:        "GET",
+		path:          path,
+		body:          nil,
+		contentLength: -1,
+	})
+}
+
+// CreateProjectProject Create a project (generated from the OpenAPI path /v1/projects).
+func (c *Client) CreateProjectProject(body io.Reader) ([]byte, error) {
+	return c.do(request{
+		method:        "POST",
+		path:          "/v1/projects",
+		body:          body,
+		contentLength: -1,
+	})
+}
+
+// ReadProjectProject Read one project (generated from the OpenAPI path /v1/projects/{project_id}).
+func (c *Client) ReadProjectProject(projectID string) ([]byte, error) {
+	return c.do(request{
+		method:        "GET",
+		path:          fmt.Sprintf("/v1/projects/%s", projectID),
+		body:          nil,
+		contentLength: -1,
+	})
+}
+
+// UpdateProjectProject Update name/description (owner only) (generated from the OpenAPI path /v1/projects/{project_id}).
+func (c *Client) UpdateProjectProject(projectID string, body io.Reader) ([]byte, error) {
+	return c.do(request{
+		method:        "PATCH",
+		path:          fmt.Sprintf("/v1/projects/%s", projectID),
+		body:          body,
+		contentLength: -1,
+	})
+}
+
+// ArchiveProject Archive a project (owner only): the project becomes read-only (generated from the OpenAPI path /v1/projects/{project_id}/archive).
+func (c *Client) ArchiveProject(projectID string) ([]byte, error) {
+	return c.do(request{
+		method:        "POST",
+		path:          fmt.Sprintf("/v1/projects/%s/archive", projectID),
+		body:          nil,
+		contentLength: -1,
+	})
+}
+
 // UploadArtifact Upload an artifact (streamed, 2 GB cap, SHA-256 on the stream) (generated from the OpenAPI path /v1/projects/{project_id}/artifacts).
 func (c *Client) UploadArtifact(projectID string, body io.Reader, contentLength int64, artifactID string, filename string) ([]byte, error) {
 	return c.do(request{

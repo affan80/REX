@@ -16,7 +16,7 @@ import json
 import tempfile
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Protocol
+from typing import Annotated
 from uuid import UUID
 
 from cryptography.hazmat.primitives import serialization
@@ -30,55 +30,25 @@ from rex_service_kit.audit import write_audit
 from rex_service_kit.broker import Message, Publisher
 from rex_service_kit.db import project_scope
 from rex_service_kit.ingestion import ArtifactConflictError, IngestionError, ingest_artifact
+from rex_service_kit.isolation import storage_key
 from rex_service_kit.s3 import S3Error
 from rex_service_kit.telemetry import endpoint_from_env, new_span_id, new_trace_id, span
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from rex_api.auditing import AUDIT_ACTOR, AuditSink, DatabaseAuditSink
 from rex_api.authorization import ProjectAuthorizer
+from rex_api.projects import ensure_not_archived
 
 ARTIFACT_STORED_EVENT = "rex.artifact.stored.v1"
 UPLOAD_TIMEOUT_SECONDS = 3600  # 2 GB over a slow LAN; the cap, not a watch-dog, is the limit
-AUDIT_ACTOR = "rex-api"  # the OIDC identity (#3) is not wired yet; the service is the actor
 # Issue #273: the per-project concurrent-upload budget. Each in-flight upload
 # holds one slot from authorization until the response; the next one over the
 # budget is refused immediately (429) instead of multiplying resident memory.
 MAX_CONCURRENT_UPLOADS_PER_PROJECT = 4
 SPOOL_MAX_MEMORY_BYTES = 8 * 1024 * 1024  # the request spool rolls to disk beyond this
 
-
-class AuditSink(Protocol):
-    """Where the routes' audit records go (issue #270).
-
-    The default sink is the API's own database (append-only ``api.audit_log`` under
-    FORCE RLS, migration 0008). Tests may inject an in-memory sink to stay DB-free
-    while still asserting that every authorized action left a trail.
-    """
-
-    async def write(self, project_id: UUID, action: str, result: str, detail: dict) -> None: ...
-
-
-class DatabaseAuditSink:
-    """Writes audit records to ``api.audit_log`` in the project's row-level scope.
-
-    ADR-0009 condition 5 / B1-5: a request whose audit record cannot be written is
-    refused — a failure here propagates and the route never completes unaudited.
-    """
-
-    def __init__(self, engine: AsyncEngine) -> None:
-        self._engine = engine
-
-    async def write(self, project_id: UUID, action: str, result: str, detail: dict) -> None:
-        async with self._engine.begin() as connection:
-            async with project_scope(connection, project_id):
-                await write_audit(
-                    connection,
-                    actor=AUDIT_ACTOR,
-                    action=action,
-                    project_id=project_id,
-                    result=result,
-                    detail=detail,
-                )
+__all__ = ["AuditSink", "DatabaseAuditSink", "artifacts_router"]
 
 
 class ArtifactUploaded(BaseModel):
@@ -212,6 +182,23 @@ def artifacts_router(
         artifact_id = x_rex_artifact_id or request.query_params.get("artifact_id")
         if not artifact_id:
             return JSONResponse(status_code=400, content={"detail": "the x-rex-artifact-id header is required"})
+        # Fail fast on a malformed artifact id before any I/O (issue #274): the
+        # traversal check is pure, so a hostile probe costs neither a spool nor a
+        # database round trip. The refusal stays in the audit trail.
+        try:
+            storage_key(project_id, artifact_id)
+        except ValueError as exc:
+            await audit.write(project_id, "artifact.ingest", "failure", {"error": str(exc)})
+            raise ApiException(422, "invalid_request", str(exc)) from exc
+        # Issue #345: an archived project is read-only — the upload is refused before
+        # a single byte of the body is read (input validation first: it is pure and
+        # needs no database; the lifecycle gate runs inside the RLS scope).
+        try:
+            async with engine.begin() as connection, project_scope(connection, project_id):
+                await ensure_not_archived(connection, project_id)
+        except ApiException as exc:
+            await audit.write(project_id, "artifact.ingest", "deny", {"reason": exc.code})
+            raise
         declared_filename = x_rex_filename or "artifact"
 
         # Issue #273: take one of the project's upload slots before any byte is
@@ -224,7 +211,7 @@ def artifacts_router(
             await audit.write(
                 project_id,
                 "artifact.ingest",
-                "refused",
+                "deny",
                 {"reason": "upload_budget_exceeded", "limit": MAX_CONCURRENT_UPLOADS_PER_PROJECT},
             )
             return JSONResponse(

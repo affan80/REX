@@ -57,6 +57,21 @@ def read_env(path: Path) -> dict[str, str]:
 def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, str]]:
     if os.environ.get("REX_STACK_TESTS") != "1":
         pytest.skip("set REX_STACK_TESTS=1 to start a real Postgres")
+    # Local-development fallback (issue #345): point REX_EXTERNAL_POSTGRES at an already
+    # running Postgres ("host:port:user:password:template_db") and the fixtures clone a
+    # throwaway database from its template per test, exactly like the Compose path, but
+    # without starting a container. CI never sets it and keeps the Compose path below.
+    external = os.environ.get("REX_EXTERNAL_POSTGRES", "")
+    if external:
+        host, port, user, password, template = external.split(":")
+        yield {
+            "REX_POSTGRES_HOST": host,
+            "REX_POSTGRES_PORT": port,
+            "REX_POSTGRES_USER": user,
+            "REX_POSTGRES_PASSWORD": password,
+            "REX_POSTGRES_DB": template,
+        }
+        return
     root = tmp_path_factory.mktemp("postgres")
     shutil.copytree(REPO / "infrastructure" / "compose", root / "infrastructure" / "compose")
     port = free_port()
@@ -117,3 +132,38 @@ def database(server: dict[str, str]) -> Iterator[dict[str, str]]:
         yield {**server, "REX_POSTGRES_DB": name}
     finally:
         asyncio.run(_admin(server, f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+
+
+@pytest.fixture
+def api_settings(database: dict[str, str]) -> Iterator[object]:
+    """ApiSettings on a fully migrated database with a dedicated non-superuser login role.
+
+    The project routes (issue #345) legitimately touch the database on every allowed
+    request (the archived read-only gate runs inside the RLS scope), so API tests that
+    exercise an allowed request need real settings, not a fake DSN. Migrations run as
+    the owner; the service connects as a plain member of the `rex_api` group role.
+    """
+    from rex_api.settings import ApiSettings
+    from rex_migrations import DatabaseSettings, connect, discover, upgrade
+
+    login, password = f"svc_{secrets.token_hex(4)}", secrets.token_hex(12)
+
+    async def prepare() -> None:
+        owner = DatabaseSettings(**{k.removeprefix("REX_").lower(): v for k, v in database.items()})
+        connection = await connect(owner)
+        try:
+            await upgrade(connection, discover(REPO))
+            await connection.execute(f"CREATE ROLE {login} LOGIN PASSWORD '{password}' NOSUPERUSER NOBYPASSRLS")
+            await connection.execute(f"GRANT rex_api TO {login}")
+        finally:
+            await connection.close()
+
+    asyncio.run(prepare())
+    yield ApiSettings(
+        environment="test",
+        postgres_host=database["REX_POSTGRES_HOST"],
+        postgres_port=int(database["REX_POSTGRES_PORT"]),
+        postgres_user=login,
+        postgres_password=password,
+        postgres_db=database["REX_POSTGRES_DB"],
+    )

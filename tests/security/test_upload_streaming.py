@@ -70,9 +70,12 @@ class _Audit:
         self.records.append((action, result))
 
 
-def _client(storage: _FakeStorage, tmp_path: Path) -> TestClient:  # noqa: ARG001
+def _client(storage: _FakeStorage, tmp_path: Path, settings: ApiSettings | None = None) -> TestClient:  # noqa: ARG001
+    """`settings=None` keeps the legacy fake DSN for middleware-level refusals that
+    never reach a route; issue #345 gave every allowed upload a legitimate DB leg
+    (the archived read-only gate), so route-level tests pass the real `api_settings`."""
     return TestClient(
-        create_api(_settings(), _AllowAll(), broker=InMemoryBroker(), storage=storage, audit_sink=_Audit())
+        create_api(settings or _settings(), _AllowAll(), broker=InMemoryBroker(), storage=storage, audit_sink=_Audit())
     )
 
 
@@ -87,9 +90,9 @@ def _upload(client: TestClient, body: bytes, artifact_id: str = "art-1"):
 # --- route-scoped body limit: the advertised 2 GB class is reachable ----------
 
 
-def test_upload_over_one_mib_succeeds(tmp_path) -> None:
+def test_upload_over_one_mib_succeeds(tmp_path, api_settings) -> None:
     """The headline defect: a 2 MiB upload must be 201, not 413 (issue #273)."""
-    client = _client(_FakeStorage(), tmp_path)
+    client = _client(_FakeStorage(), tmp_path, settings=api_settings)
     body = b"a" * (2 * MIB)
     response = _upload(client, body)
     assert response.status_code == 201, response.json()
@@ -211,10 +214,10 @@ async def _collect(body):
     return out
 
 
-def test_upload_stores_the_exact_bytes_for_a_large_body(tmp_path) -> None:
+def test_upload_stores_the_exact_bytes_for_a_large_body(tmp_path, api_settings) -> None:
     """End to end: a 12 MiB upload stores byte-identical content (no lost/corrupted chunks)."""
     storage = _FakeStorage()
-    client = _client(storage, tmp_path)
+    client = _client(storage, tmp_path, settings=api_settings)
     body = bytes(range(256)) * (12 * MIB // 256)
     response = _upload(client, body, artifact_id="art-12mib")
     assert response.status_code == 201
@@ -224,13 +227,13 @@ def test_upload_stores_the_exact_bytes_for_a_large_body(tmp_path) -> None:
     assert stored == body
 
 
-def test_spool_is_closed_when_ingestion_fails(tmp_path) -> None:
+def test_spool_is_closed_when_ingestion_fails(tmp_path, api_settings) -> None:
     """A failed ingestion (duplicate id) must not leak the temp file."""
     storage = _FakeStorage()
-    client = _client(storage, tmp_path)
-    first = _upload(client, b"payload", artifact_id="art-dup")
+    with _client(storage, tmp_path, settings=api_settings) as client:
+        first = _upload(client, b"payload", artifact_id="art-dup")
+        second = _upload(client, b"payload", artifact_id="art-dup")
     assert first.status_code == 201
-    second = _upload(client, b"payload", artifact_id="art-dup")
     assert second.status_code == 409
     # The spooled temp files were closed (no leaked open handles beyond the
     # clients' own); SpooledTemporaryFile cleanup happens on close.
@@ -284,39 +287,42 @@ def test_stream_put_rejects_a_stream_longer_than_expected(tmp_path) -> None:
 # --- per-project concurrent upload budget --------------------------------------
 
 
-def test_fifth_concurrent_upload_is_refused_with_429(tmp_path) -> None:
+def test_fifth_concurrent_upload_is_refused_with_429(tmp_path, api_settings) -> None:
     """Four concurrent uploads per project fit; the fifth gets 429 immediately."""
     storage = _FakeStorage()
     storage.slow_seconds = 1.0  # hold the first four in their slots
-    client = _client(storage, tmp_path)
 
     import threading
 
     results: list[int] = []
     start_barrier = threading.Barrier(5)
 
-    def do_upload(artifact_id: str) -> None:
-        start_barrier.wait(timeout=5)
-        response = _upload(client, b"payload", artifact_id=artifact_id)
-        results.append(response.status_code)
+    # One entered client: all five requests share the app's upload-slot registry
+    # and the portal's single event loop (the asyncpg pool is loop-bound).
+    with _client(storage, tmp_path, settings=api_settings) as client:
 
-    threads = [threading.Thread(target=do_upload, args=(f"art-{i}",)) for i in range(5)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=30)
+        def do_upload(artifact_id: str) -> None:
+            start_barrier.wait(timeout=5)
+            response = _upload(client, b"payload", artifact_id=artifact_id)
+            results.append(response.status_code)
+
+        threads = [threading.Thread(target=do_upload, args=(f"art-{i}",)) for i in range(5)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
     assert results.count(201) == 4, results
     assert results.count(429) == 1, results
 
 
-def test_slot_frees_after_completion(tmp_path) -> None:
+def test_slot_frees_after_completion(tmp_path, api_settings) -> None:
     """After an upload finishes, the freed slot admits another concurrent upload."""
     storage = _FakeStorage()
-    client = _client(storage, tmp_path)
-    assert _upload(client, b"one", "art-a").status_code == 201
-    assert _upload(client, b"two", "art-b").status_code == 201
-    # Sequential requests reuse the same slot without refusal.
-    assert _upload(client, b"three", "art-c").status_code == 201
+    with _client(storage, tmp_path, settings=api_settings) as client:
+        assert _upload(client, b"one", "art-a").status_code == 201
+        assert _upload(client, b"two", "art-b").status_code == 201
+        # Sequential requests reuse the same slot without refusal.
+        assert _upload(client, b"three", "art-c").status_code == 201
 
 
 def test_budget_refusal_names_the_limit(tmp_path) -> None:
