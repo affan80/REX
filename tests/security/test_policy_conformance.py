@@ -111,10 +111,11 @@ def test_an_archived_project_allows_reads() -> None:
         # Viewer/Analyst/Owner: cannot do system operations
         (Operation.PERMIT_ISSUE, Role.OWNER, False),
         (Operation.GATEWAY_EGRESS, Role.OWNER, False),
-        # Artifact ingest: denied for all roles (no table entry)
+        # Artifact ingest: writes — analyst and owner, never viewer (issue #343
+        # wired the ingestion API into the policy table)
         (Operation.ARTIFACT_INGEST, Role.VIEWER, False),
-        (Operation.ARTIFACT_INGEST, Role.ANALYST, False),
-        (Operation.ARTIFACT_INGEST, Role.OWNER, False),
+        (Operation.ARTIFACT_INGEST, Role.ANALYST, True),
+        (Operation.ARTIFACT_INGEST, Role.OWNER, True),
     ],
 )
 def test_decide_table_cases(operation: Operation, role: Role, expected_allowed: bool) -> None:
@@ -204,9 +205,9 @@ BENCHMARK_CASES = [
     (Operation.PERMIT_ISSUE, Role.SYSTEM, False, True, "system issues permit"),
     (Operation.GATEWAY_EGRESS, Role.SYSTEM, False, True, "system manages gateway"),
     (Operation.PERMIT_ISSUE, Role.OWNER, False, False, "owner cannot issue permit"),
-    (Operation.ARTIFACT_INGEST, Role.OWNER, False, False, "artifact ingest denied (no table)"),
-    (Operation.ARTIFACT_INGEST, Role.ANALYST, False, False, "artifact ingest denied (no table)"),
-    (Operation.ARTIFACT_INGEST, Role.VIEWER, False, False, "artifact ingest denied (no table)"),
+    (Operation.ARTIFACT_INGEST, Role.OWNER, False, True, "owner ingests artifacts"),
+    (Operation.ARTIFACT_INGEST, Role.ANALYST, False, True, "analyst ingests artifacts"),
+    (Operation.ARTIFACT_INGEST, Role.VIEWER, False, False, "viewer cannot ingest (uploads are writes)"),
     (Operation.NOTES_READ, Role.SYSTEM, False, False, "system cannot read notes"),
 ]
 

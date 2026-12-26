@@ -18,7 +18,7 @@ an explicit restore policy (#343/#392 governance) would have to introduce both o
 # annotated dependency below must stay a runtime object for FastAPI to resolve it
 # (module-level string annotations would leave it an unresolvable ForwardRef).
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -33,6 +33,16 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from rex_api.auditing import AuditSink, DatabaseAuditSink
 from rex_api.authorization import ProjectLifecycleAuthorizer
+
+memberships = Table(
+    "memberships",
+    MetaData(schema="api"),
+    Column("project_id", SaUuid, primary_key=True),
+    Column("subject", Text, primary_key=True),
+    Column("role", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
 
 projects = Table(
     "projects",
@@ -94,13 +104,16 @@ def projects_router(
     audit: AuditSink = audit_sink or DatabaseAuditSink(engine)
     router = APIRouter(prefix="/v1/projects", tags=["projects"])
 
-    async def scoped(request: Request, project_id: UUID) -> AsyncIterator[AsyncConnection]:
-        """Authorize the per-project action, then open the RLS scope for its statements."""
-        await authorizer.authorize(request, project_id, request.method)
-        async with engine.begin() as connection, project_scope(connection, project_id):
-            yield connection
+    def require(action: str) -> Callable[[Request, UUID], AsyncIterator[AsyncConnection]]:
+        """Authorize one policy operation, then open the RLS scope (issue #343:
+        the action is the policy table's operation name, not the HTTP method)."""
 
-    Scoped = Annotated[AsyncConnection, Depends(scoped)]  # noqa: N806
+        async def dep(request: Request, project_id: UUID) -> AsyncIterator[AsyncConnection]:
+            await authorizer.authorize(request, project_id, action)
+            async with engine.begin() as connection, project_scope(connection, project_id):
+                yield connection
+
+        return dep
 
     @router.post("", status_code=201, response_model=Project, name="create_project", summary="Create a project")
     async def create_project(request: Request, body: ProjectIn) -> Project:
@@ -114,6 +127,9 @@ def projects_router(
                 )
                 .returning(*projects.c)
             )
+            # Issue #343: the creator becomes the project's first owner — the
+            # membership table is the single source of the role gate.
+            await connection.execute(insert(memberships).values(project_id=project_id, subject=subject, role="owner"))
             # Commit before the response bytes are sent: a client that writes and reads
             # again immediately must never observe the pre-commit snapshot (see notes).
             await connection.commit()
@@ -160,7 +176,9 @@ def projects_router(
         name="read_project",
         summary="Read one project",
     )
-    async def read_project(project_id: UUID, connection: Scoped) -> Project:
+    async def read_project(
+        project_id: UUID, connection: Annotated[AsyncConnection, Depends(require("project.read"))]
+    ) -> Project:
         row = (await connection.execute(select(*projects.c).where(projects.c.id == project_id))).one_or_none()
         if row is None:
             raise ApiException(404, "not_found", "No such project.")
@@ -173,7 +191,12 @@ def projects_router(
         name="update_project",
         summary="Update name/description (owner only)",
     )
-    async def update_project(project_id: UUID, request: Request, body: ProjectUpdate, connection: Scoped) -> Project:
+    async def update_project(
+        project_id: UUID,
+        request: Request,
+        body: ProjectUpdate,
+        connection: Annotated[AsyncConnection, Depends(require("project.update"))],
+    ) -> Project:
         row = (await connection.execute(select(*projects.c).where(projects.c.id == project_id))).one_or_none()
         if row is None:
             raise ApiException(404, "not_found", "No such project.")
@@ -198,7 +221,11 @@ def projects_router(
         name="archive_project",
         summary="Archive a project (owner only): the project becomes read-only",
     )
-    async def archive_project(project_id: UUID, request: Request, connection: Scoped) -> Project:
+    async def archive_project(
+        project_id: UUID,
+        request: Request,
+        connection: Annotated[AsyncConnection, Depends(require("project.archive"))],
+    ) -> Project:
         row = (await connection.execute(select(*projects.c).where(projects.c.id == project_id))).one_or_none()
         if row is None:
             raise ApiException(404, "not_found", "No such project.")
