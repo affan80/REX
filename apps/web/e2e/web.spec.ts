@@ -628,7 +628,7 @@ const NOTES_FIXTURE = {
   next_cursor: null,
 };
 
-const HOSTILE_NOTE = '<img src=x onerror=window.__pwned=1><script>window.__pwned=1</script>';
+const HOSTILE_NOTE = '<img src=x onerror=window.pwnedCanary=1><script>window.pwnedCanary=1</script>';
 
 test("notes list in server order and a created note renders as text, never HTML", async ({ page }) => {
   const requestedUrls: string[] = [];
@@ -675,7 +675,7 @@ test("notes list in server order and a created note renders as text, never HTML"
   await expect(items.nth(2)).toContainText(HOSTILE_NOTE, { useInnerText: true });
   await expect(list.locator("img")).toHaveCount(0);
   await expect(list.locator("script")).toHaveCount(0);
-  const pwned = await page.evaluate(() => (window as { __pwned?: boolean }).__pwned ?? false);
+  const pwned = await page.evaluate(() => (window as { pwnedCanary?: boolean }).pwnedCanary ?? false);
   expect(pwned).toBe(false);
 
   // Scenario 13 analog: every relay request addressed the on-screen project.
