@@ -106,6 +106,34 @@ def test_health_readiness_and_openapi(settings: ApiSettings) -> None:
     run(settings, case)
 
 
+def test_the_notes_contract_declares_every_status_the_routes_can_return() -> None:
+    """The published document is the only thing a client may build on (issue #418): every
+    status a handler can produce must be declared on the operation. The archived guard
+    (#345) refuses the write with `409 project_archived` — declared as an ApiError, not
+    just raised. Runs without the stack: `app.openapi()` only inspects signatures.
+    """
+    from rex_service_kit.broker import Message
+
+    class _NoBroker:
+        async def publish(self, message: Message) -> None:  # pragma: no cover - never called
+            raise AssertionError("the contract broker must never publish")
+
+    class _NoStorage:
+        pass
+
+    app = create_api(
+        ApiSettings(environment="test", postgres_host="127.0.0.1", postgres_port=5432),
+        broker=_NoBroker(),
+        storage=_NoStorage(),
+    )
+    notes = app.openapi()["paths"]["/v1/projects/{project_id}/notes"]
+    assert set(notes["post"]["responses"]) == {"201", "403", "409", "413", "422", "500", "504"}
+    assert set(notes["get"]["responses"]) == {"200", "400", "403", "422", "500", "504"}
+    for status in ("403", "409", "413", "422", "500", "504"):
+        ref = notes["post"]["responses"][status]["content"]["application/json"]["schema"]["$ref"]
+        assert ref == "#/components/schemas/ApiError", f"{status} must document the ApiError envelope"
+
+
 def test_readiness_fails_when_the_database_is_unreachable(settings: ApiSettings) -> None:
     broken = settings.model_copy(update={"postgres_port": 1})
 

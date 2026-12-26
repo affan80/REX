@@ -26,7 +26,7 @@ from rex_api.settings import ApiSettings
 # The version of the public API document (docs/api/openapi.json), not of this package: SemVer, major = the /v1 path.
 # Breaking changes need a new major and additive ones a new minor (scripts/check_api_breaking.py).
 API_TITLE = "REX API"
-API_VERSION = "1.4.0"  # 1.4.0: additive — membership/roles/invitation routes (#343) + policy-backed roles
+API_VERSION = "1.5.0"  # 1.5.0: additive — the notes create 409 (archived write refusal) is declared (#418)
 
 
 def create_api(

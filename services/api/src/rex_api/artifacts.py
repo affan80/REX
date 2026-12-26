@@ -22,10 +22,9 @@ from uuid import UUID
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import APIRouter, Header, Request
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from rex_contracts.events.event_envelope import EventEnvelope
-from rex_service_kit import ApiException
+from rex_service_kit import ApiException, error_responses
 from rex_service_kit.audit import write_audit
 from rex_service_kit.broker import Message, Publisher
 from rex_service_kit.db import project_scope
@@ -153,6 +152,12 @@ def artifacts_router(
         response_model=ArtifactUploaded,
         name="upload_artifact",
         summary="Upload an artifact (streamed, 2 GB cap, SHA-256 on the stream)",
+        # Issue #418: every status the upload path can produce is declared with the
+        # canonical ApiError envelope — the #251 conflict (409), the #273 budget (429),
+        # the #274 storage failure (502), the missing identity and length-mismatch
+        # refusals (400). The oversize 413 is added by the service kit for any
+        # operation with a request body.
+        responses=error_responses(400, 409, 429, 502),
         # The body is streamed raw (request.stream()), so FastAPI cannot infer it:
         # declare the octet-stream body in the contract explicitly (issue #269) —
         # the generated CLI client and every SDK build requests from this document.
@@ -181,7 +186,9 @@ def artifacts_router(
             raise
         artifact_id = x_rex_artifact_id or request.query_params.get("artifact_id")
         if not artifact_id:
-            return JSONResponse(status_code=400, content={"detail": "the x-rex-artifact-id header is required"})
+            # Issue #418: every refusal body is the canonical ApiError envelope, declared
+            # in the contract — clients may build on this status and shape.
+            raise ApiException(400, "missing_artifact_identity", "the x-rex-artifact-id header is required")
         # Fail fast on a malformed artifact id before any I/O (issue #274): the
         # traversal check is pure, so a hostile probe costs neither a spool nor a
         # database round trip. The refusal stays in the audit trail.
@@ -214,12 +221,11 @@ def artifacts_router(
                 "deny",
                 {"reason": "upload_budget_exceeded", "limit": MAX_CONCURRENT_UPLOADS_PER_PROJECT},
             )
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "detail": "upload_budget_exceeded",
-                    "message": f"the project already has {MAX_CONCURRENT_UPLOADS_PER_PROJECT} uploads in flight",
-                },
+            # Issue #418: the budget refusal is canonical (ApiError) and declared (429).
+            raise ApiException(
+                429,
+                "upload_budget_exceeded",
+                f"the project already has {MAX_CONCURRENT_UPLOADS_PER_PROJECT} uploads in flight",
             )
         await slot.acquire()
         try:
@@ -258,9 +264,8 @@ def artifacts_router(
             async for chunk in request.stream():
                 total += len(chunk)
                 if content_length and total > content_length:
-                    return JSONResponse(
-                        status_code=400, content={"detail": "body longer than the declared content-length"}
-                    )
+                    # Issue #418: canonical ApiError, not a bare JSONResponse.
+                    raise ApiException(400, "body_length_mismatch", "body longer than the declared content-length")
                 spool.write(chunk)
             body = SpooledBody(spool)
         except BaseException:
@@ -291,13 +296,16 @@ def artifacts_router(
                 except IngestionError as exc:
                     upload_span["error"] = repr(exc)
                     await audit.write(project_id, "artifact.ingest", "failure", {"error": str(exc)})
-                    return JSONResponse(status_code=413, content={"detail": str(exc)})
+                    # Issue #418: the 413 was declared as ApiError all along; the body now
+                    # speaks the same envelope.
+                    raise ApiException(413, "artifact_too_large", str(exc)) from exc
                 except ArtifactConflictError as exc:
                     # Issue #251: a repeated artifact id would rewrite the object the evidence
                     # chain attests — refused with 409, the stored bytes stay untouched.
                     upload_span["error"] = repr(exc)
                     await audit.write(project_id, "artifact.ingest", "failure", {"error": str(exc)})
-                    return JSONResponse(status_code=409, content={"detail": str(exc)})
+                    # Issue #418: the conflict refusal is canonical (ApiError) and declared (409).
+                    raise ApiException(409, "artifact_conflict", str(exc)) from exc
                 except S3Error as exc:
                     # Issue #274: an infrastructure failure is a 502 with the request id in
                     # the canonical envelope — not a 500 internal_error.
