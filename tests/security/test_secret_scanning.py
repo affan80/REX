@@ -114,6 +114,45 @@ def test_the_working_tree_scan_finds_an_uncommitted_secret(workspace: Path) -> N
     assert result.returncode == 1
 
 
+def test_dir_suppresses_findings_in_git_ignored_paths(workspace: Path) -> None:
+    """A git-ignored untracked file (a local build artifact) can never enter a commit or the history,
+    so it does not fail the working-tree scan — but the suppression is printed, never silent."""
+    secret = fake_secrets()["github_pat"]
+    (workspace / ".gitignore").write_text(".next/\n", encoding="utf-8")
+    commit_all(workspace)
+    plant(workspace, ".next/cache/.previewinfo", f'{{"previewModeSigningKey":"{secret}"}}\n')
+    result = run("dir", cwd=workspace)
+    assert result.returncode == 0, f"an ignored build artifact must not fail the scan:\n{result.stdout}{result.stderr}"
+    assert ".next/cache/.previewinfo" in result.stdout, "the suppression is reported, not hidden"
+
+
+def test_dir_still_finds_secrets_in_tracked_files_matching_gitignore(workspace: Path) -> None:
+    """Tracking wins over ignoring: a .gitignore pattern can never hide a file git carries."""
+    secret = fake_secrets()["github_pat"]
+    (workspace / ".gitignore").write_text("vendor/*.txt\n", encoding="utf-8")
+    plant(workspace, "vendor/keys.txt", f"token = {secret!r}\n")
+    subprocess.run(["git", "-C", str(workspace), "add", "-f", "--", "vendor/keys.txt"], check=True)
+    subprocess.run(["git", "-C", str(workspace), "commit", "-q", "-m", "oops"], check=True)
+    result = run("dir", cwd=workspace)
+    assert result.returncode == 1, (
+        f"a tracked file must not be suppressed by its ignore pattern:\n{result.stdout}{result.stderr}"
+    )
+    assert "vendor/keys.txt" in result.stdout + result.stderr
+
+
+def test_dir_suppression_reports_no_secret_values(workspace: Path) -> None:
+    """The suppressed report (and the JSON path behind it) stays redacted."""
+    secret = fake_secrets()["github_pat"]
+    (workspace / ".gitignore").write_text(".next/\n", encoding="utf-8")
+    commit_all(workspace)
+    plant(workspace, ".next/cache/.previewinfo", f"key: {secret}\n")
+    result = run("dir", cwd=workspace)
+    assert result.returncode == 0
+    combined = result.stdout + result.stderr
+    assert secret not in combined
+    assert secret[4:] not in combined
+
+
 def test_a_secret_removed_in_a_later_commit_is_still_found_in_history(workspace: Path) -> None:
     plant(workspace, "config.txt", f"token = {fake_secrets()['github_pat']}\n")
     commit_all(workspace, "oops")
