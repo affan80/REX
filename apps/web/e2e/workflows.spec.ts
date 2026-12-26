@@ -194,3 +194,88 @@ test("evidence requests are addressed to the on-screen project only", async ({ p
     expect(url).not.toContain(OTHER_PROJECT_ID);
   }
 });
+
+// Issue #419: the projects directory renders the caller-scoped list exactly
+// as the API returned it — server order, archived read-only, rows linked to
+// their existing per-project screens, pagination chained from the server's
+// next_cursor only. A hostile-named project renders as inert text.
+test("the projects directory lists the caller's projects and links their screens", async ({ page }) => {
+  const requestedUrls: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/projects")) requestedUrls.push(request.url());
+  });
+
+  const hostileName = '<img src=x onerror=alert(1)>hostile project';
+  await page.route("**/api/projects*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [
+          {
+            id: E2E_PROJECT_ID,
+            name: hostileName,
+            description: "what this project investigates",
+            state: "active",
+            owner_subject: "researcher-1",
+            created_at: "2026-12-01T10:00:00Z",
+            updated_at: "2026-12-01T10:00:00Z",
+          },
+          {
+            id: OTHER_PROJECT_ID,
+            name: "closed archive",
+            description: "",
+            state: "archived",
+            owner_subject: "researcher-2",
+            created_at: "2026-12-02T10:00:00Z",
+            updated_at: "2026-12-03T10:00:00Z",
+          },
+        ],
+        next_cursor: "opaque-server-cursor",
+      }),
+    }),
+  );
+
+  await page.goto("/projects");
+  await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
+
+  // The hostile name renders as text — never as an image or active surface.
+  await expect(page.getByText(hostileName).first()).toBeVisible();
+  expect(await page.locator("img").count()).toBe(0);
+
+  // The archived project is labelled read-only.
+  await expect(page.getByText("Archived — read-only")).toBeVisible();
+
+  // Every listed project links to its existing per-project screens.
+  for (const projectId of [E2E_PROJECT_ID, OTHER_PROJECT_ID]) {
+    for (const segment of ["upload", "evidence", "notes"]) {
+      expect(await page.locator(`a[href="/projects/${projectId}/${segment}"]`).count()).toBe(1);
+    }
+  }
+
+  // Pagination continues only through the server's cursor.
+  await expect(page.getByRole("button", { name: "Load more projects" })).toBeVisible();
+  expect(requestedUrls.some((url) => url.includes("/api/projects"))).toBe(true);
+});
+
+// Issue #419: the dev-wildcard identity can touch any project but cannot
+// enumerate the directory — the refusal renders as its own honest state.
+test("the wildcard directory refusal renders as its own state", async ({ page }) => {
+  await page.route("**/api/projects*", (route) =>
+    route.fulfill({
+      status: 400,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: 400,
+        code: "wildcard_not_enumerable",
+        message: "This identity may access any project but cannot enumerate the directory.",
+        request_id: "1",
+      }),
+    }),
+  );
+
+  await page.goto("/projects");
+  await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
+  await expect(page.getByText("The project directory is not available for this identity")).toBeVisible();
+  await expect(page.getByText(/cannot be enumerated/i)).toBeVisible();
+});

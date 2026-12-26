@@ -38,8 +38,7 @@ export const NAV_GROUPS: NavGroup[] = [
         monogram: "PR",
         label: "Projects",
         path: "/projects",
-        status: "planned",
-        reason: "The projects API exists (issue #345); the directory screen that would list accessible projects is a planned follow-up — per-project routes stay reachable by URL.",
+        status: "live",
       },
     ],
   },
@@ -51,7 +50,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Artifacts",
         path: "/artifacts",
         status: "planned",
-        reason: "Artifact screens exist per project (/projects/{id}/upload); the projects directory screen is a planned follow-up — per-project routes stay reachable by URL.",
+        reason: "Artifact screens exist per project (/projects/{id}/upload) — open one from the Projects directory. No cross-project artifact list API exists yet.",
       },
       {
         monogram: "AN",
@@ -72,7 +71,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Evidence",
         path: "/evidence",
         status: "planned",
-        reason: "The evidence explorer exists per project (/projects/{id}/evidence); the projects directory screen is a planned follow-up — per-project routes stay reachable by URL.",
+        reason: "The evidence explorer exists per project (/projects/{id}/evidence) — open one from the Projects directory. No cross-project evidence list API exists yet.",
       },
       {
         monogram: "FD",

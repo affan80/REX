@@ -51,6 +51,13 @@ describe("failure classification (issue #315)", () => {
     strictEqual(classify({ code: "not_implemented" }), "not-implemented");
     strictEqual(classify({ status: 404, code: "not_implemented" }), "not-implemented");
   });
+
+  it("recognizes the dev-wildcard directory refusal as its own state (issue #419)", () => {
+    strictEqual(classify({ status: 400, code: "wildcard_not_enumerable" }), "wildcard");
+    strictEqual(classify({ code: "wildcard_not_enumerable" }), "wildcard");
+    // A plain 400 stays "invalid" — the wildcard state is code-scoped.
+    strictEqual(classify({ status: 400 }), "invalid");
+  });
 });
 
 describe("failure copy (issue #315)", () => {
@@ -66,6 +73,7 @@ describe("failure copy (issue #315)", () => {
         "server",
         "unauthorized",
         "unknown",
+        "wildcard",
       ].toSorted(),
     );
     for (const [kind, copy] of Object.entries(FAILURE_COPY)) {
@@ -73,6 +81,14 @@ describe("failure copy (issue #315)", () => {
       match(copy.body, /\S/, `${kind} body`);
       match(copy.body, /(Try|wait|sign|check|again|later|exist)/i, `${kind} body is actionable`);
     }
+  });
+
+  it("describes the wildcard directory refusal without internals (issue #419)", () => {
+    const copy = FAILURE_COPY.wildcard;
+    match(copy.title, /directory|project/i);
+    match(copy.body, /enumerate|directory/i);
+    match(copy.body, /(try|check|open|again|later)/i, "the wildcard body is actionable");
+    match(copy.body, /direct link|directly/i, "the wildcard body names the way in");
   });
 
   it("never leaks internals into user-visible copy", () => {

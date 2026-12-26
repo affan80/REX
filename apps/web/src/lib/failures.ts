@@ -13,6 +13,7 @@ export type FailureKind =
   | "server" // 5xx otherwise
   | "invalid" // 4xx validation / bad cursor / bad request
   | "not-implemented" // the capability has no public API yet
+  | "wildcard" // the dev-wildcard directory refusal (#419): 400 wildcard_not_enumerable
   | "unknown";
 
 export type FailureInput = {
@@ -33,6 +34,10 @@ export const NOT_IMPLEMENTED_CODE = "not_implemented";
 const CODE_KINDS: Record<string, FailureKind> = {
   [NOT_IMPLEMENTED_CODE]: "not-implemented",
   invalid_cursor: "invalid",
+  // The dev-wildcard identity (authorization.py accessible_projects) may open
+  // any project but may not enumerate the directory; a plain 400 would read
+  // as "the request was wrong", which it is not (#419).
+  wildcard_not_enumerable: "wildcard",
 };
 
 export function classifyFailure(input: FailureInput): { kind: FailureKind } {
@@ -90,6 +95,10 @@ export const FAILURE_COPY: Record<
   "not-implemented": {
     title: "Not available yet",
     body: "This capability has no public interface yet. It is planned, not broken — check back when it ships.",
+  },
+  wildcard: {
+    title: "The project directory is not available for this identity",
+    body: "This identity can open any project directly, but the project directory cannot be enumerated for it. Open a project from its direct link, or check with the operator if this is unexpected.",
   },
   unknown: {
     title: "Something went wrong",
