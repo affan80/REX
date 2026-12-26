@@ -168,7 +168,8 @@ def test_a_repeated_artifact_id_is_a_409_not_a_silent_overwrite(api_settings) ->
         )
     assert first.status_code == 201, first.text
     assert second.status_code == 409, second.text
-    assert "already exists" in second.json()["detail"]
+    assert second.json()["code"] == "artifact_conflict"
+    assert "already exists" in second.json()["message"]
 
     # The original object is intact and the refused re-upload is audited.
     key = f"projects/{PROJECT}/art-dup"
@@ -177,6 +178,36 @@ def test_a_repeated_artifact_id_is_a_409_not_a_silent_overwrite(api_settings) ->
         ("artifact.ingest", "success"),
         ("artifact.ingest", "failure"),
     ]
+
+
+def test_the_contract_declares_every_status_the_upload_route_can_return() -> None:
+    """Issue #418: the published document is the only thing a client may build on —
+    every status the upload path can produce is declared on the operation with the
+    ApiError envelope, including the runtime statuses the audit found undocumented
+    (the #251 conflict, the #273 budget, the #274 storage failure). Runs without the
+    stack: `app.openapi()` only inspects signatures.
+    """
+    app = create_api(_settings(), RecordingAuthorizer(), broker=InMemoryBroker(), storage=_FakeStorage())
+    responses = app.openapi()["paths"]["/v1/projects/{project_id}/artifacts"]["post"]["responses"]
+    assert set(responses) == {"201", "400", "403", "409", "413", "422", "429", "500", "502", "504"}
+    for status in ("400", "403", "409", "413", "422", "429", "500", "502", "504"):
+        ref = responses[status]["content"]["application/json"]["schema"]["$ref"]
+        assert ref == "#/components/schemas/ApiError", f"{status} must document the ApiError envelope"
+
+
+def test_upload_refusals_speak_the_canonical_error_envelope() -> None:
+    """Issue #418: a refusal body is ApiError {code, message, request_id} — never a bare
+    {"detail": ...} JSONResponse. The missing-identity refusal happens before any
+    storage/database touch, so the fake DSN is fine here.
+    """
+    client = _client(_FakeStorage(), RecordingAuthorizer(), RecordingAuditSink())
+    missing = client.post(f"/v1/projects/{PROJECT}/artifacts", content=b"bytes")
+    assert missing.status_code == 400, missing.text
+    body = missing.json()
+    assert body["code"] == "missing_artifact_identity"
+    assert body["message"] == "the x-rex-artifact-id header is required"
+    assert "request_id" in body
+    assert missing.headers.get("x-request-id")
 
 
 def test_a_malformed_artifact_id_is_a_422_not_a_500() -> None:

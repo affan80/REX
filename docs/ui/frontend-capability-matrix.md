@@ -68,14 +68,17 @@ Error contract (documented on every operation): every non-2xx is
 3. **No auth scheme in the contract.** `securitySchemes` is empty and no operation declares `security`; the
    `401` responses exist only at runtime ([`openapi.json`](../api/openapi.json),
    [`authorization.py`](../../services/api/src/rex_api/authorization.py)).
-4. **Undocumented notes-create 409 (found while implementing #309).** The notes create path can return `409 project_archived` — the archived guard #345 added to [`notes.py`](../../services/api/src/rex_api/notes.py) —
-   but [`docs/api/openapi.json`](../api/openapi.json) v1.4.0 declares only `201/403/413/422/500/504` for
-   `POST /v1/projects/{project_id}/notes`, while the sibling archive/accept/members/transfer routes do declare
-   their `409`s. The notes UI treats the status honestly (read-only state, §9.3); the contract needs
-   regeneration on its own issue.
+4. **Undocumented notes-create 409 — found while implementing #309, RESOLVED in API v1.5.0 (#418).** The notes
+   create path could return `409 project_archived` (the archived guard #345 added to
+   [`notes.py`](../../services/api/src/rex_api/notes.py)) while the contract declared only
+   `201/403/413/422/500/504`. v1.5.0 declares the `409` as an `ApiError` body, and
+   `services/api/tests/test_notes.py::test_the_notes_contract_declares_every_status_the_routes_can_return`
+   pins the rule: every status a handler can produce must be declared on the operation.
 
-These are backend contract defects to fix on their own issues before a UI depends on them; they are listed here
-so the frontend does not assume behaviour the published document does not promise.
+These were backend contract defects; items 1-2 were resolved in API v1.5.0 (issue #418): the upload refusals
+speak the canonical `ApiError` envelope and every status the notes and artifacts operations can produce is
+declared (`400/409/429/502` on artifacts POST, `409` on notes POST). Item 3 (no auth scheme) stays open by
+design until the OIDC identity work (#341/#342) defines it.
 
 ## 4. Missing API contracts (marked unavailable, not assumed)
 

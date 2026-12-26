@@ -63,12 +63,20 @@ def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRoute
 
         return dep
 
-    @router.post("", status_code=201, response_model=Note, name="create", summary="Create a note")
+    @router.post(
+        "",
+        status_code=201,
+        response_model=Note,
+        responses=error_responses(409),
+        name="create",
+        summary="Create a note",
+    )
     async def create(
         project_id: UUID, body: NoteIn, connection: Annotated[AsyncConnection, Depends(require("notes.create"))]
     ) -> Note:
         # Issue #345: an archived project is read-only — the write is refused here,
-        # in the same scoped transaction the insert would have used.
+        # in the same scoped transaction the insert would have used. The 409 is part of
+        # the published contract (issue #418): a client must be able to build on it.
         await ensure_not_archived(connection, project_id)
         result = await connection.execute(
             insert(notes).values(project_id=project_id, body=body.body).returning(*notes.c)

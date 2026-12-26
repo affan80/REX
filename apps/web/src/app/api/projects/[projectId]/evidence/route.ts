@@ -15,6 +15,11 @@ export const dynamic = "force-dynamic";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A well-shaped lowercase error-code identifier, or null. */
+function asCode(value: unknown): string | null {
+  return typeof value === "string" && /^[a-z][a-z0-9_]*$/.test(value) ? value : null;
+}
+
 function failure(status: number, code: string, requestId: string): Response {
   return Response.json(
     { status, code, request_id: requestId },
@@ -64,13 +69,14 @@ export async function GET(
   }
 
   if (upstream.status !== 200) {
-    const body = (await upstream.json().catch(() => null)) as { detail?: unknown; message?: unknown } | null;
+    // The API's error envelope is ApiError {code, message, request_id} (issue #418);
+    // a pre-contract {"detail": ...} body is still accepted, and anything else falls
+    // back to the status-based outcome.
+    const body = (await upstream.json().catch(() => null)) as
+      | { code?: unknown; detail?: unknown; message?: unknown }
+      | null;
     const code =
-      typeof body?.detail === "string" && /^[a-z][a-z0-9_]*$/.test(body.detail)
-        ? body.detail
-        : typeof body?.message === "string" && /^[a-z][a-z0-9_]*$/.test(body.message)
-          ? body.message
-          : classifyUploadOutcome(upstream.status);
+      asCode(body?.code) ?? asCode(body?.detail) ?? asCode(body?.message) ?? classifyUploadOutcome(upstream.status);
     return failure(upstream.status, code, upstream.headers.get("x-request-id") ?? requestId);
   }
 
