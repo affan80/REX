@@ -68,6 +68,11 @@ Error contract (documented on every operation): every non-2xx is
 3. **No auth scheme in the contract.** `securitySchemes` is empty and no operation declares `security`; the
    `401` responses exist only at runtime ([`openapi.json`](../api/openapi.json),
    [`authorization.py`](../../services/api/src/rex_api/authorization.py)).
+4. **Undocumented notes-create 409 (found while implementing #309).** The notes create path can return `409 project_archived` — the archived guard #345 added to [`notes.py`](../../services/api/src/rex_api/notes.py) —
+   but [`docs/api/openapi.json`](../api/openapi.json) v1.4.0 declares only `201/403/413/422/500/504` for
+   `POST /v1/projects/{project_id}/notes`, while the sibling archive/accept/members/transfer routes do declare
+   their `409`s. The notes UI treats the status honestly (read-only state, §9.3); the contract needs
+   regeneration on its own issue.
 
 These are backend contract defects to fix on their own issues before a UI depends on them; they are listed here
 so the frontend does not assume behaviour the published document does not promise.
@@ -233,3 +238,25 @@ all of them via the #313 integrity panel). Signature presence renders through #3
 no verified badge can render (structural test forbids it). The explorer is read-only (structural
 test forbids mutation verbs); relay credentials use `REX_API_TOKEN` (the general relay credential;
 `REX_API_UPLOAD_TOKEN` from #310 remains accepted).
+
+### 9.3 Project-scoped research notes (#309)
+
+[`apps/web/src/lib/notes.ts`](../../apps/web/src/lib/notes.ts),
+[`apps/web/src/app/api/projects/[projectId]/notes/route.ts`](../../apps/web/src/app/api/projects/%5BprojectId%5D/notes/route.ts),
+[`apps/web/src/components/notes/notes-panel.tsx`](../../apps/web/src/components/notes/notes-panel.tsx)
+and [`apps/web/src/app/(workspace)/projects/[projectId]/notes/page.tsx`](../../apps/web/src/app/(workspace)/projects/%5BprojectId%5D/notes/page.tsx)
+consume the two notes operations (§3 rows): `GET /v1/projects/{project_id}/notes` (keyset pages,
+oldest first — server order preserved, no client-side sort/filter; `next_cursor` chaining only,
+never fabricated) and `POST /v1/projects/{project_id}/notes` (`NoteIn` 1–2000 chars validated in
+the browser against the contract's bounds before anything is sent). The issue's blocker resolved
+when #345/#415 added the authoritative project directory (`GET /v1/projects`) and #343/#416 the
+policy-backed membership roles; per-project screens stay URL-addressable (the issue's out-of-scope
+list excludes a projects directory screen, which is tracked separately). The relay keeps the
+credential server-side (`REX_API_TOKEN`, `REX_API_UPLOAD_TOKEN` accepted), gates the URL project id
+by UUID shape, forwards `limit` (1–100) and `cursor` (≤ 512) only when well-formed, and reduces
+every upstream error to `{status, code, request_id}`. States: loading, empty (composer stays
+available), 401/403/422/network/server through #315, plus two composer-specific honest states —
+an invalid body is refused without a network call, and `409 project_archived` renders as "archived
+and read-only" (the note the API added in #345 that the published contract does not yet declare —
+see §3.1). Note text renders as text only: no HTML injection surface exists (structural guard) and
+a hostile note body renders inert in the browser (E2E).
