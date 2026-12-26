@@ -43,6 +43,23 @@ class Operation(StrEnum):
     NOTES_READ = "notes.read"
     NOTES_LIST = "notes.list"
 
+    # Project directory and lifecycle (issue #345)
+    PROJECT_READ = "project.read"
+    PROJECT_UPDATE = "project.update"
+    PROJECT_ARCHIVE = "project.archive"
+    PROJECT_TRANSFER = "project.transfer"
+
+    # Membership, roles and invitations (issue #343)
+    MEMBERSHIP_READ = "membership.read"
+    MEMBERSHIP_ADD = "membership.add"
+    MEMBERSHIP_ROLE = "membership.role"
+    MEMBERSHIP_REMOVE = "membership.remove"
+    INVITATION_CREATE = "invitation.create"
+    INVITATION_REVOKE = "invitation.revoke"
+
+    # Artifacts and evidence (issues #77, #50)
+    EVIDENCE_READ = "evidence.read"
+
     # Future operations — denied until their services exist (condition 4)
     ARTIFACT_INGEST = "artifact.ingest"
     PERMIT_ISSUE = "permit.issue"
@@ -147,11 +164,47 @@ _POLICY_TABLE: dict[tuple[Operation, Role], Rule] = {
     (Operation.NOTES_LIST, Role.OWNER): Rule(Operation.NOTES_LIST, Role.OWNER, True, "notes.list.owner"),
     (Operation.NOTES_CREATE, Role.ANALYST): Rule(Operation.NOTES_CREATE, Role.ANALYST, True, "notes.create.analyst"),
     (Operation.NOTES_CREATE, Role.OWNER): Rule(Operation.NOTES_CREATE, Role.OWNER, True, "notes.create.owner"),
+    # Project directory: every member can read; only the owner mutates the project
+    # entity or moves ownership (issue #345/#343)
+    (Operation.PROJECT_READ, Role.VIEWER): Rule(Operation.PROJECT_READ, Role.VIEWER, True, "project.read.viewer"),
+    (Operation.PROJECT_READ, Role.ANALYST): Rule(Operation.PROJECT_READ, Role.ANALYST, True, "project.read.analyst"),
+    (Operation.PROJECT_READ, Role.OWNER): Rule(Operation.PROJECT_READ, Role.OWNER, True, "project.read.owner"),
+    (Operation.PROJECT_UPDATE, Role.OWNER): Rule(Operation.PROJECT_UPDATE, Role.OWNER, True, "project.update.owner"),
+    (Operation.PROJECT_ARCHIVE, Role.OWNER): Rule(Operation.PROJECT_ARCHIVE, Role.OWNER, True, "project.archive.owner"),
+    (Operation.PROJECT_TRANSFER, Role.OWNER): Rule(
+        Operation.PROJECT_TRANSFER, Role.OWNER, True, "project.transfer.owner"
+    ),
+    # Membership: every member can list; only the owner mutates (issue #343)
+    (Operation.MEMBERSHIP_READ, Role.VIEWER): Rule(
+        Operation.MEMBERSHIP_READ, Role.VIEWER, True, "membership.read.viewer"
+    ),
+    (Operation.MEMBERSHIP_READ, Role.ANALYST): Rule(
+        Operation.MEMBERSHIP_READ, Role.ANALYST, True, "membership.read.analyst"
+    ),
+    (Operation.MEMBERSHIP_READ, Role.OWNER): Rule(Operation.MEMBERSHIP_READ, Role.OWNER, True, "membership.read.owner"),
+    (Operation.MEMBERSHIP_ADD, Role.OWNER): Rule(Operation.MEMBERSHIP_ADD, Role.OWNER, True, "membership.add.owner"),
+    (Operation.MEMBERSHIP_ROLE, Role.OWNER): Rule(Operation.MEMBERSHIP_ROLE, Role.OWNER, True, "membership.role.owner"),
+    (Operation.MEMBERSHIP_REMOVE, Role.OWNER): Rule(
+        Operation.MEMBERSHIP_REMOVE, Role.OWNER, True, "membership.remove.owner"
+    ),
+    (Operation.INVITATION_CREATE, Role.OWNER): Rule(
+        Operation.INVITATION_CREATE, Role.OWNER, True, "invitation.create.owner"
+    ),
+    (Operation.INVITATION_REVOKE, Role.OWNER): Rule(
+        Operation.INVITATION_REVOKE, Role.OWNER, True, "invitation.revoke.owner"
+    ),
+    # Artifacts and evidence: analysts ingest artifacts, every member reads evidence
+    (Operation.ARTIFACT_INGEST, Role.ANALYST): Rule(
+        Operation.ARTIFACT_INGEST, Role.ANALYST, True, "artifact.ingest.analyst"
+    ),
+    (Operation.ARTIFACT_INGEST, Role.OWNER): Rule(Operation.ARTIFACT_INGEST, Role.OWNER, True, "artifact.ingest.owner"),
+    (Operation.EVIDENCE_READ, Role.VIEWER): Rule(Operation.EVIDENCE_READ, Role.VIEWER, True, "evidence.read.viewer"),
+    (Operation.EVIDENCE_READ, Role.ANALYST): Rule(Operation.EVIDENCE_READ, Role.ANALYST, True, "evidence.read.analyst"),
+    (Operation.EVIDENCE_READ, Role.OWNER): Rule(Operation.EVIDENCE_READ, Role.OWNER, True, "evidence.read.owner"),
     # System role: can issue permits and manage gateway egress (internal service calls)
     (Operation.PERMIT_ISSUE, Role.SYSTEM): Rule(Operation.PERMIT_ISSUE, Role.SYSTEM, True, "permit.issue.system"),
     (Operation.GATEWAY_EGRESS, Role.SYSTEM): Rule(Operation.GATEWAY_EGRESS, Role.SYSTEM, True, "gateway.egress.system"),
-    # ARTIFACT_INGEST: denied for all roles until the ingestion API (#50) lands
-    # (no table entry = deny by default, condition 2)
+    # ARTIFACT_INGEST for viewers is intentionally absent: uploads are writes (condition 2)
 }
 
 

@@ -165,6 +165,87 @@ func (c *Client) ListArtifactEvidence(projectID string) ([]byte, error) {
 	})
 }
 
+// CreateMembershipInvitation Invite a subject with a permitted role (owner only); single-use, expiring, identity-bound (generated from the OpenAPI path /v1/projects/{project_id}/invitations).
+func (c *Client) CreateMembershipInvitation(projectID string, body io.Reader) ([]byte, error) {
+	return c.do(request{
+		method:        "POST",
+		path:          fmt.Sprintf("/v1/projects/%s/invitations", projectID),
+		body:          body,
+		contentLength: -1,
+	})
+}
+
+// RevokeInvitation Revoke an invitation (owner only) (generated from the OpenAPI path /v1/projects/{project_id}/invitations/{invitation_id}).
+func (c *Client) RevokeInvitation(projectID string, invitationID string) ([]byte, error) {
+	return c.do(request{
+		method:        "DELETE",
+		path:          fmt.Sprintf("/v1/projects/%s/invitations/%s", projectID, invitationID),
+		body:          nil,
+		contentLength: -1,
+	})
+}
+
+// AcceptInvitation Accept an invitation as the invited identity: creates the membership (generated from the OpenAPI path /v1/projects/{project_id}/invitations/{invitation_id}/accept).
+func (c *Client) AcceptInvitation(projectID string, invitationID string) ([]byte, error) {
+	return c.do(request{
+		method:        "POST",
+		path:          fmt.Sprintf("/v1/projects/%s/invitations/%s/accept", projectID, invitationID),
+		body:          nil,
+		contentLength: -1,
+	})
+}
+
+// ListMembershipMembers List the project's members, oldest first (generated from the OpenAPI path /v1/projects/{project_id}/members).
+func (c *Client) ListMembershipMembers(projectID string, limit string, cursor string) ([]byte, error) {
+	path := fmt.Sprintf("/v1/projects/%s/members", projectID)
+	query := url.Values{}
+	if limit != "" {
+		query.Add("limit", limit)
+	}
+	if cursor != "" {
+		query.Add("cursor", cursor)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.do(request{
+		method:        "GET",
+		path:          path,
+		body:          nil,
+		contentLength: -1,
+	})
+}
+
+// AddMember Add a member with a permitted role (owner only) (generated from the OpenAPI path /v1/projects/{project_id}/members).
+func (c *Client) AddMember(projectID string, body io.Reader) ([]byte, error) {
+	return c.do(request{
+		method:        "POST",
+		path:          fmt.Sprintf("/v1/projects/%s/members", projectID),
+		body:          body,
+		contentLength: -1,
+	})
+}
+
+// RemoveMember Remove a member (owner only); their access ends immediately (generated from the OpenAPI path /v1/projects/{project_id}/members/{subject}).
+func (c *Client) RemoveMember(projectID string, subject string) ([]byte, error) {
+	return c.do(request{
+		method:        "DELETE",
+		path:          fmt.Sprintf("/v1/projects/%s/members/%s", projectID, subject),
+		body:          nil,
+		contentLength: -1,
+	})
+}
+
+// ChangeMemberRole Change a member's role (owner only; the owner role itself moves only by transfer) (generated from the OpenAPI path /v1/projects/{project_id}/members/{subject}).
+func (c *Client) ChangeMemberRole(projectID string, subject string, body io.Reader) ([]byte, error) {
+	return c.do(request{
+		method:        "PATCH",
+		path:          fmt.Sprintf("/v1/projects/%s/members/%s", projectID, subject),
+		body:          body,
+		contentLength: -1,
+	})
+}
+
 // ListNote List notes, oldest first (generated from the OpenAPI path /v1/projects/{project_id}/notes).
 func (c *Client) ListNote(projectID string, limit string, cursor string) ([]byte, error) {
 	path := fmt.Sprintf("/v1/projects/%s/notes", projectID)
@@ -202,6 +283,16 @@ func (c *Client) ReadNote(projectID string, noteID string) ([]byte, error) {
 		method:        "GET",
 		path:          fmt.Sprintf("/v1/projects/%s/notes/%s", projectID, noteID),
 		body:          nil,
+		contentLength: -1,
+	})
+}
+
+// TransferOwnership Transfer ownership to an existing member (owner only) (generated from the OpenAPI path /v1/projects/{project_id}/transfer-ownership).
+func (c *Client) TransferOwnership(projectID string, body io.Reader) ([]byte, error) {
+	return c.do(request{
+		method:        "POST",
+		path:          fmt.Sprintf("/v1/projects/%s/transfer-ownership", projectID),
+		body:          body,
 		contentLength: -1,
 	})
 }

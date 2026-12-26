@@ -133,4 +133,10 @@ def test_the_directory_contract_is_fully_resolvable_with_a_custom_authorizer() -
         "/v1/projects",
         "/v1/projects/{project_id}",
         "/v1/projects/{project_id}/archive",
+        "/v1/projects/{project_id}/members",
+        "/v1/projects/{project_id}/members/{subject}",
+        "/v1/projects/{project_id}/invitations",
+        "/v1/projects/{project_id}/invitations/{invitation_id}/accept",
+        "/v1/projects/{project_id}/invitations/{invitation_id}",
+        "/v1/projects/{project_id}/transfer-ownership",
     }

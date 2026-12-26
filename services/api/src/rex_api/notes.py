@@ -1,7 +1,7 @@
 """Notes: the project-scoped example resource. Every statement runs inside `project_scope`, so row-level security,
 not this code, is what keeps projects apart; the explicit `project_id` filters are defence in depth."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -47,20 +47,26 @@ class NotePage(BaseModel):
 def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRouter:
     router = APIRouter(prefix="/v1/projects/{project_id}/notes", tags=["notes"])
 
-    async def scoped(request: Request, project_id: UUID) -> AsyncIterator[AsyncConnection]:
-        await authorizer.authorize(request, project_id, request.method)
-        # NOTE: FastAPI (0.106+) runs the exit code of yield dependencies — the
-        # `engine.begin()` commit below — AFTER the response bytes are sent. A
-        # write handler therefore commits explicitly (see `create`) so a 2xx
-        # response implies the write is committed: a client that writes and
-        # reads again immediately must never observe the pre-commit snapshot.
-        async with engine.begin() as connection, project_scope(connection, project_id):
-            yield connection
+    def require(action: str) -> Callable[[Request, UUID], AsyncIterator[AsyncConnection]]:
+        """Authorize one policy operation, then open the RLS scope (issue #343:
+        the action is the policy table's operation name, not the HTTP method)."""
 
-    Scoped = Annotated[AsyncConnection, Depends(scoped)]  # noqa: N806
+        async def dep(request: Request, project_id: UUID) -> AsyncIterator[AsyncConnection]:
+            await authorizer.authorize(request, project_id, action)
+            # NOTE: FastAPI (0.106+) runs the exit code of yield dependencies — the
+            # `engine.begin()` commit below — AFTER the response bytes are sent. A
+            # write handler therefore commits explicitly (see `create`) so a 2xx
+            # response implies the write is committed: a client that writes and
+            # reads again immediately must never observe the pre-commit snapshot.
+            async with engine.begin() as connection, project_scope(connection, project_id):
+                yield connection
+
+        return dep
 
     @router.post("", status_code=201, response_model=Note, name="create", summary="Create a note")
-    async def create(project_id: UUID, body: NoteIn, connection: Scoped) -> Note:
+    async def create(
+        project_id: UUID, body: NoteIn, connection: Annotated[AsyncConnection, Depends(require("notes.create"))]
+    ) -> Note:
         # Issue #345: an archived project is read-only — the write is refused here,
         # in the same scoped transaction the insert would have used.
         await ensure_not_archived(connection, project_id)
@@ -75,7 +81,7 @@ def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRoute
     )
     async def list_notes(
         project_id: UUID,
-        connection: Scoped,
+        connection: Annotated[AsyncConnection, Depends(require("notes.list"))],
         limit: LimitQuery = DEFAULT_LIMIT,
         cursor: CursorQuery = None,
     ) -> NotePage:
@@ -93,7 +99,11 @@ def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRoute
         return NotePage(items=[Note.model_validate(row._asdict()) for row in page.items], next_cursor=page.next_cursor)
 
     @router.get("/{note_id}", response_model=Note, responses=error_responses(404), name="read", summary="Read one note")
-    async def read(project_id: UUID, note_id: UUID, connection: Scoped) -> Note:
+    async def read(
+        project_id: UUID,
+        note_id: UUID,
+        connection: Annotated[AsyncConnection, Depends(require("notes.read"))],
+    ) -> Note:
         row = (
             await connection.execute(select(*notes.c).where(notes.c.project_id == project_id, notes.c.id == note_id))
         ).one_or_none()

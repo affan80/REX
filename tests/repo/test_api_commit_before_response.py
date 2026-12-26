@@ -105,6 +105,8 @@ def test_the_transaction_is_the_only_engine_begin_in_the_api() -> None:
     assert sites == [
         "artifacts.py: engine.begin()",
         "artifacts.py: connection.begin()",
+        "memberships.py: engine.begin()",
+        "memberships.py: engine.begin()",
         "notes.py: engine.begin()",
         "projects.py: engine.begin()",
         "projects.py: engine.begin()",
