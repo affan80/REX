@@ -15,6 +15,7 @@ from sqlalchemy import Uuid as SaUuid
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from rex_api.authorization import ProjectAuthorizer
+from rex_api.projects import ensure_not_archived
 
 notes = Table(
     "notes",
@@ -60,6 +61,9 @@ def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRoute
 
     @router.post("", status_code=201, response_model=Note, name="create", summary="Create a note")
     async def create(project_id: UUID, body: NoteIn, connection: Scoped) -> Note:
+        # Issue #345: an archived project is read-only — the write is refused here,
+        # in the same scoped transaction the insert would have used.
+        await ensure_not_archived(connection, project_id)
         result = await connection.execute(
             insert(notes).values(project_id=project_id, body=body.body).returning(*notes.c)
         )

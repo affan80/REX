@@ -17,19 +17,20 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from rex_api.artifacts import UPLOAD_TIMEOUT_SECONDS, AuditSink, artifacts_router
-from rex_api.authorization import DenyAll, ProjectAuthorizer
+from rex_api.authorization import DenyAll, ProjectLifecycleAuthorizer
 from rex_api.notes import notes_router
+from rex_api.projects import projects_router
 from rex_api.settings import ApiSettings
 
 # The version of the public API document (docs/api/openapi.json), not of this package: SemVer, major = the /v1 path.
 # Breaking changes need a new major and additive ones a new minor (scripts/check_api_breaking.py).
 API_TITLE = "REX API"
-API_VERSION = "1.2.0"  # 1.2.0: additive — the artifacts/evidence routes enter the published contract (#269)
+API_VERSION = "1.3.0"  # 1.3.0: additive — the project directory routes (#345)
 
 
 def create_api(
     settings: ApiSettings,
-    authorizer: ProjectAuthorizer | None = None,
+    authorizer: ProjectLifecycleAuthorizer | None = None,
     *,
     broker: Publisher | None = None,
     storage=None,  # noqa: ANN001 - StreamingStorage, kept optional for backwards compatibility
@@ -78,6 +79,7 @@ def create_api(
         ],
     )
     app.include_router(notes_router(engine, authorizer or DenyAll()))
+    app.include_router(projects_router(engine, authorizer or DenyAll(), audit_sink=audit_sink))
     if broker is not None and storage is not None:
         app.include_router(
             artifacts_router(

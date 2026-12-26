@@ -71,11 +71,7 @@ def test_the_scoped_dependency_documents_the_commit_timing() -> None:
         assert needle in text, f"the commit-timing rationale is missing: {needle!r}"
 
 
-def test_the_transaction_is_the_only_engine_begin_in_the_api() -> None:
-    """The write commit lands in the notes transaction; the evidence read in
-    artifacts.py opens its own (read-only) transaction. If a new begin site
-    appears, this guard must grow with it and pin its write-commit shape."""
-    api_dir = REPO / "services" / "api" / "src" / "rex_api"
+def transaction_sites(api_dir: Path) -> list[str]:
     sites: list[str] = []
     for path in sorted(api_dir.glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -90,6 +86,50 @@ def test_the_transaction_is_the_only_engine_begin_in_the_api() -> None:
                         receiver = call.func.value
                         if isinstance(receiver, ast.Name):
                             sites.append(f"{path.name}: {receiver.id}.begin()")
-    assert sites == ["artifacts.py: connection.begin()", "notes.py: engine.begin()"], (
-        f"unexpected transaction sites: {sites}"
-    )
+    return sites
+
+
+def test_the_transaction_is_the_only_engine_begin_in_the_api() -> None:
+    """The write commits land inside their scoped transactions (notes create, the
+    projects directory writes, the artifacts archived gate); the evidence read in
+    artifacts.py opens its own (read-only) transaction. If a new begin site
+    appears, this guard must grow with it and pin its write-commit shape.
+
+    Issue #345 added the projects directory (create/list/scoped) and the upload
+    path's archived gate: both open `engine.begin()` — the list and the gate are
+    read-only, the three project write handlers commit before returning
+    (pinned by `test_the_project_write_handlers_commit_before_returning`).
+    """
+    api_dir = REPO / "services" / "api" / "src" / "rex_api"
+    sites = transaction_sites(api_dir)
+    assert sites == [
+        "artifacts.py: engine.begin()",
+        "artifacts.py: connection.begin()",
+        "notes.py: engine.begin()",
+        "projects.py: engine.begin()",
+        "projects.py: engine.begin()",
+        "projects.py: engine.begin()",
+    ], f"unexpected transaction sites: {sites}"
+
+
+def test_the_project_write_handlers_commit_before_returning() -> None:
+    """The same invariant notes pins, now for the projects directory (issue #345):
+    create/update/archive must commit before the response bytes are sent."""
+    text = (REPO / "services" / "api" / "src" / "rex_api" / "projects.py").read_text(encoding="utf-8")
+    tree = ast.parse(text)
+    for name in ("create_project", "update_project", "archive_project"):
+        handler = None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == name and node.decorator_list:
+                handler = node
+        assert handler is not None, f"route function {name!r} not found in projects.py"
+        assert isinstance(handler.body[-1], ast.Return), f"{name} must end with a return"
+        commits = [
+            node
+            for node in ast.walk(handler)
+            if isinstance(node, ast.Await)
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Attribute)
+            and node.value.func.attr == "commit"
+        ]
+        assert commits, f"{name} must commit explicitly before returning"

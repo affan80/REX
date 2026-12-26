@@ -81,8 +81,18 @@ def _settings() -> ApiSettings:
     )
 
 
-def _client(storage: _FakeStorage, authorizer, audit: AuditSink | None = None) -> TestClient:
-    return TestClient(create_api(_settings(), authorizer, broker=InMemoryBroker(), storage=storage, audit_sink=audit))
+def _client(
+    storage: _FakeStorage,
+    authorizer,
+    audit: AuditSink | None = None,
+    settings: ApiSettings | None = None,
+) -> TestClient:
+    """`settings=None` keeps the legacy fake DSN for tests whose refusal paths never
+    reach the database; issue #345 gave every ALLOWED upload a legitimate DB leg
+    (the archived read-only gate), so those tests pass the real `api_settings`."""
+    return TestClient(
+        create_api(settings or _settings(), authorizer, broker=InMemoryBroker(), storage=storage, audit_sink=audit)
+    )
 
 
 def test_upload_and_evidence_are_denied_by_the_default_deny_all() -> None:
@@ -124,15 +134,14 @@ def test_a_denied_upload_touches_neither_storage_nor_broker() -> None:
         pass
 
 
-def test_an_allowed_upload_authorizes_and_leaves_an_audit_trail() -> None:
+def test_an_allowed_upload_authorizes_and_leaves_an_audit_trail(api_settings) -> None:
     storage = _FakeStorage()
     authorizer = RecordingAuthorizer()  # allows everything it is asked
     audit = RecordingAuditSink()
-    client = _client(storage, authorizer, audit)
-
-    upload = client.post(
-        f"/v1/projects/{PROJECT}/artifacts", content=b"\x7fELF benign", headers={"x-rex-artifact-id": "art-1"}
-    )
+    with _client(storage, authorizer, audit, settings=api_settings) as client:
+        upload = client.post(
+            f"/v1/projects/{PROJECT}/artifacts", content=b"\x7fELF benign", headers={"x-rex-artifact-id": "art-1"}
+        )
     assert upload.status_code == 201, upload.text
 
     asked = {(project, action) for project, action in authorizer.asked}
@@ -140,7 +149,7 @@ def test_an_allowed_upload_authorizes_and_leaves_an_audit_trail() -> None:
     assert [(action, result) for _, action, result, _ in audit.records] == [("artifact.ingest", "success")]
 
 
-def test_a_repeated_artifact_id_is_a_409_not_a_silent_overwrite() -> None:
+def test_a_repeated_artifact_id_is_a_409_not_a_silent_overwrite(api_settings) -> None:
     """Issue #251: re-uploading the same artifact id must not rewrite the stored object.
 
     A silent overwrite splits the evidence chain: evidence signed against the previous
@@ -150,16 +159,14 @@ def test_a_repeated_artifact_id_is_a_409_not_a_silent_overwrite() -> None:
     storage = _FakeStorage()
     authorizer = RecordingAuthorizer()
     audit = RecordingAuditSink()
-    client = _client(storage, authorizer, audit)
-
-    first = client.post(
-        f"/v1/projects/{PROJECT}/artifacts", content=b"original bytes", headers={"x-rex-artifact-id": "art-dup"}
-    )
+    with _client(storage, authorizer, audit, settings=api_settings) as client:
+        first = client.post(
+            f"/v1/projects/{PROJECT}/artifacts", content=b"original bytes", headers={"x-rex-artifact-id": "art-dup"}
+        )
+        second = client.post(
+            f"/v1/projects/{PROJECT}/artifacts", content=b"TAMPERED bytes", headers={"x-rex-artifact-id": "art-dup"}
+        )
     assert first.status_code == 201, first.text
-
-    second = client.post(
-        f"/v1/projects/{PROJECT}/artifacts", content=b"TAMPERED bytes", headers={"x-rex-artifact-id": "art-dup"}
-    )
     assert second.status_code == 409, second.text
     assert "already exists" in second.json()["detail"]
 
@@ -214,7 +221,7 @@ def test_a_dot_segment_artifact_id_is_rejected() -> None:
     assert response.status_code == 422, response.text
 
 
-def test_a_storage_failure_is_a_502_with_the_request_id() -> None:
+def test_a_storage_failure_is_a_502_with_the_request_id(api_settings) -> None:
     """Issue #274: S3 infrastructure errors are 502 bad gateway, not 500 internal_error."""
     from rex_service_kit.s3 import S3Error
 
@@ -226,7 +233,7 @@ def test_a_storage_failure_is_a_502_with_the_request_id() -> None:
             return False
 
     audit = RecordingAuditSink()
-    client = _client(_BrokenStorage(), RecordingAuthorizer(), audit)
+    client = _client(_BrokenStorage(), RecordingAuthorizer(), audit, settings=api_settings)
     response = client.post(
         f"/v1/projects/{PROJECT}/artifacts",
         content=b"payload",
@@ -240,33 +247,33 @@ def test_a_storage_failure_is_a_502_with_the_request_id() -> None:
     assert any(record[2] == "failure" for record in audit.records)
 
 
-def test_a_fresh_artifact_id_after_a_conflict_stores_normally() -> None:
+def test_a_fresh_artifact_id_after_a_conflict_stores_normally(api_settings) -> None:
     """The 409 is scoped to the reused id: a NEW id in the same project uploads fine."""
     storage = _FakeStorage()
-    client = _client(storage, RecordingAuthorizer(), RecordingAuditSink())
-
-    first = client.post(
-        f"/v1/projects/{PROJECT}/artifacts", content=b"original bytes", headers={"x-rex-artifact-id": "art-a"}
-    )
+    with _client(storage, RecordingAuthorizer(), RecordingAuditSink(), settings=api_settings) as client:
+        first = client.post(
+            f"/v1/projects/{PROJECT}/artifacts", content=b"original bytes", headers={"x-rex-artifact-id": "art-a"}
+        )
+        second = client.post(
+            f"/v1/projects/{PROJECT}/artifacts", content=b"other bytes", headers={"x-rex-artifact-id": "art-b"}
+        )
     assert first.status_code == 201, first.text
-    second = client.post(
-        f"/v1/projects/{PROJECT}/artifacts", content=b"other bytes", headers={"x-rex-artifact-id": "art-b"}
-    )
     assert second.status_code == 201, second.text
 
 
-def test_the_same_artifact_id_in_another_project_is_not_a_conflict() -> None:
+def test_the_same_artifact_id_in_another_project_is_not_a_conflict(api_settings) -> None:
     """Ids are project-scoped: the same id in a different project must upload fine."""
     storage = _FakeStorage()
-    client = _client(storage, RecordingAuthorizer(), RecordingAuditSink())
-
-    first = client.post(
-        f"/v1/projects/{PROJECT}/artifacts", content=b"original bytes", headers={"x-rex-artifact-id": "art-scope"}
-    )
+    with _client(storage, RecordingAuthorizer(), RecordingAuditSink(), settings=api_settings) as client:
+        first = client.post(
+            f"/v1/projects/{PROJECT}/artifacts", content=b"original bytes", headers={"x-rex-artifact-id": "art-scope"}
+        )
+        other = client.post(
+            f"/v1/projects/{OTHER_PROJECT}/artifacts",
+            content=b"other bytes",
+            headers={"x-rex-artifact-id": "art-scope"},
+        )
     assert first.status_code == 201, first.text
-    other = client.post(
-        f"/v1/projects/{OTHER_PROJECT}/artifacts", content=b"other bytes", headers={"x-rex-artifact-id": "art-scope"}
-    )
     assert other.status_code == 201, other.text
 
 

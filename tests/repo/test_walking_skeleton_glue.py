@@ -228,17 +228,24 @@ class _RecordingAudit:
         self.records.append((project_id, action, result, detail))
 
 
-def _make_app(broker: InMemoryBroker, storage: _FakeStorage):
-    settings = ApiSettings(
+def _make_app(broker: InMemoryBroker, storage: _FakeStorage, settings: ApiSettings | None = None):
+    return create_api(
+        settings or _fake_settings(), _AllowAll(), broker=broker, storage=storage, audit_sink=_RecordingAudit()
+    )
+
+
+def _fake_settings() -> ApiSettings:
+    return ApiSettings(
         postgres_host="127.0.0.1", postgres_port=1, postgres_user="u", postgres_password="p", postgres_db="d"
     )
-    return create_api(settings, _AllowAll(), broker=broker, storage=storage, audit_sink=_RecordingAudit())
 
 
-def test_upload_artifact_publishes_the_stored_event() -> None:
+def test_upload_artifact_publishes_the_stored_event(api_settings) -> None:
+    """The allowed upload runs the project's archived gate (issue #345), a real
+    database leg, so this test runs against the migrated test database."""
     broker = InMemoryBroker()
     storage = _FakeStorage()
-    app = _make_app(broker, storage)
+    app = _make_app(broker, storage, settings=api_settings)
     client = TestClient(app)
     queue = _run(broker.subscribe(f"events.artifact.stored.{PROJECT}"))
     payload = b"\x7fELF" + b"benign" * 8
