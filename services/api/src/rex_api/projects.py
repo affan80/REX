@@ -26,6 +26,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 from rex_service_kit import ApiException, error_responses, project_scope
+from rex_service_kit.errors import request_id_of
 from rex_service_kit.pagination import DEFAULT_LIMIT, CursorQuery, LimitQuery, decode_cursor, page_of
 from sqlalchemy import Column, DateTime, MetaData, Table, Text, and_, func, insert, select, text, tuple_, update
 from sqlalchemy import Uuid as SaUuid
@@ -245,7 +246,13 @@ def projects_router(
             .returning(*projects.c)
         )
         await connection.commit()
-        await audit.write(project_id, "project.archive", "success", {"name": row.name})
+        await audit.write(
+            project_id,
+            "project.archive",
+            "success",
+            {"name": row.name},
+            correlation_id=request_id_of(request.scope.get("state")),
+        )
         return Project.model_validate(result.one()._asdict())
 
     return router

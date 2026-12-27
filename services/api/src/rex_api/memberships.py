@@ -20,6 +20,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 from rex_service_kit import ApiException, error_responses, project_scope
+from rex_service_kit.errors import request_id_of
 from rex_service_kit.pagination import DEFAULT_LIMIT, CursorQuery, LimitQuery, decode_cursor, page_of
 from sqlalchemy import Column, DateTime, MetaData, Table, Text, and_, delete, func, insert, select, text, tuple_, update
 from sqlalchemy import Uuid as SaUuid
@@ -170,7 +171,7 @@ def memberships_router(
         name="add_member",
         summary="Add a member with a permitted role (owner only)",
     )
-    async def add_member(project_id: UUID, body: MemberIn, connection: OwnerMutate) -> Member:
+    async def add_member(project_id: UUID, request: Request, body: MemberIn, connection: OwnerMutate) -> Member:
         await ensure_not_archived(connection, project_id)
         existing = (
             await connection.execute(
@@ -188,7 +189,14 @@ def memberships_router(
         )
         await connection.commit()
         member = Member.model_validate(row.one()._asdict())
-        await audit.write(project_id, "membership.add", "success", {"subject": member.subject, "role": member.role})
+        await audit.write(
+            project_id,
+            "membership.add",
+            "success",
+            {"subject": member.subject, "role": member.role},
+            target=member.subject,
+            correlation_id=request_id_of(request.scope.get("state")),
+        )
         return member
 
     @router.patch(
@@ -198,7 +206,9 @@ def memberships_router(
         name="change_member_role",
         summary="Change a member's role (owner only; the owner role itself moves only by transfer)",
     )
-    async def change_member_role(project_id: UUID, subject: str, body: RoleUpdate, connection: OwnerRole) -> Member:
+    async def change_member_role(
+        project_id: UUID, request: Request, subject: str, body: RoleUpdate, connection: OwnerRole
+    ) -> Member:
         await ensure_not_archived(connection, project_id)
         row = (
             await connection.execute(
@@ -217,7 +227,14 @@ def memberships_router(
         )
         await connection.commit()
         member = Member.model_validate(result.one()._asdict())
-        await audit.write(project_id, "membership.role", "success", {"subject": member.subject, "role": member.role})
+        await audit.write(
+            project_id,
+            "membership.role",
+            "success",
+            {"subject": member.subject, "role": member.role},
+            target=member.subject,
+            correlation_id=request_id_of(request.scope.get("state")),
+        )
         return member
 
     @router.delete(
@@ -227,7 +244,7 @@ def memberships_router(
         name="remove_member",
         summary="Remove a member (owner only); their access ends immediately",
     )
-    async def remove_member(project_id: UUID, subject: str, connection: OwnerRemove) -> None:
+    async def remove_member(project_id: UUID, request: Request, subject: str, connection: OwnerRemove) -> None:
         await ensure_not_archived(connection, project_id)
         if not (
             await connection.execute(
@@ -244,7 +261,14 @@ def memberships_router(
             delete(memberships).where(memberships.c.project_id == project_id, memberships.c.subject == subject)
         )
         await connection.commit()
-        await audit.write(project_id, "membership.remove", "success", {"subject": subject})
+        await audit.write(
+            project_id,
+            "membership.remove",
+            "success",
+            {"subject": subject},
+            target=subject,
+            correlation_id=request_id_of(request.scope.get("state")),
+        )
 
     @router.post(
         "/invitations",
@@ -276,6 +300,8 @@ def memberships_router(
             "invitation.create",
             "success",
             {"subject": invitation.subject, "role": invitation.role, "invitation_id": str(invitation.invitation_id)},
+            target=str(invitation.invitation_id),
+            correlation_id=request_id_of(request.scope.get("state")),
         )
         return invitation
 
@@ -321,7 +347,14 @@ def memberships_router(
             raise ApiException(409, "already_a_member", "This subject is already a member of the project.")
         await connection.commit()
         member = Member.model_validate(member_row._asdict())
-        await audit.write(project_id, "invitation.accept", "success", {"subject": member.subject, "role": member.role})
+        await audit.write(
+            project_id,
+            "invitation.accept",
+            "success",
+            {"subject": member.subject, "role": member.role},
+            target=member.subject,
+            correlation_id=request_id_of(request.scope.get("state")),
+        )
         return member
 
     @router.delete(
@@ -331,7 +364,9 @@ def memberships_router(
         name="revoke_invitation",
         summary="Revoke an invitation (owner only)",
     )
-    async def revoke_invitation(project_id: UUID, invitation_id: UUID, connection: OwnerRevoke) -> None:
+    async def revoke_invitation(
+        project_id: UUID, request: Request, invitation_id: UUID, connection: OwnerRevoke
+    ) -> None:
         row = (
             await connection.execute(select(*invitations.c).where(invitations.c.invitation_id == invitation_id))
         ).one_or_none()
@@ -343,7 +378,14 @@ def memberships_router(
             update(invitations).where(invitations.c.invitation_id == invitation_id).values(revoked_at=func.now())
         )
         await connection.commit()
-        await audit.write(project_id, "invitation.revoke", "success", {"invitation_id": str(invitation_id)})
+        await audit.write(
+            project_id,
+            "invitation.revoke",
+            "success",
+            {"invitation_id": str(invitation_id)},
+            target=str(invitation_id),
+            correlation_id=request_id_of(request.scope.get("state")),
+        )
 
     @router.post(
         "/transfer-ownership",
@@ -390,7 +432,14 @@ def memberships_router(
             .returning(*projects.c)
         )
         await connection.commit()
-        await audit.write(project_id, "project.transfer", "success", {"from": caller, "to": body.subject})
+        await audit.write(
+            project_id,
+            "project.transfer",
+            "success",
+            {"from": caller, "to": body.subject},
+            target=body.subject,
+            correlation_id=request_id_of(request.scope.get("state")),
+        )
         return Project.model_validate(result.one()._asdict())
 
     return router

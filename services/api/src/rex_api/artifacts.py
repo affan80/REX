@@ -28,6 +28,7 @@ from rex_service_kit import ApiException, error_responses
 from rex_service_kit.audit import write_audit
 from rex_service_kit.broker import Message, Publisher
 from rex_service_kit.db import project_scope
+from rex_service_kit.errors import request_id_of
 from rex_service_kit.ingestion import ArtifactConflictError, IngestionError, ingest_artifact
 from rex_service_kit.isolation import storage_key
 from rex_service_kit.s3 import S3Error
@@ -182,7 +183,13 @@ def artifacts_router(
         except ApiException as exc:
             # The refusal itself is audited (issue #270); if the audit write fails the
             # request is still refused (B1-5) - the exception below propagates.
-            await audit.write(project_id, "artifact.ingest", "deny", {"status": exc.status_code})
+            await audit.write(
+                project_id,
+                "artifact.ingest",
+                "deny",
+                {"status": exc.status_code},
+                correlation_id=request_id_of(request.scope.get("state")),
+            )
             raise
         artifact_id = x_rex_artifact_id or request.query_params.get("artifact_id")
         if not artifact_id:
@@ -195,7 +202,14 @@ def artifacts_router(
         try:
             storage_key(project_id, artifact_id)
         except ValueError as exc:
-            await audit.write(project_id, "artifact.ingest", "failure", {"error": str(exc)})
+            await audit.write(
+                project_id,
+                "artifact.ingest",
+                "failure",
+                {"error": str(exc)},
+                target=artifact_id,
+                correlation_id=request_id_of(request.scope.get("state")),
+            )
             raise ApiException(422, "invalid_request", str(exc)) from exc
         # Issue #345: an archived project is read-only — the upload is refused before
         # a single byte of the body is read (input validation first: it is pure and
@@ -204,7 +218,14 @@ def artifacts_router(
             async with engine.begin() as connection, project_scope(connection, project_id):
                 await ensure_not_archived(connection, project_id)
         except ApiException as exc:
-            await audit.write(project_id, "artifact.ingest", "deny", {"reason": exc.code})
+            await audit.write(
+                project_id,
+                "artifact.ingest",
+                "deny",
+                {"reason": exc.code},
+                target=artifact_id,
+                correlation_id=request_id_of(request.scope.get("state")),
+            )
             raise
         declared_filename = x_rex_filename or "artifact"
 
@@ -220,6 +241,8 @@ def artifacts_router(
                 "artifact.ingest",
                 "deny",
                 {"reason": "upload_budget_exceeded", "limit": MAX_CONCURRENT_UPLOADS_PER_PROJECT},
+                target=artifact_id,
+                correlation_id=request_id_of(request.scope.get("state")),
             )
             # Issue #418: the budget refusal is canonical (ApiError) and declared (429).
             raise ApiException(
@@ -295,7 +318,14 @@ def artifacts_router(
                     )
                 except IngestionError as exc:
                     upload_span["error"] = repr(exc)
-                    await audit.write(project_id, "artifact.ingest", "failure", {"error": str(exc)})
+                    await audit.write(
+                        project_id,
+                        "artifact.ingest",
+                        "failure",
+                        {"error": str(exc)},
+                        target=artifact_id,
+                        correlation_id=request_id_of(request.scope.get("state")),
+                    )
                     # Issue #418: the 413 was declared as ApiError all along; the body now
                     # speaks the same envelope.
                     raise ApiException(413, "artifact_too_large", str(exc)) from exc
@@ -303,20 +333,41 @@ def artifacts_router(
                     # Issue #251: a repeated artifact id would rewrite the object the evidence
                     # chain attests — refused with 409, the stored bytes stay untouched.
                     upload_span["error"] = repr(exc)
-                    await audit.write(project_id, "artifact.ingest", "failure", {"error": str(exc)})
+                    await audit.write(
+                        project_id,
+                        "artifact.ingest",
+                        "failure",
+                        {"error": str(exc)},
+                        target=artifact_id,
+                        correlation_id=request_id_of(request.scope.get("state")),
+                    )
                     # Issue #418: the conflict refusal is canonical (ApiError) and declared (409).
                     raise ApiException(409, "artifact_conflict", str(exc)) from exc
                 except S3Error as exc:
                     # Issue #274: an infrastructure failure is a 502 with the request id in
                     # the canonical envelope — not a 500 internal_error.
                     upload_span["error"] = repr(exc)
-                    await audit.write(project_id, "artifact.ingest", "failure", {"error": "storage unavailable"})
+                    await audit.write(
+                        project_id,
+                        "artifact.ingest",
+                        "failure",
+                        {"error": "storage unavailable"},
+                        target=artifact_id,
+                        correlation_id=request_id_of(request.scope.get("state")),
+                    )
                     raise ApiException(502, "storage_unavailable", "the artifact storage rejected the upload") from exc
                 except ValueError as exc:
                     # Issue #274: a malformed artifact id (traversal, empty/'.'/'..'
                     # segments) is the caller's fault — 422 invalid_request, not a 500.
                     upload_span["error"] = repr(exc)
-                    await audit.write(project_id, "artifact.ingest", "failure", {"error": str(exc)})
+                    await audit.write(
+                        project_id,
+                        "artifact.ingest",
+                        "failure",
+                        {"error": str(exc)},
+                        target=artifact_id,
+                        correlation_id=request_id_of(request.scope.get("state")),
+                    )
                     raise ApiException(422, "invalid_request", str(exc)) from exc
 
                 upload_span["attributes"]["rex.artifact.sha256"] = ingested.sha256
@@ -342,6 +393,8 @@ def artifacts_router(
                 "artifact.ingest",
                 "success",
                 {"artifact_id": ingested.artifact_id, "sha256": ingested.sha256, "size": ingested.size},
+                target=ingested.artifact_id,
+                correlation_id=request_id_of(request.scope.get("state")),
             )
 
             return ArtifactUploaded(
@@ -372,7 +425,13 @@ def artifacts_router(
         try:
             await authorizer.authorize(request, project_id, "evidence.read")
         except ApiException as exc:
-            await audit.write(project_id, "evidence.read", "deny", {"status": exc.status_code})
+            await audit.write(
+                project_id,
+                "evidence.read",
+                "deny",
+                {"status": exc.status_code},
+                correlation_id=request_id_of(request.scope.get("state")),
+            )
             raise
         async with engine.connect() as connection:
             async with connection.begin():
@@ -394,6 +453,7 @@ def artifacts_router(
                         project_id=project_id,
                         result="success",
                         detail={"records": len(rows)},
+                        correlation_id=request_id_of(request.scope.get("state")),
                     )
         return [
             EvidenceOut(

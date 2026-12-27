@@ -66,7 +66,7 @@ class _Audit:
     def __init__(self) -> None:
         self.records: list[tuple] = []
 
-    async def write(self, project_id, action, result, detail) -> None:  # noqa: ARG002
+    async def write(self, project_id, action, result, detail, **_: object) -> None:  # noqa: ARG002
         self.records.append((action, result))
 
 

@@ -33,6 +33,7 @@ async def write_audit(
     result: str,
     detail: dict[str, Any] | None = None,
     correlation_id: UUID | None = None,
+    target: str | None = None,
 ) -> None:
     """Write one append-only audit record in the current transaction.
 
@@ -48,12 +49,14 @@ async def write_audit(
         result: "allow" or "deny" for authz; "success" or "failure" for other actions
         detail: additional structured detail (never secrets; redaction is the caller's job)
         correlation_id: the request's correlation id, if any
+        target: what the action acted on (artifact id, membership subject, invitation
+            id, permit jti), when the action names a concrete object (issue #344)
     """
     await connection.execute(
         text(
             "INSERT INTO api.audit_log "
-            "(actor, action, project_id, result, detail, correlation_id) "
-            "VALUES (:actor, :action, :project_id, :result, :detail, :correlation_id)"
+            "(actor, action, project_id, result, detail, correlation_id, target) "
+            "VALUES (:actor, :action, :project_id, :result, :detail, :correlation_id, :target)"
         ),
         {
             "actor": actor,
@@ -62,6 +65,7 @@ async def write_audit(
             "result": result,
             "detail": _dump_detail(detail),
             "correlation_id": str(correlation_id) if correlation_id else None,
+            "target": target,
         },
     )
 

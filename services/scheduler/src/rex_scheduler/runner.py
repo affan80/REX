@@ -381,12 +381,13 @@ class SkeletonRunner:
                             await connection.execute(
                                 """
                                 INSERT INTO api.audit_log
-                                    (actor, action, project_id, result, detail)
-                                VALUES ($1, 'permit.issue', $2::uuid, 'success', $3::jsonb)
+                                    (actor, action, project_id, result, detail, target)
+                                VALUES ($1, 'permit.issue', $2::uuid, 'success', $3::jsonb, $4)
                                 """,
                                 "rex-analysis",
                                 row.project_id,
                                 json.dumps({"permit_jti": row.permit_jti, "tool": row.tool_name}),
+                                row.permit_jti,
                             )
             finally:
                 await connection.close()
