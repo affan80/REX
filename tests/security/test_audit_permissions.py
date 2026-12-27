@@ -188,7 +188,7 @@ def test_an_upload_writes_target_and_correlation(api_settings: ApiSettings, data
     target (the artifact id), project, outcome, correlation id and timestamp."""
 
     async def main() -> None:
-        engine = create_async_engine(str(api_settings.database_url), pool_size=5, max_overflow=5)
+        engine = create_async_engine(api_settings.database_url, pool_size=5, max_overflow=5)
         app = create_api(
             api_settings,
             DevTokenAuthorizer({OWNER_TOKEN: "*"}, engine=engine),
@@ -198,33 +198,13 @@ def test_an_upload_writes_target_and_correlation(api_settings: ApiSettings, data
         # Diagnostics for CI-only failures: the unhandled-error handler logs only the
         # type, so this capture keeps the real exception for the assertion message.
         captured: list[Exception] = []
-        # Which engine fails authentication? Probe both before the request, report both.
+        # The engine must authenticate as the least-privilege login BEFORE the
+        # request: regression-guard the credentials (a wrong password here would
+        # surface as a 500 deep in the route otherwise).
         from sqlalchemy import text as sa_text
 
-        app_engine = create_async_engine(api_settings.database_url, pool_size=1)
-        results: dict[str, str] = {}
-        for label, target in (("authorizer", engine), ("app", app_engine)):
-            try:
-                async with target.connect() as probe:
-                    await probe.execute(sa_text("SELECT 1"))
-                results[label] = "auth ok"
-            except Exception as exc:  # noqa: BLE001 - the probe IS the diagnostic
-                results[label] = f"{type(exc).__name__}: {exc}"
-        await app_engine.dispose()
-        if any("auth ok" not in outcome for outcome in results.values()):
-            url = api_settings.database_url
-            raise AssertionError(
-                f"engine auth mismatch: {results} | settings user={url.username} "
-                f"host={url.host} port={url.port} db={url.database} "
-                f"string-form-user={create_async_engine and __import__('sqlalchemy').engine.make_url(str(url)).username}"
-            )
-
-        @app.exception_handler(Exception)
-        async def _capture(request: object, exc: Exception) -> object:  # noqa: ANN202
-            captured.append(exc)
-            from starlette.responses import JSONResponse
-
-            return JSONResponse({"code": "internal_error", "message": str(exc)}, status_code=500)
+        async with engine.connect() as probe:
+            await probe.execute(sa_text("SELECT 1"))
 
         async with app.router.lifespan_context(app):
             transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
@@ -264,7 +244,7 @@ def test_the_decision_record_carries_the_request_correlation_id(api_settings: Ap
     """The authz decision records (issue #342) are stamped with the request id."""
 
     async def main() -> None:
-        engine = create_async_engine(str(api_settings.database_url), pool_size=5, max_overflow=5)
+        engine = create_async_engine(api_settings.database_url, pool_size=5, max_overflow=5)
         app = create_api(api_settings, DevTokenAuthorizer({OWNER_TOKEN: "*"}, engine=engine), broker=InMemoryBroker())
         async with app.router.lifespan_context(app):
             transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
