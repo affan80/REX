@@ -195,6 +195,17 @@ def test_an_upload_writes_target_and_correlation(api_settings: ApiSettings, data
             broker=InMemoryBroker(),
             storage=_FakeStorage(),
         )
+        # Diagnostics for CI-only failures: the unhandled-error handler logs only the
+        # type, so this capture keeps the real exception for the assertion message.
+        captured: list[Exception] = []
+
+        @app.exception_handler(Exception)
+        async def _capture(request: object, exc: Exception) -> object:  # noqa: ANN202
+            captured.append(exc)
+            from starlette.responses import JSONResponse
+
+            return JSONResponse({"code": "internal_error", "message": str(exc)}, status_code=500)
+
         async with app.router.lifespan_context(app):
             transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
             async with httpx.AsyncClient(transport=transport, base_url="http://api") as client:
@@ -203,7 +214,7 @@ def test_an_upload_writes_target_and_correlation(api_settings: ApiSettings, data
                     content=b"\x7fELF",
                     headers={"x-rex-artifact-id": "audit-target-art", "Authorization": f"Bearer {OWNER_TOKEN}"},
                 )
-            assert uploaded.status_code == 201, uploaded.text
+            assert uploaded.status_code == 201, uploaded.text + (f" | captured: {captured[-1]!r}" if captured else "")
         request_id = uploaded.headers.get("x-request-id")
         assert request_id, "the API stamps every response with x-request-id"
         await engine.dispose()
