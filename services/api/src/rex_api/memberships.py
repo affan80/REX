@@ -106,8 +106,12 @@ def memberships_router(
 
     def require(action: str) -> Callable[[Request, UUID], AsyncIterator[AsyncConnection]]:
         async def dep(request: Request, project_id: UUID) -> AsyncIterator[AsyncConnection]:
-            await authorizer.authorize(request, project_id, action)
+            # Issue #342: fail-fast deny, then the decision's allow record inside
+            # this transaction (commit/rollback together with the mutation).
+            granted = await authorizer.authorize(request, project_id, action, defer_record=True)
             async with engine.begin() as connection, project_scope(connection, project_id):
+                if granted is not None:
+                    await granted.record_on(connection)
                 yield connection
 
         return dep

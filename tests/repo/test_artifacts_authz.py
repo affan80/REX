@@ -65,7 +65,7 @@ class RecordingAuthorizer:
         self._unauthorized = unauthorized or set()
         self._allowed_projects = allowed_projects
 
-    async def authorize(self, request: Request, project_id: UUID, action: str) -> None:  # noqa: ARG002
+    async def authorize(self, request: Request, project_id: UUID, action: str, **_: object) -> None:  # noqa: ARG002
         self.asked.append((project_id, action))
         if action in self._unauthorized:
             raise ApiException(401, "unauthorized", "Sign in to REX to use the API.")

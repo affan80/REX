@@ -106,11 +106,16 @@ def projects_router(
 
     def require(action: str) -> Callable[[Request, UUID], AsyncIterator[AsyncConnection]]:
         """Authorize one policy operation, then open the RLS scope (issue #343:
-        the action is the policy table's operation name, not the HTTP method)."""
+        the action is the policy table's operation name, not the HTTP method).
+        The decision's allow record (issue #342) is written inside that transaction
+        — commit/rollback together with the operation; the fail-fast deny happens
+        before any database round trip."""
 
         async def dep(request: Request, project_id: UUID) -> AsyncIterator[AsyncConnection]:
-            await authorizer.authorize(request, project_id, action)
+            granted = await authorizer.authorize(request, project_id, action, defer_record=True)
             async with engine.begin() as connection, project_scope(connection, project_id):
+                if granted is not None:
+                    await granted.record_on(connection)
                 yield connection
 
         return dep

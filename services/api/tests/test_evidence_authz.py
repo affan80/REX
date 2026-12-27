@@ -49,7 +49,7 @@ class _FakeStorage:
 
 
 class _AllowAll:
-    async def authorize(self, request: Request, project_id: UUID, action: str) -> None:  # noqa: ARG002
+    async def authorize(self, request: Request, project_id: UUID, action: str, **_: object) -> None:  # noqa: ARG002
         return None
 
 

@@ -18,7 +18,7 @@ P1, P2 = uuid4(), uuid4()
 
 
 class AllowAll:
-    async def authorize(self, request: Request, project_id: UUID, action: str) -> None:
+    async def authorize(self, request: Request, project_id: UUID, action: str, **_: object) -> None:
         return None
 
 
