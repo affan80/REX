@@ -108,6 +108,12 @@ deployment sets `REX_REQUIRE_UNPRIVILEGED_DB_ROLE=1` and the readiness probe fai
 flag (issue #247 — a privileged role short-circuits every FORCE RLS policy). The grants the
 login role needs on the evidence, findings, project-memory and audit tables come with
 migration 0006.
+
+Every other service that touches project data gets its own login the same way —
+`rex_scheduler_login` and `rex_worker_login`, each `NOSUPERUSER NOBYPASSRLS` and a
+member of `rex_api` — so a leaked credential is identifiable and revocable per service
+(issue #344). Least privilege comes from the group role's grant matrix; identity comes
+from the distinct logins. Rotation and revocation workflows: `credential-rotation.md`.
 ```
 
 Once sealed-secrets is installed (ADR-0015), these become sealed secrets and the raw-creation

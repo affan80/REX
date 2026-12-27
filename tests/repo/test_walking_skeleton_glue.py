@@ -224,7 +224,7 @@ class _RecordingAudit:
     def __init__(self) -> None:
         self.records: list[tuple[object, str, str, dict]] = []
 
-    async def write(self, project_id, action: str, result: str, detail: dict) -> None:
+    async def write(self, project_id, action: str, result: str, detail: dict, **_: object) -> None:
         self.records.append((project_id, action, result, detail))
 
 

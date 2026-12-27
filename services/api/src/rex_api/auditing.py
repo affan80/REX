@@ -18,9 +18,18 @@ AUDIT_ACTOR = "rex-api"  # the OIDC identity (#3) is not wired yet; the service 
 
 
 class AuditSink(Protocol):
-    """Where the routes' audit records go (issue #270)."""
+    """Where the routes' audit records go (issue #270, enriched by issue #344)."""
 
-    async def write(self, project_id: UUID, action: str, result: str, detail: dict) -> None: ...
+    async def write(
+        self,
+        project_id: UUID,
+        action: str,
+        result: str,
+        detail: dict,
+        *,
+        target: str | None = None,
+        correlation_id: UUID | None = None,
+    ) -> None: ...
 
 
 class DatabaseAuditSink:
@@ -33,7 +42,16 @@ class DatabaseAuditSink:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def write(self, project_id: UUID, action: str, result: str, detail: dict) -> None:
+    async def write(
+        self,
+        project_id: UUID,
+        action: str,
+        result: str,
+        detail: dict,
+        *,
+        target: str | None = None,
+        correlation_id: UUID | None = None,
+    ) -> None:
         async with self._engine.begin() as connection:
             async with project_scope(connection, project_id):
                 await write_audit(
@@ -43,4 +61,6 @@ class DatabaseAuditSink:
                     project_id=project_id,
                     result=result,
                     detail=detail,
+                    target=target,
+                    correlation_id=correlation_id,
                 )

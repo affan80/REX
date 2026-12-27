@@ -49,6 +49,7 @@ from fastapi import Request
 from rex_service_kit import ApiException
 from rex_service_kit.audit import write_audit
 from rex_service_kit.db import project_scope
+from rex_service_kit.errors import request_id_of
 from rex_service_kit.policy import Decision, Operation, Project, Reason, Role, Subject, decide, policy_fingerprint
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -71,6 +72,7 @@ class AuthorizedDecision:
     rule_id: str
     reason: str
     policy_version: str
+    correlation_id: UUID | None = None  # the request id, when the caller had one
 
     async def record_on(self, connection: AsyncConnection) -> None:
         await write_audit(
@@ -85,6 +87,7 @@ class AuthorizedDecision:
                 "reason": self.reason,
                 "policy_version": self.policy_version,
             },
+            correlation_id=self.correlation_id,
         )
 
 
@@ -227,6 +230,7 @@ class DevTokenAuthorizer:
         operation: str,
         rule_id: str,
         reason: str,
+        correlation_id: UUID | None = None,
     ) -> None:
         """A denied decision's record, written in the wrapper's own transaction so it
         survives the 403 and the rolled-back request (issue #342, condition 5).
@@ -258,6 +262,7 @@ class DevTokenAuthorizer:
                     project_id=project_id,
                     result="deny",
                     detail=detail,
+                    correlation_id=correlation_id,
                 )
         except Exception:
             logging.getLogger(__name__).exception(
@@ -271,6 +276,7 @@ class DevTokenAuthorizer:
         operation: str,
         rule_id: str,
         reason: str,
+        correlation_id: UUID | None = None,
     ) -> AuthorizedDecision:
         """The allow decision the route records inside its own transaction."""
         return AuthorizedDecision(
@@ -280,10 +286,17 @@ class DevTokenAuthorizer:
             rule_id=rule_id,
             reason=reason,
             policy_version=policy_fingerprint(),
+            correlation_id=correlation_id,
         )
 
     async def _record_allow_here(
-        self, subject: str, project_id: UUID, operation: str, rule_id: str, reason: str
+        self,
+        subject: str,
+        project_id: UUID,
+        operation: str,
+        rule_id: str,
+        reason: str,
+        correlation_id: UUID | None = None,
     ) -> None:
         """The allow record for callers that authorize before opening any transaction.
 
@@ -313,6 +326,7 @@ class DevTokenAuthorizer:
                     "reason": reason,
                     "policy_version": policy_fingerprint(),
                 },
+                correlation_id=correlation_id,
             )
 
     async def authorize(
@@ -326,15 +340,20 @@ class DevTokenAuthorizer:
         token = self._token_of(request)  # a 401 here is not a decision: no identity, no record
         subject = _subject_for(token)
         allowed = self._projects[token]
+        # The request's correlation id (issue #344): every decision record names the
+        # request it was made in, via the service kit's x-request-id middleware.
+        correlation = request_id_of(request.scope.get("state"))
 
         if allowed is None:  # dev wildcard: the harness's god token
             if not defer_record:
-                await self._record_allow_here(subject, project_id, action, "dev.wildcard", Reason.ALLOWED)
-            return self._granted(subject, project_id, action, "dev.wildcard", Reason.ALLOWED)
+                await self._record_allow_here(subject, project_id, action, "dev.wildcard", Reason.ALLOWED, correlation)
+            return self._granted(subject, project_id, action, "dev.wildcard", Reason.ALLOWED, correlation)
         if project_id in allowed:  # operator bootstrap binding (pre-membership deployments)
             if not defer_record:
-                await self._record_allow_here(subject, project_id, action, "dev.token.binding", Reason.ALLOWED)
-            return self._granted(subject, project_id, action, "dev.token.binding", Reason.ALLOWED)
+                await self._record_allow_here(
+                    subject, project_id, action, "dev.token.binding", Reason.ALLOWED, correlation
+                )
+            return self._granted(subject, project_id, action, "dev.token.binding", Reason.ALLOWED, correlation)
 
         # Membership-backed enforcement: the role comes from the live table and the
         # decision from the policy engine's declarative table (ADR-0009, rule 3).
@@ -346,7 +365,7 @@ class DevTokenAuthorizer:
             # An unknown operation is denied by default (condition 2, ADR-0009) and
             # the denial itself is audited with the policy fingerprint.
             await self._write_deny(
-                subject, project_id, action, "policy.unknown-operation", Reason.DENIED_NO_TABLE_ENTRY
+                subject, project_id, action, "policy.unknown-operation", Reason.DENIED_NO_TABLE_ENTRY, correlation
             )
             raise ApiException(403, "forbidden", "You are not allowed to do that.") from None
         role = await self._membership_role(token, project_id)
@@ -356,11 +375,11 @@ class DevTokenAuthorizer:
             Project(id=project_id, archived=False),
         )
         if not decision.allowed:
-            await self._write_deny(subject, project_id, action, decision.rule_id, decision.reason)
+            await self._write_deny(subject, project_id, action, decision.rule_id, decision.reason, correlation)
             raise ApiException(403, "forbidden", "You are not allowed to do that.")
         if not defer_record:
-            await self._record_allow_here(subject, project_id, action, decision.rule_id, decision.reason)
-        return self._granted(subject, project_id, action, decision.rule_id, decision.reason)
+            await self._record_allow_here(subject, project_id, action, decision.rule_id, decision.reason, correlation)
+        return self._granted(subject, project_id, action, decision.rule_id, decision.reason, correlation)
 
     async def authorize_create(self, request: Request, project_id: UUID) -> str:
         token = self._token_of(request)
