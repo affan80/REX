@@ -198,6 +198,21 @@ def test_an_upload_writes_target_and_correlation(api_settings: ApiSettings, data
         # Diagnostics for CI-only failures: the unhandled-error handler logs only the
         # type, so this capture keeps the real exception for the assertion message.
         captured: list[Exception] = []
+        # Which engine fails authentication? Probe both before the request.
+        from sqlalchemy import text as sa_text
+
+        for label, target in (
+            ("authorizer", engine),
+            ("app", create_async_engine(str(api_settings.database_url), pool_size=1)),
+        ):
+            try:
+                async with target.connect() as probe:
+                    await probe.execute(sa_text("SELECT 1"))
+            except Exception as exc:  # noqa: BLE001 - the probe IS the diagnostic
+                raise AssertionError(f"{label} engine authentication failed: {exc!r}") from exc
+            finally:
+                if target is not engine:
+                    await target.dispose()
 
         @app.exception_handler(Exception)
         async def _capture(request: object, exc: Exception) -> object:  # noqa: ANN202
