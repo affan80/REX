@@ -35,7 +35,7 @@ function isWorkspacePath(pathname: string): boolean {
 }
 
 export function middleware(request: NextRequest) {
-  const { pathname } = request.url ? new URL(request.url) : { pathname: "/" };
+  const { pathname, search } = request.url ? new URL(request.url) : { pathname: "/", search: "" };
 
   if (isWorkspacePath(pathname) && !request.cookies.has(SESSION_COOKIE_NAME)) {
     const login = new URL("/api/auth/login", request.url);
@@ -63,6 +63,10 @@ export function middleware(request: NextRequest) {
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
+  // The deep link for the session boundary (issue #341): layouts cannot see
+  // their own path, so the middleware notes it and the workspace layout uses
+  // it to preserve the address across a session refresh or re-login.
+  requestHeaders.set("x-rex-path", `${pathname}${search}`);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", csp);

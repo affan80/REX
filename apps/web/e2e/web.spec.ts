@@ -1,12 +1,19 @@
-// Browser E2E for the web app (issues #30, #307). The home page renders and the sign-in link
-// navigates to the OIDC issuer's authorization endpoint with the right query shape. The fake IdP
-// (fake-idp.ts) is a real HTTP server owned by the suite, so the full authorization-code + PKCE
-// flow runs against a key generated at test time — no Keycloak needed.
+// Browser E2E for the web app (issues #30, #307, and the authentication
+// lifecycle #341). The home page renders and the sign-in link navigates to the
+// OIDC issuer's authorization endpoint with the right query shape. The fake
+// IdP (fake-idp.ts) is a Keycloak-realm-shaped real HTTP server owned by the
+// suite, so the full authorization-code + PKCE flow (and the refresh grant)
+// runs against a key generated at test time — no Keycloak needed.
+import { createHash } from "node:crypto";
+
+import { EncryptJWT } from "jose";
+
 import { expect, test } from "@playwright/test";
 
 import { E2E_PROJECT_ID } from "./fixtures";
 
 import {
+  E2E_SUBJECT,
   fakeIdpCaptured,
   setFakeIdpMode,
   startFakeIdp,
@@ -14,8 +21,9 @@ import {
 } from "./fake-idp";
 
 // The fake IdP is a real HTTP server (see fake-idp.ts): the app talks to it
-// server-side for discovery, token exchange and JWKS, and the browser only
-// sees the authorization redirect. It lives for the whole suite.
+// server-side for discovery, token exchange, JWKS and the refresh grant, and
+// the browser only sees the authorization redirect. It lives for the whole
+// suite.
 test.beforeAll(async () => {
   await startFakeIdp();
 });
@@ -23,6 +31,32 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await stopFakeIdp();
 });
+
+/**
+ * Seal a crafted session cookie exactly the way the app seals them (same
+ * secret, same JWE envelope semantics as lib/session.ts): `rex_ex` carries
+ * the authentication expiry, the envelope dies at issuedAt + 8h, `rex_rt`
+ * holds the provider refresh token, `rex_ia` anchors the hard window.
+ */
+async function sealCraftedSession(input: {
+  expiresAt: number;
+  issuedAt: number;
+  refreshToken?: string;
+}): Promise<string> {
+  const secretValue = process.env.REX_SESSION_SECRET;
+  if (!secretValue) throw new Error("REX_SESSION_SECRET must be set for the E2E suite");
+  const secret = Buffer.from(secretValue, "base64");
+  return new EncryptJWT({
+    sub: E2E_SUBJECT,
+    rex_ex: input.expiresAt,
+    ...(input.refreshToken ? { rex_rt: input.refreshToken } : {}),
+    rex_ia: input.issuedAt,
+  })
+    .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
+    .setIssuedAt()
+    .setExpirationTime(input.issuedAt + 8 * 3600)
+    .encrypt(new Uint8Array(secret));
+}
 
 test("the home page renders the product and the sign-in link", async ({ page }) => {
   await page.goto("/");
@@ -200,6 +234,148 @@ test("login cancellation lands on the cancelled page without a session", async (
   await expect(page.getByText("You cancelled sign-in")).toBeVisible();
   const cookies = await page.context().cookies();
   expect(cookies.find((cookie) => cookie.name === "rex.session")).toBeUndefined();
+});
+
+// Refresh lifecycle (issue #341): PKCE consistency, single-use codes,
+// transparent renewal of an expired session inside the bounded window, and
+// fail-closed fallbacks to a fresh login.
+test("the exchanged verifier is the challenge the app sent (PKCE S256)", async ({ page }) => {
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/overview$/);
+  const captured = fakeIdpCaptured();
+  // The IdP enforces this too (it rejects a wrong verifier with
+  // invalid_grant); asserting it here pins the property the app must keep.
+  const derived = createHash("sha256").update(captured.verifier).digest("base64url");
+  expect(derived).toBe(captured.authQuery.code_challenge);
+});
+
+test("a consumed authorization code cannot mint a second session", async ({ page }) => {
+  // First login completes and consumes the code.
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/overview$/);
+  const consumedCode = fakeIdpCaptured().code;
+
+  // Start a second attempt without completing it: the previous session cookie
+  // is dropped first so the login route starts a fresh attempt, whose attempt
+  // cookie lands in the shared context jar and whose authorization URL (with
+  // its fresh state) is captured without the browser following it.
+  await page.context().clearCookies();
+  const attempt = await page.context().request.get("/api/auth/login", { maxRedirects: 0 });
+  expect(attempt.status()).toBe(307);
+  const authorizationUrl = new URL(attempt.headers()["location"] as string);
+  const freshState = authorizationUrl.searchParams.get("state");
+  expect(freshState).toBeTruthy();
+
+  // Replay the consumed code against the fresh state: state matches, but the
+  // token endpoint refuses the spent code — fail closed, no session.
+  await page.goto(`/api/auth/callback?code=${consumedCode}&state=${freshState}`);
+  await expect(page).toHaveURL(/\/auth\/cancelled\?reason=invalid/);
+  const cookies = await page.context().cookies();
+  expect(cookies.find((cookie) => cookie.name === "rex.session")).toBeUndefined();
+});
+
+test("an expired session renews transparently and preserves the deep link", async ({ page, baseURL }) => {
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/overview$/);
+  const authRequestsBefore = fakeIdpCaptured().authRequests;
+  const tokenRequestsBefore = fakeIdpCaptured().tokenRequests;
+
+  // Age the session: authentication expired minutes ago, but the envelope and
+  // its provider refresh token are still inside the hard window.
+  const now = Math.floor(Date.now() / 1000);
+  const crafted = await sealCraftedSession({
+    expiresAt: now - 120,
+    issuedAt: now - 3600,
+    refreshToken: fakeIdpCaptured().currentRefreshToken ?? undefined,
+  });
+  await page.context().addCookies([
+    { name: "rex.session", value: crafted, url: baseURL ?? "http://localhost:3100", httpOnly: true, sameSite: "Lax" },
+  ]);
+
+  // The deep link opens without any IdP interaction: the refresh grant is a
+  // server-side token-endpoint call, not a fresh authorization request.
+  await page.goto("/projects");
+  await expect(page).toHaveURL(/\/projects$/);
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+
+  expect(fakeIdpCaptured().authRequests).toBe(authRequestsBefore); // no re-login
+  expect(fakeIdpCaptured().tokenRequests).toBeGreaterThan(tokenRequestsBefore); // refresh grant ran
+  // The renewed session is valid again and still HttpOnly.
+  const cookies = await page.context().cookies();
+  const session = cookies.find((cookie) => cookie.name === "rex.session");
+  expect(session?.httpOnly).toBe(true);
+});
+
+test("a session inside the refresh window renews before it expires", async ({ page, baseURL }) => {
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/overview$/);
+  const authRequestsBefore = fakeIdpCaptured().authRequests;
+
+  // 30 seconds left — inside the proactive refresh window, still valid.
+  const now = Math.floor(Date.now() / 1000);
+  const crafted = await sealCraftedSession({
+    expiresAt: now + 30,
+    issuedAt: now - 3600,
+    refreshToken: fakeIdpCaptured().currentRefreshToken ?? undefined,
+  });
+  await page.context().addCookies([
+    { name: "rex.session", value: crafted, url: baseURL ?? "http://localhost:3100", httpOnly: true, sameSite: "Lax" },
+  ]);
+
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/overview$/);
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+  expect(fakeIdpCaptured().authRequests).toBe(authRequestsBefore); // no re-login
+});
+
+test("an expired session without a refresh token falls back to a fresh login", async ({ page, baseURL }) => {
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/overview$/);
+  const authRequestsBefore = fakeIdpCaptured().authRequests;
+
+  const now = Math.floor(Date.now() / 1000);
+  const crafted = await sealCraftedSession({ expiresAt: now - 120, issuedAt: now - 3600 });
+  await page.context().addCookies([
+    { name: "rex.session", value: crafted, url: baseURL ?? "http://localhost:3100", httpOnly: true, sameSite: "Lax" },
+  ]);
+
+  // No refresh capability: the workspace route re-authenticates from scratch.
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/overview$/);
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+  expect(fakeIdpCaptured().authRequests).toBe(authRequestsBefore + 1);
+});
+
+test("a rejected refresh grant fails closed into a fresh login", async ({ page, baseURL }) => {
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/overview$/);
+  const authRequestsBefore = fakeIdpCaptured().authRequests;
+
+  // The crafted cookie carries a refresh token the provider never issued —
+  // the refresh grant must fail and the user must land in a fresh login.
+  const now = Math.floor(Date.now() / 1000);
+  const crafted = await sealCraftedSession({
+    expiresAt: now - 120,
+    issuedAt: now - 3600,
+    refreshToken: "stale-never-issued-refresh-token",
+  });
+  await page.context().addCookies([
+    { name: "rex.session", value: crafted, url: baseURL ?? "http://localhost:3100", httpOnly: true, sameSite: "Lax" },
+  ]);
+
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/overview$/);
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+  expect(fakeIdpCaptured().authRequests).toBe(authRequestsBefore + 1);
+});
+
+test("a rotated provider signing key is accepted without stale trust", async ({ page }) => {
+  // The realm rotates its signing key; the JWKS serves both keys and the next
+  // login must succeed against the new key (jose refetches on unknown kid).
+  setFakeIdpMode("rotate-keys");
+  await page.goto("/overview");
+  await expect(page).toHaveURL(/\/overview$/);
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
 });
 
 test("sign out clears the session and closes the workspace again", async ({ page, request }) => {

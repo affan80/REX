@@ -1,8 +1,9 @@
-// OIDC primitive guards (issue #307, ADR-0013). These tests drive the login
-// flow's building blocks: PKCE S256, authorization parameters, discovery,
-// code exchange, and the ID-token validation matrix — forged signatures,
-// algorithm confusion and wrong issuer/audience/expiry/nonce must all fail
-// closed.
+// OIDC primitive guards (issue #307, refresh lifecycle issue #341, ADR-0013).
+// These tests drive the login flow's building blocks: PKCE S256, authorization
+// parameters, discovery, code exchange, the ID-token validation matrix —
+// forged signatures, algorithm confusion and wrong issuer/audience/expiry/
+// nonce must all fail closed — and the refresh grant used to renew an expired
+// session inside its bounded window.
 import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import { deepEqual, match, rejects, strictEqual } from "node:assert";
@@ -14,6 +15,7 @@ import {
   newAuthParameters,
   OidcError,
   pkcePair,
+  refreshTokens,
   validateIdToken,
 } from "../src/lib/oidc.ts";
 
@@ -220,5 +222,145 @@ describe("ID token validation (issue #307, ADR-0013 condition 5)", () => {
         OidcError,
       );
     }
+  });
+
+  it("accepts a refresh-path token without a nonce claim (issue #341)", async () => {
+    // The refresh grant re-issues the ID token without a new browser nonce
+    // binding; signature, issuer, audience and expiry are still enforced.
+    const { keyPair, jwks } = await rsaJwks();
+    const token = await new SignJWT({})
+      .setProtectedHeader({ alg: "RS256", kid: "test-key" })
+      .setIssuer("https://idp.example.com/realms/rex")
+      .setAudience("rex-web")
+      .setSubject("user-1")
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(keyPair.privateKey);
+    const claims = await validateIdToken(token, {
+      jwks,
+      issuer: "https://idp.example.com/realms/rex",
+      audience: "rex-web",
+    });
+    strictEqual(claims.sub, "user-1");
+  });
+
+  it("still validates iss/aud/exp on refresh-path tokens without a nonce", async () => {
+    const { keyPair, jwks } = await rsaJwks();
+    const now = Math.floor(Date.now() / 1000);
+    const cases = [
+      { iss: "https://evil.example.com", aud: "rex-web", exp: now + 300 },
+      { iss: "https://idp.example.com/realms/rex", aud: "other-client", exp: now + 300 },
+      { iss: "https://idp.example.com/realms/rex", aud: "rex-web", exp: now - 60 },
+    ];
+    for (const c of cases) {
+      const bad = await new SignJWT({})
+        .setProtectedHeader({ alg: "RS256", kid: "test-key" })
+        .setIssuer(c.iss)
+        .setAudience(c.aud)
+        .setSubject("user-1")
+        .setIssuedAt(now)
+        .setExpirationTime(c.exp)
+        .sign(keyPair.privateKey);
+      await rejects(
+        validateIdToken(bad, {
+          jwks,
+          issuer: "https://idp.example.com/realms/rex",
+          audience: "rex-web",
+        }),
+        OidcError,
+      );
+    }
+  });
+});
+
+describe("refresh grant (issue #341)", () => {
+  const TOKEN_ENDPOINT = "https://idp.example.com/realms/rex/protocol/openid-connect/token";
+
+  it("posts the refresh_token grant form-encoded and returns the tokens", async () => {
+    let captured: URLSearchParams | undefined;
+    const fakeFetch = (async (_url: unknown, init?: RequestInit) => {
+      captured = new URLSearchParams(init?.body as string);
+      return new Response(
+        JSON.stringify({
+          id_token: "refreshed-id-token",
+          access_token: "refreshed-access-token",
+          refresh_token: "rotated-refresh-token",
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    const result = await refreshTokens({
+      tokenEndpoint: TOKEN_ENDPOINT,
+      refreshToken: "current-refresh-token",
+      clientId: "rex-web",
+      fetchImpl: fakeFetch,
+    });
+    strictEqual(result.idToken, "refreshed-id-token");
+    strictEqual(result.refreshToken, "rotated-refresh-token");
+    strictEqual(captured?.get("grant_type"), "refresh_token");
+    strictEqual(captured?.get("refresh_token"), "current-refresh-token");
+    strictEqual(captured?.get("client_id"), "rex-web");
+    strictEqual(captured?.has("code_verifier"), false);
+  });
+
+  it("sends the client secret only when configured", async () => {
+    let captured: URLSearchParams | undefined;
+    const fakeFetch = (async (_url: unknown, init?: RequestInit) => {
+      captured = new URLSearchParams(init?.body as string);
+      return new Response(JSON.stringify({ id_token: "t" }), { status: 200 });
+    }) as typeof fetch;
+    await refreshTokens({
+      tokenEndpoint: TOKEN_ENDPOINT,
+      refreshToken: "rt",
+      clientId: "rex-web",
+      clientSecret: "s3cr3t",
+      fetchImpl: fakeFetch,
+    });
+    strictEqual(captured?.get("client_secret"), "s3cr3t");
+  });
+
+  it("raises a typed error without echoing the body on invalid_grant", async () => {
+    const fakeFetch = (async () =>
+      new Response(
+        JSON.stringify({ error: "invalid_grant", error_description: "Token is not active" }),
+        { status: 400 },
+      )) as typeof fetch;
+    const error = await refreshTokens({
+      tokenEndpoint: TOKEN_ENDPOINT,
+      refreshToken: "stale-refresh-token",
+      clientId: "rex-web",
+      fetchImpl: fakeFetch,
+    }).catch((e: unknown) => e);
+    strictEqual(error instanceof OidcError, true);
+    strictEqual((error as OidcError).message.includes("not active"), false);
+  });
+
+  it("fails closed when the refresh response carries no ID token", async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ access_token: "at" }), { status: 200 })) as typeof fetch;
+    await rejects(
+      refreshTokens({
+        tokenEndpoint: TOKEN_ENDPOINT,
+        refreshToken: "rt",
+        clientId: "rex-web",
+        fetchImpl: fakeFetch,
+      }),
+      OidcError,
+    );
+  });
+
+  it("fails closed when the token endpoint is unreachable", async () => {
+    const fakeFetch = (async () => {
+      throw new TypeError("network down");
+    }) as typeof fetch;
+    await rejects(
+      refreshTokens({
+        tokenEndpoint: TOKEN_ENDPOINT,
+        refreshToken: "rt",
+        clientId: "rex-web",
+        fetchImpl: fakeFetch,
+      }),
+      OidcError,
+    );
   });
 });
