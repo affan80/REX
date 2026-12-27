@@ -314,6 +314,13 @@ def has_table_entry(operation: Operation, role: Role) -> bool:
     return (operation, role) in _POLICY_TABLE
 
 
+def policy_fingerprint() -> str:
+    """The policy version stamped into every decision and audit record (condition 5):
+    a SHA-256 over the policy module's source, so every replica's version is visible.
+    Falls back to the semantic version constant only if the source cannot be read."""
+    return _policy_hash()
+
+
 __all__ = [
     "Attributes",
     "Decision",
@@ -328,4 +335,5 @@ __all__ = [
     "all_roles",
     "decide",
     "has_table_entry",
+    "policy_fingerprint",
 ]

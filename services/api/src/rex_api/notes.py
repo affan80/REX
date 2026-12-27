@@ -48,17 +48,22 @@ def notes_router(engine: AsyncEngine, authorizer: ProjectAuthorizer) -> APIRoute
     router = APIRouter(prefix="/v1/projects/{project_id}/notes", tags=["notes"])
 
     def require(action: str) -> Callable[[Request, UUID], AsyncIterator[AsyncConnection]]:
-        """Authorize one policy operation, then open the RLS scope (issue #343:
-        the action is the policy table's operation name, not the HTTP method)."""
+        """Authorize one policy operation, then hand the scoped transaction to the
+        route (issue #343: the action is the policy table's operation name, not the
+        HTTP method). The decision's allow record (issue #342) is written inside
+        that transaction, so the operation and its decision commit or roll back
+        together; the fail-fast deny happens before any database round trip."""
 
         async def dep(request: Request, project_id: UUID) -> AsyncIterator[AsyncConnection]:
-            await authorizer.authorize(request, project_id, action)
             # NOTE: FastAPI (0.106+) runs the exit code of yield dependencies — the
             # `engine.begin()` commit below — AFTER the response bytes are sent. A
             # write handler therefore commits explicitly (see `create`) so a 2xx
             # response implies the write is committed: a client that writes and
             # reads again immediately must never observe the pre-commit snapshot.
+            granted = await authorizer.authorize(request, project_id, action, defer_record=True)
             async with engine.begin() as connection, project_scope(connection, project_id):
+                if granted is not None:
+                    await granted.record_on(connection)
                 yield connection
 
         return dep

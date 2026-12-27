@@ -214,7 +214,7 @@ class _FakeStorage:
 class _AllowAll:
     """The glue tests exercise upload mechanics, not authorization (issue #262)."""
 
-    async def authorize(self, request, project_id, action) -> None:  # noqa: ARG002
+    async def authorize(self, request, project_id, action, **_: object) -> None:  # noqa: ARG002
         return None
 
 

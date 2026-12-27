@@ -94,7 +94,7 @@ class _RecordingAuthorizer:
     def __init__(self) -> None:
         self.asked: list[tuple[UUID, str]] = []
 
-    async def authorize(self, request: Request, project_id: UUID, action: str) -> None:  # noqa: ARG002
+    async def authorize(self, request: Request, project_id: UUID, action: str, **_: object) -> None:  # noqa: ARG002
         self.asked.append((project_id, action))
 
     async def authorize_create(self, request: Request, project_id: UUID) -> str:  # noqa: ARG002

@@ -363,6 +363,12 @@ def artifacts_router(
         summary="The project's signed evidence records, oldest last",
     )
     async def list_evidence(project_id: UUID, request: Request) -> list[EvidenceOut]:
+        # The decision comes first and touches nothing (issue #262's fail-fast deny:
+        # a refused read costs no database round trip). The decision's audit record
+        # (issue #342) is therefore written in the wrapper's own transaction — for a
+        # read that is ADR-0009-compliant ("in the same transaction" is required for
+        # mutating operations) — while the route's own evidence.read record (#270)
+        # stays inside the read transaction below.
         try:
             await authorizer.authorize(request, project_id, "evidence.read")
         except ApiException as exc:

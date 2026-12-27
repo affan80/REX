@@ -365,7 +365,9 @@ def test_every_membership_mutation_is_audited(settings: ApiSettings, database: d
         ).status_code == 200
         rows = await owner_fetch(
             database,
-            "SELECT action, result FROM api.audit_log WHERE project_id = $1 ORDER BY id",
+            # The operation trail (issue #270); the decision records of issue #342
+            # (action 'authz.decide', result allow/deny) are a separate class.
+            "SELECT action, result FROM api.audit_log WHERE project_id = $1 AND action <> 'authz.decide' ORDER BY id",
             pid,
         )
         actions = [row["action"] for row in rows]
