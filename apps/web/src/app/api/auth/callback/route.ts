@@ -1,9 +1,11 @@
-// OIDC callback (issue #307, ADR-0013): binds the IdP response to the login
-// attempt (state cookie), handles cancellation, exchanges the code with the
-// PKCE verifier, validates the ID token (signature/iss/aud/exp/nonce,
-// algorithms allow-listed), and seals the session into an HttpOnly cookie.
-// Every rejection is a safe redirect with fixed copy — provider bodies,
-// token material and internals are never echoed, logged or persisted.
+// OIDC callback (issue #307, refresh lifecycle issue #341, ADR-0013): binds
+// the IdP response to the login attempt (state cookie), handles cancellation,
+// exchanges the code with the PKCE verifier, validates the ID token
+// (signature/iss/aud/exp/nonce, algorithms allow-listed), and seals the
+// session — including the provider refresh token (issue #341) — into an
+// HttpOnly cookie. Every rejection is a safe redirect with fixed copy —
+// provider bodies, token material and internals are never echoed, logged or
+// persisted.
 
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
@@ -85,7 +87,17 @@ export async function GET(request: Request) {
     // validateIdToken enforces this too; the narrowing is for the compiler.
     if (typeof claims.sub !== "string") return cancelled(request, "invalid");
 
-    const session = await sealSession({ subject: claims.sub, expiresAt }, secret);
+    // issuedAt anchors the hard session window: refresh (issue #341) may
+    // renew the authentication inside it but never extend beyond it.
+    const session = await sealSession(
+      {
+        subject: claims.sub,
+        expiresAt,
+        ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+        issuedAt: now,
+      },
+      secret,
+    );
     const returnTo = isSafeReturnTo(attempt.returnTo) ? attempt.returnTo : "/overview";
 
     const response = NextResponse.redirect(new URL(returnTo, request.url));

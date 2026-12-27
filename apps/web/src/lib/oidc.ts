@@ -1,7 +1,8 @@
 // OIDC Authorization Code + PKCE primitives for the REX web app
-// (issue #307, ADR-0013). Server-side only: nothing here ever reaches
-// browser JavaScript. Every failure is fail-closed and typed (OidcError);
-// error messages never carry token material or provider internals.
+// (issue #307, refresh lifecycle issue #341, ADR-0013). Server-side only:
+// nothing here ever reaches browser JavaScript. Every failure is fail-closed
+// and typed (OidcError); error messages never carry token material or
+// provider internals.
 
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -104,7 +105,7 @@ export async function exchangeCode(input: {
   clientId: string;
   clientSecret?: string;
   fetchImpl?: typeof fetch;
-}): Promise<{ idToken: string; accessToken?: string }> {
+}): Promise<{ idToken: string; accessToken?: string; refreshToken?: string }> {
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     code: input.code,
@@ -135,21 +136,79 @@ export async function exchangeCode(input: {
   }
   const idToken = document.id_token;
   const accessToken = document.access_token;
+  const refreshToken = document.refresh_token;
   if (typeof idToken !== "string") throw new OidcError("token endpoint returned no ID token");
   return {
     idToken,
     ...(typeof accessToken === "string" ? { accessToken } : {}),
+    ...(typeof refreshToken === "string" && refreshToken.length > 0 ? { refreshToken } : {}),
   };
 }
 
-/** Validate the ID token: signature (JWKS), iss, aud, exp, nonce, algorithms. */
+/**
+ * Renew an expired session with the refresh_token grant (issue #341).
+ * The refresh token travels server-side only; a rejected or missing token is
+ * a typed failure and the caller falls back to a fresh login. The refreshed
+ * ID token is validated by the caller like any first-authentication token,
+ * minus the browser nonce binding.
+ */
+export async function refreshTokens(input: {
+  tokenEndpoint: string;
+  refreshToken: string;
+  clientId: string;
+  clientSecret?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ idToken: string; accessToken?: string; refreshToken?: string }> {
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: input.refreshToken,
+    client_id: input.clientId,
+  });
+  if (input.clientSecret) body.set("client_secret", input.clientSecret);
+  let response: Response;
+  try {
+    response = await (input.fetchImpl ?? fetch)(input.tokenEndpoint, {
+      method: "POST",
+      body,
+      signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
+    });
+  } catch {
+    throw new OidcError("token endpoint unreachable");
+  }
+  if (!response.ok) {
+    // Deliberately not echoing the body: it may carry secrets or internals.
+    throw new OidcError("refresh grant failed");
+  }
+  let document: Record<string, unknown>;
+  try {
+    document = (await response.json()) as Record<string, unknown>;
+  } catch {
+    throw new OidcError("token endpoint response is not valid JSON");
+  }
+  const idToken = document.id_token;
+  const accessToken = document.access_token;
+  const refreshToken = document.refresh_token;
+  if (typeof idToken !== "string") throw new OidcError("refresh response returned no ID token");
+  return {
+    idToken,
+    ...(typeof accessToken === "string" ? { accessToken } : {}),
+    ...(typeof refreshToken === "string" && refreshToken.length > 0 ? { refreshToken } : {}),
+  };
+}
+
+/**
+ * Validate the ID token: signature (JWKS), iss, aud, exp, algorithms, and —
+ * for the first authentication only — the browser nonce binding. The refresh
+ * path (issue #341) re-issues ID tokens without a new nonce, so `nonce` is
+ * optional and skipped when absent; every other check still applies.
+ */
 export async function validateIdToken(
   token: string,
   input: {
     jwks: JSONWebKeySet | URL;
     issuer: string;
     audience: string;
-    nonce: string;
+    nonce?: string;
   },
 ): Promise<JWTPayload> {
   const keyStore =
@@ -167,7 +226,9 @@ export async function validateIdToken(
     throw new OidcError("ID token verification failed");
   }
   if (typeof claims.exp !== "number") throw new OidcError("ID token has no expiry");
-  if (claims.nonce !== input.nonce) throw new OidcError("ID token nonce does not match the attempt");
+  if (input.nonce !== undefined && claims.nonce !== input.nonce) {
+    throw new OidcError("ID token nonce does not match the attempt");
+  }
   if (typeof claims.sub !== "string") throw new OidcError("ID token has no subject");
   return claims;
 }
