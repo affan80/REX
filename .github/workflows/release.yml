@@ -289,7 +289,7 @@ jobs:
         with:
           name: rex-release-signed
           path: .
-      - uses: softprops/action-gh-release@6078ae6d65ada3719307dac387f99d2e809e103d # v2
+      - uses: softprops/action-gh-release@68548d16fef1848a358cdd0ebde4a2d4e623b261 # v2
         with:
           tag_name: ${{ github.ref_name }}
           body_path: build/release/CHANGELOG.md
