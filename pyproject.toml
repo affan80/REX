@@ -19,11 +19,11 @@ dev = [
     "ruff==0.17.8",
     "mypy==2.5.0",
     "pre-commit==4.7.0",
-    "datamodel-code-generator==0.114.0",
+    "datamodel-code-generator==0.116.0",
     "jsonschema==4.26.0",
     "rfc3339-validator==0.1.4",
     "opentelemetry-sdk==1.45.3",
-    "squawk-cli==2.75.0",
+    "squawk-cli==2.77.0",
     "rex-contracts",
     "rex-shared-config",
 ]
